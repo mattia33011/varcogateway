@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}} · Varco docs</title>
+<link rel="icon" href="{{root}}assets/favicon.svg">
+<link rel="stylesheet" href="{{root}}assets/style.css">
+<script src="{{root}}assets/site.js" defer></script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="top mint">
+<a class="brand" href="{{root}}"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#06140D"/><path d="M59 8H45L35 56h9Z" fill="#fff"/><circle cx="32" cy="20" r="5" fill="#fff"/></svg>varco</a>
+<nav aria-label="Main"><a href="{{root}}docs/introduction/">Docs</a><a href="{{root}}#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a></nav>
+</header>
+<div class="layout">
+<details class="sidebar" open><summary>All pages</summary><nav aria-label="Documentation">{{nav}}</nav></details>
+<main id="content">
+<h1>{{title}}</h1>
+{{contents}}
+<div class="prose">{{body}}</div>
+<nav class="steps" aria-label="Previous and next page">{{steps}}</nav>
+<p class="source"><a href="{{source}}">View this page on GitHub</a></p>
+</main>
+</div>
+</body>
+</html>
