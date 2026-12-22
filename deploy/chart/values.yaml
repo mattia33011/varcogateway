@@ -54,7 +54,7 @@ config:
 # override it for another registry. An empty tag is the appVersion
 # of the chart.
 image:
-  repository: ghcr.io/mattia33011/varcogateway
+  repository: ghcr.io/mattia33011/varco
   tag: ""
   pullPolicy: IfNotPresent
 imagePullSecrets: []

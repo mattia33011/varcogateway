@@ -98,7 +98,7 @@ APIs that a Developer sees is kept for `config.permissions.listCacheSeconds`.
 | `config.database.path` | `/var/lib/varco/varco.db` | The volume is mounted on its directory. |
 | `oidcClientSecret.name` | required | Existing Secret with the client secret of the provider. Never in values. |
 | `oidcClientSecret.key` | `clientSecret` | Key of that Secret. |
-| `image.repository` | `ghcr.io/mattia33011/varcogateway` | A default: the one the release publishes. Override it for another registry. |
+| `image.repository` | `ghcr.io/mattia33011/varco` | A default: the one the release publishes. Override it for another registry. |
 | `image.tag` | the chart `appVersion` | |
 | `image.pullPolicy` | `IfNotPresent` | |
 | `imagePullSecrets` | `[]` | List of `{name: ...}`. |
