@@ -6,13 +6,13 @@ two places for the chart, with the same version, the tag without the `v`:
 
 | What | Where | Example |
 |------|-------|---------|
-| Container image, `linux/amd64` and `linux/arm64` | `ghcr.io/mattia33011/varcogateway:<version>` | `ghcr.io/mattia33011/varcogateway:0.1.0` |
+| Container image, `linux/amd64` and `linux/arm64` | `ghcr.io/mattia33011/varco:<version>` | `ghcr.io/mattia33011/varco:0.1.0` |
 | Helm chart, as an OCI package | `oci://ghcr.io/mattia33011/charts/varco`, version `<version>` | `helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.1.0` |
 | Helm chart, in a Helm repository | `https://mattia33011.github.io/varcogateway`, branch `release` | `helm repo add varcogateway https://mattia33011.github.io/varcogateway`, then `helm install varco varcogateway/varco --version 0.1.0` |
 
 The chart is pushed to `oci://ghcr.io/mattia33011/charts`, and Helm adds the name
 of the chart (`varco`). It is not pushed next to the image, because the image
-already is the package `ghcr.io/mattia33011/varcogateway`. The decision about the
+already is the package `ghcr.io/mattia33011/varco`. The decision about the
 distribution fixes the registry and the version, not this path.
 
 The Helm repository holds the same chart, the same bytes: the workflow pulls the
@@ -72,7 +72,7 @@ All jobs have `permissions` of their own; the default of the workflow is none.
 3. **Publish chart** (`contents: read`, `packages: write`). Runs after the image.
    Lints and packages the chart with the version of the tag, checks the version,
    the `appVersion` and that the default image is
-   `ghcr.io/mattia33011/varcogateway:<version>`, pushes it, and pulls its metadata back.
+   `ghcr.io/mattia33011/varco:<version>`, pushes it, and pulls its metadata back.
 4. **Publish Helm repository** (`contents: write`, `packages: read`). Runs after
    the chart. Pulls the chart back from the registry, adds it to the branch
    `release` (created by the first release) and writes `index.yaml` again from
@@ -134,8 +134,8 @@ written again by the next release, from the name of the repository.
 
   ```sh
   echo "$TOKEN" | docker login ghcr.io -u <user> --password-stdin
-  docker buildx imagetools inspect ghcr.io/mattia33011/varcogateway:0.1.0   # two platforms
-  docker run --rm ghcr.io/mattia33011/varcogateway:0.1.0 -version           # varco 0.1.0
+  docker buildx imagetools inspect ghcr.io/mattia33011/varco:0.1.0   # two platforms
+  docker run --rm ghcr.io/mattia33011/varco:0.1.0 -version           # varco 0.1.0
   echo "$TOKEN" | helm registry login ghcr.io -u <user> --password-stdin
   helm show chart oci://ghcr.io/mattia33011/charts/varco --version 0.1.0
   ```
