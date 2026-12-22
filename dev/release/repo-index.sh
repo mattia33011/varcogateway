@@ -26,7 +26,9 @@ name=$(basename "$package")
 cp "$package" "$site/$name"
 helm repo index "$site" --url "$url"
 touch "$site/.nojekyll"
-cat > "$site/index.html" <<HTML
+# The website (site/, published by site.yml on the same branch) owns the home page:
+# this one is only for a branch that has none yet.
+[[ -f $site/index.html ]] || cat > "$site/index.html" <<HTML
 <!doctype html>
 <meta charset="utf-8">
 <title>Varco Helm repository</title>

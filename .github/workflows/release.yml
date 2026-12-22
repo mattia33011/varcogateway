@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Publishes a release when a tag vMAJOR.MINOR.PATCH (or with a -PRERELEASE
-# suffix) is pushed: the image ghcr.io/<owner>/varco for linux/amd64 and
+# suffix) is pushed: the image ghcr.io/<owner>/varcogateway for linux/amd64 and
 # linux/arm64, and the Helm chart as the OCI package ghcr.io/<owner>/charts/varco
 # and in the Helm repository served by GitHub Pages from the branch `release`,
 # all with the version of the tag without the v. How to cut a release and what to
@@ -60,7 +60,7 @@ jobs:
         run: |
           # Registry names are lower case.
           owner=${OWNER,,}
-          echo "image=ghcr.io/$owner/varco" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/$owner/varcogateway" >> "$GITHUB_OUTPUT"
           echo "chart=oci://ghcr.io/$owner/charts" >> "$GITHUB_OUTPUT"
       - name: The commit is on main
         run: |
