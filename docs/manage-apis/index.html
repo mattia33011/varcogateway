@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manage APIs · Varco docs</title>
+<link rel="icon" href="../../assets/favicon.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="top mint">
+<a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#06140D"/><path d="M59 8H45L35 56h9Z" fill="#fff"/><circle cx="32" cy="20" r="5" fill="#fff"/></svg>varco</a>
+<nav aria-label="Main"><a href="../../docs/introduction/">Docs</a><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a></nav>
+</header>
+<div class="layout">
+<details class="sidebar" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/" aria-current="page">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
+<main id="content">
+<h1>Manage APIs</h1>
+<nav class="contents" aria-label="On this page"><p>On this page</p><ul><li><a href="#draft-and-deploy">Draft and deploy</a></li><li><a href="#states">States</a></li><li><a href="#change-the-address">Change the address</a></li><li><a href="#withdraw-or-delete">Withdraw or delete</a></li></ul></nav>
+<div class="prose"><p>An API is a host and a path prefix on a Gateway, forwarded to one Backend. The <strong>APIs</strong> page lists them with their
+address, Backend, protection and state.</p>
+<h2 id="draft-and-deploy">Draft and deploy</h2>
+<p><strong>New API</strong> creates a draft. Nothing is exposed until you deploy it. In <strong>Configuration</strong> you set:</p>
+<div class="table" tabindex="0"><table><thead>
+<tr>
+<th>Setting</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gateway, host, path prefix</td>
+<td>The address. The Gateways and hosts on offer come from the configuration of Varco.</td>
+</tr>
+<tr>
+<td>Backend</td>
+<td>A Service in the cluster, or an external host if the Gateway offers it.</td>
+</tr>
+<tr>
+<td>Protection</td>
+<td><strong>Protected</strong> asks for a Key and is the default. <strong>Public</strong> answers anyone.</td>
+</tr>
+<tr>
+<td>Rate limit</td>
+<td>Optional: requests per second or per minute, for the whole API.</td>
+</tr>
+<tr>
+<td>Rewrite prefix</td>
+<td>Optional: replaces the path prefix before the request is forwarded.</td>
+</tr>
+<tr>
+<td>Timeout</td>
+<td>Optional: when empty, the Gateway decides.</td>
+</tr>
+</tbody>
+</table></div><p><strong>Save draft</strong> keeps the changes, <strong>Deploy</strong> makes them active. If the API is already deployed, saved changes wait as
+pending changes and the deployed version keeps answering until you deploy again.</p>
+<h2 id="states">States</h2>
+<div class="table" tabindex="0"><table><thead>
+<tr>
+<th>State</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Draft</td>
+<td>Saved, not exposed.</td>
+</tr>
+<tr>
+<td>Waiting</td>
+<td>Deployed, and the cluster is catching up.</td>
+</tr>
+<tr>
+<td>Ready</td>
+<td>It answers. A Protected API is Ready only after a request without a Key got a 401.</td>
+</tr>
+<tr>
+<td>Error</td>
+<td>Something needs attention. The page of the API gives the reason and what to do.</td>
+</tr>
+<tr>
+<td>Withdrawing</td>
+<td>It is being taken off its address.</td>
+</tr>
+</tbody>
+</table></div><h2 id="change-the-address">Change the address</h2>
+<p>Change the Gateway, host or path prefix, save and deploy. Varco prepares the new address beside the old one and
+removes the old one only once the new one is verified. Meanwhile the panel shows both, and Keys work on both. If the
+new address cannot be prepared, the old one keeps answering.</p>
+<h2 id="withdraw-or-delete">Withdraw or delete</h2>
+<p><strong>Withdraw</strong> takes the API off its address and keeps the draft and the Accesses, so you can deploy it again.
+<strong>Delete</strong> also removes the draft and the Accesses. Consumers and Keys stay in both cases.</p>
+</div>
+<nav class="steps" aria-label="Previous and next page"><a class="previous" href="../first-api/"><span>Previous</span>A first API</a><a class="next" href="../consumers-and-keys/"><span>Next</span>Consumers and Keys</a></nav>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/main/docs/using-varco.md">View this page on GitHub</a></p>
+</main>
+</div>
+</body>
+</html>

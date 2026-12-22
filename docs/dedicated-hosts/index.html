@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dedicated hosts · Varco docs</title>
+<link rel="icon" href="../../assets/favicon.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="top mint">
+<a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#06140D"/><path d="M59 8H45L35 56h9Z" fill="#fff"/><circle cx="32" cy="20" r="5" fill="#fff"/></svg>varco</a>
+<nav aria-label="Main"><a href="../../docs/introduction/">Docs</a><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a></nav>
+</header>
+<div class="layout">
+<details class="sidebar" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/" aria-current="page">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
+<main id="content">
+<h1>Dedicated hosts</h1>
+<nav class="contents" aria-label="On this page"><p>On this page</p><ul><li><a href="#what-varco-checks">What Varco checks</a></li><li><a href="#limits">Limits</a></li><li><a href="#permissions">Permissions</a></li></ul></nav>
+<div class="prose"><p>For every host it uses, Varco creates a <code>ListenerSet</code> with a listener of that name. The exact name wins over the
+less precise listeners of the same <code>Gateway</code>: <strong>the <code>ListenerSet</code> takes the whole host, on its port</strong>, not only the
+path prefix of the API. Routes of others that answered on that host stop answering, even with other prefixes.</p>
+<p>So every host listed in the configuration (<code>gatewayClasses[].gateways[].hosts</code>) must be served by Varco alone.</p>
+<h2 id="what-varco-checks">What Varco checks</h2>
+<p>Before it creates the <code>ListenerSet</code> of a host, Varco refuses the deploy (<code>hostInUse</code>, with the name of the resource)
+if it finds on the same <code>Gateway</code>:</p>
+<ul>
+<li>a listener, of the <code>Gateway</code> or of an admitted <code>ListenerSet</code> of others, with exactly that name, on any port;</li>
+<li>on port 80, an <code>HTTPRoute</code> or <code>GRPCRoute</code> that can answer on that host: it names the host, covers it with a
+wildcard, or <strong>declares no host</strong> and is attached to a listener with no name or with a wildcard that covers it;</li>
+<li>on other ports, a route that names exactly that host.</li>
+</ul>
+<p>A generic route without <code>hostnames</code> (for example a redirect or a landing page on the whole <code>Gateway</code>) therefore
+blocks every host. Narrow it with <code>hostnames</code>, or bind it with <code>sectionName</code> to a listener that does not cover the
+hosts of Varco.</p>
+<p>What counts is what the resources declare, in the namespaces that the listeners admit, even if the implementation
+has not accepted them.</p>
+<h2 id="limits">Limits</h2>
+<ul>
+<li>The check happens only when Varco is about to create the <code>ListenerSet</code>. Whoever claims a host that Varco already
+has gets no traffic while the <code>ListenerSet</code> exists, and does not make Varco take the APIs away.</li>
+<li>When the last API of a host is withdrawn, deleted or moved, Varco deletes the <code>ListenerSet</code> and <strong>routes of others
+that name the host, or serve it generically, answer again</strong>.</li>
+<li>The <code>ListenerSet</code> stays as long as the deployed version of an API names the host, even if that API is in Error,
+and as long as a route is attached to it.</li>
+<li>A very short window remains between the check and the creation.</li>
+</ul>
+<h2 id="permissions">Permissions</h2>
+<p>The check needs <code>list</code> on <code>httproutes</code>, <code>grpcroutes</code> and <code>listenersets</code> in the namespaces that the <code>Gateway</code> and its
+listeners admit: only that of the <code>Gateway</code> with <code>from: Same</code>, the selected ones (plus <code>list</code> on <code>namespaces</code>) with
+<code>Selector</code>, the whole cluster with <code>All</code>. Without the permission the deploy is refused.</p>
+</div>
+<nav class="steps" aria-label="Previous and next page"><a class="previous" href="../https-hosts/"><span>Previous</span>HTTPS hosts</a><a class="next" href="../upgrade/"><span>Next</span>Upgrade, data and backup</a></nav>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/main/docs/dedicated-hosts.md">View this page on GitHub</a></p>
+</main>
+</div>
+</body>
+</html>

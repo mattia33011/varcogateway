@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upgrade, data and backup · Varco docs</title>
+<link rel="icon" href="../../assets/favicon.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="top mint">
+<a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#06140D"/><path d="M59 8H45L35 56h9Z" fill="#fff"/><circle cx="32" cy="20" r="5" fill="#fff"/></svg>varco</a>
+<nav aria-label="Main"><a href="../../docs/introduction/">Docs</a><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a></nav>
+</header>
+<div class="layout">
+<details class="sidebar" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/" aria-current="page">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
+<main id="content">
+<h1>Upgrade, data and backup</h1>
+
+<div class="prose"><pre><code class="language-sh">helm upgrade varco oci://ghcr.io/mattia33011/charts/varco <span class="hljs-attr">--version</span> &lt;new&gt; <span class="hljs-attr">-n</span> varco <span class="hljs-attr">-f</span> values.yaml
+</code></pre>
+<p><code>helm upgrade</code> also updates the CRDs (Helm never deletes them). The pod is replaced (strategy <code>Recreate</code>, one
+replica: a few seconds without the panel; the APIs keep answering). A change of <code>config</code> restarts the pod by
+itself. The client secret of the provider is read once at startup and is not watched: after rotating it run
+<code>kubectl -n varco rollout restart deployment/varco</code>. Restart the <code>port-forward</code> after a restart.</p>
+<p>Varco keeps <strong>one SQLite file</strong> on the volume (<code>/var/lib/varco/varco.db</code>, claim <code>varco</code>): panel sessions and the
+history. APIs, Consumers and Keys are in the cluster. Losing the file costs a new login for everybody and the
+history. There is no automatic backup: if you want the history, copy the file (or snapshot the volume) with
+your usual tools while nothing writes, for example after <code>kubectl -n varco scale deployment/varco --replicas=0</code>.
+Close every session with <code>kubectl -n varco exec deployment/varco -- varco -config /etc/varco/config.yaml sessions revoke --all</code>.</p>
+</div>
+<nav class="steps" aria-label="Previous and next page"><a class="previous" href="../dedicated-hosts/"><span>Previous</span>Dedicated hosts</a><a class="next" href="../uninstall/"><span>Next</span>Uninstall</a></nav>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/main/README.md">View this page on GitHub</a></p>
+</main>
+</div>
+</body>
+</html>

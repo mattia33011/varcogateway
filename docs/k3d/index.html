@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try it on k3d · Varco docs</title>
+<link rel="icon" href="../../assets/favicon.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="top mint">
+<a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#06140D"/><path d="M59 8H45L35 56h9Z" fill="#fff"/><circle cx="32" cy="20" r="5" fill="#fff"/></svg>varco</a>
+<nav aria-label="Main"><a href="../../docs/introduction/">Docs</a><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a></nav>
+</header>
+<div class="layout">
+<details class="sidebar" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/" aria-current="page">Try it on k3d</a></li></ul></nav></details>
+<main id="content">
+<h1>Try it on k3d</h1>
+<nav class="contents" aria-label="On this page"><p>On this page</p><ul><li><a href="#cluster">Cluster</a></li><li><a href="#prerequisites">Prerequisites</a></li><li><a href="#dex">Dex</a></li><li><a href="#open-the-panel">Open the panel</a></li><li><a href="#clean-up">Clean up</a></li><li><a href="#what-this-run-checked">What this run checked</a></li></ul></nav>
+<div class="prose"><p>The <a href="../introduction/">README</a> installs Varco on any cluster. This page is what was run to try it from nothing on a
+laptop, with a throwaway <a href="https://k3d.io">k3d</a> cluster and Dex as the OIDC provider. It needs Docker (or Colima),
+<code>k3d</code>, <code>kubectl</code>, <code>helm</code>, and, while the packages are private, the token of the README.</p>
+<p>Tried on macOS arm64 with k3d 5.9.0, kubectl 1.36, Helm 4.3.1, Colima 0.10.3, <code>0.1.0-rc.1</code>.</p>
+<h2 id="cluster">Cluster</h2>
+<pre><code class="language-sh">k3d cluster create varco-install <span class="hljs-attr">--image</span> rancher/k3s:v1.35.5-k3s1 \
+  <span class="hljs-attr">--k3s-arg</span> <span class="hljs-string">&#x27;--disable=traefik@server:*&#x27;</span> \
+  <span class="hljs-attr">--kubeconfig-update-default</span>=<span class="hljs-literal">false</span> <span class="hljs-attr">--kubeconfig-switch-context</span>=<span class="hljs-literal">false</span> <span class="hljs-attr">--wait</span>
+k3d kubeconfig get varco-install &gt; kubeconfig-install
+<span class="hljs-built_in">export</span> KUBECONFIG=<span class="hljs-variable">$PWD</span>/kubeconfig-install
+</code></pre>
+<p>The kubeconfig is a file of its own, so your default one stays as it is. With Colima, start a profile that does
+not become the active Docker context, and point only the commands that need it to its socket
+(<code>colima start -p varco --activate=false</code>, then <code>DOCKER_HOST=unix://$HOME/.colima/varco/docker.sock k3d ...</code>).
+After a restart of Colima the proxy of the cluster may not start: <code>colima ssh -p varco -- sudo modprobe br_netfilter</code>.</p>
+<h2 id="prerequisites">Prerequisites</h2>
+<p>Gateway API, agentgateway and the Gateway are the commands of <a href="../requirements/">Requirements</a>. The
+<code>StorageClass</code> is the <code>local-path</code> of k3s.</p>
+<h2 id="dex">Dex</h2>
+<p>Dex is the provider of the repository's development cluster: three static users (<code>editor@example.com</code>,
+<code>viewer@example.com</code>, <code>nobody@example.com</code>, with passwords that are public, in <code>dev/cluster/dex.yaml</code>: local use
+only). The pod of Varco and the browser must reach the same issuer URL, so Dex gets the name of its Service, and
+the browser is taught to find that name on the local machine.</p>
+<pre><code class="language-sh">openssl rand <span class="hljs-attr">-hex</span> 32 | <span class="hljs-built_in">tr</span> <span class="hljs-attr">-d</span> <span class="hljs-string">&#x27;\n&#x27;</span> &gt; oidc-client-secret &amp;&amp; <span class="hljs-built_in">chmod</span> 600 oidc-client-secret
+sed <span class="hljs-string">&#x27;s#issuer: http://localhost:5556/dex#issuer: http://dex.dex.svc.cluster.local:5556/dex#&#x27;</span> \
+  dev/cluster/dex.yaml &gt; dex.yaml
+kubectl apply <span class="hljs-attr">-f</span> dex.yaml
+kubectl <span class="hljs-attr">-n</span> dex create secret generic dex-client <span class="hljs-attr">--from-file</span>=VARCO_CLIENT_SECRET=oidc-client-secret
+kubectl <span class="hljs-attr">-n</span> dex rollout restart deployment/dex &amp;&amp; kubectl <span class="hljs-attr">-n</span> dex rollout status deployment/dex
+</code></pre>
+<p>Dex registers the redirect URI <code>http://localhost:8080/auth/callback</code>, the one of the README. In <code>values.yaml</code>
+use <code>issuerURL: http://dex.dex.svc.cluster.local:5556/dex</code>. Then follow
+<a href="../install/">Install</a> as it is. For the people, bind the Dex users:</p>
+<pre><code class="language-sh">kubectl <span class="hljs-attr">-n</span> varco create rolebinding varco-edit-editor <span class="hljs-attr">--role</span>=varco-edit <span class="hljs-attr">--user</span>=<span class="hljs-string">&#x27;oidc:editor@example.com&#x27;</span>
+kubectl <span class="hljs-attr">-n</span> varco create rolebinding varco-read-viewers <span class="hljs-attr">--role</span>=varco-read <span class="hljs-attr">--group</span>=<span class="hljs-string">&#x27;oidc:viewers&#x27;</span>
+</code></pre>
+<h2 id="open-the-panel">Open the panel</h2>
+<p>Dex must be reachable from the browser at the issuer name:</p>
+<pre><code class="language-sh">kubectl <span class="hljs-attr">-n</span> dex port-forward service/dex 5556:5556
+</code></pre>
+<p>and the name must resolve to your machine: add <code>127.0.0.1 dex.dex.svc.cluster.local</code> to <code>/etc/hosts</code> (the test
+run used the same mapping inside a headless Chromium, <code>--host-resolver-rules</code>). Then
+<code>kubectl -n varco port-forward service/varco 8080:80</code> and <a href="http://localhost:8080">http://localhost:8080</a>: you land on the form of Dex.</p>
+<h2 id="clean-up">Clean up</h2>
+<pre><code class="language-sh">k3d cluster delete varco-install
+<span class="hljs-built_in">rm</span> <span class="hljs-attr">-f</span> kubeconfig-install oidc-client-secret dex.yaml ghcr-token ghcr-docker-config.json
+</code></pre>
+<h2 id="what-this-run-checked">What this run checked</h2>
+<p>On a clean cluster, from the published image and chart <code>0.1.0-rc.1</code> (Kubernetes 1.35.5, Gateway API 1.6.1,
+agentgateway 1.8.1): the install (the pod was ready in 14 seconds), login through Dex with a real browser, the
+three kinds of person (edit, read through a group, none), an API created, deployed until <code>Ready</code>, a key added,
+401 without a key and with a wrong one, 200 with the key, 401 after the revocation, and the uninstall in the
+order of the README (and in the wrong one, to see that the protection stays).</p>
+<p>Verified <strong>only with Dex</strong>, over <code>http</code>: the login, the claims, the redirect URI. Not verified: another OIDC
+provider, HTTPS in this run (it is in the end to end test, see the README), other Gateway implementations, other Kubernetes versions, more than one replica.</p>
+</div>
+<nav class="steps" aria-label="Previous and next page"><a class="previous" href="../helm-chart/"><span>Previous</span>Helm chart</a></nav>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/main/docs/install-k3d.md">View this page on GitHub</a></p>
+</main>
+</div>
+</body>
+</html>

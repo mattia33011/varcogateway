@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Helm chart · Varco docs</title>
+<link rel="icon" href="../../assets/favicon.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="top mint">
+<a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#06140D"/><path d="M59 8H45L35 56h9Z" fill="#fff"/><circle cx="32" cy="20" r="5" fill="#fff"/></svg>varco</a>
+<nav aria-label="Main"><a href="../../docs/introduction/">Docs</a><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a></nav>
+</header>
+<div class="layout">
+<details class="sidebar" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/" aria-current="page">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
+<main id="content">
+<h1>Helm chart</h1>
+<nav class="contents" aria-label="On this page"><p>On this page</p><ul><li><a href="#install">Install</a></li><li><a href="#people">People</a></li><li><a href="#values">Values</a></li><li><a href="#pod-security">Pod security</a></li><li><a href="#permissions">Permissions</a></li><li><a href="#upgrade">Upgrade</a></li><li><a href="#uninstall">Uninstall</a></li><li><a href="#checks">Checks</a></li></ul></nav>
+<div class="prose"><p>One chart installs Varco: the panel, the controller, the Custom Resource
+Definitions, the database volume and the permissions. The namespace of Varco is
+the namespace of the release.</p>
+<p>Prerequisites, which the chart does not install:</p>
+<ul>
+<li>Kubernetes 1.30 or later (tried on 1.35).</li>
+<li>Gateway API 1.5 or later, standard channel (it has <code>ListenerSet</code>).</li>
+<li>agentgateway, for the driver <code>agentgateway</code> (protected APIs). The driver <code>core</code>
+does without it, but the controller still watches its policies when the cluster
+serves them.</li>
+<li>A <code>GatewayClass</code> and a <code>Gateway</code> for each entry of <code>config.gatewayClasses</code>; the
+Gateway must let the namespace of the release attach <code>ListenerSet</code>s
+(<code>spec.allowedListeners</code>).</li>
+<li>A <code>Secret</code> with the client secret of the OIDC provider, in the namespace of the
+release.</li>
+</ul>
+<h2 id="install">Install</h2>
+<pre><code class="language-sh">kubectl create namespace apim
+kubectl <span class="hljs-attr">-n</span> apim create secret generic varco-oidc <span class="hljs-attr">--from-file</span>=clientSecret=./oidc-client-secret
+
+helm install varco oci://ghcr.io/mattia33011/charts/varco <span class="hljs-attr">--version</span> 0.1.0 <span class="hljs-attr">-n</span> apim <span class="hljs-attr">-f</span> values.yaml
+</code></pre>
+<p>Or from the Helm repository, with the same chart:</p>
+<pre><code class="language-sh">helm repo add varcogateway https://mattia33011.github.io/varcogateway
+helm install varco varcogateway/varco <span class="hljs-attr">--version</span> 0.1.0 <span class="hljs-attr">-n</span> apim <span class="hljs-attr">-f</span> values.yaml
+</code></pre>
+<p>The chart is published by the release; until then use the directory
+(<code>deploy/chart</code>). <code>values.yaml</code> needs at least what <code>deploy/chart/ci/minimal.yaml</code>
+has. A wrong value fails at <code>helm install</code> with the field and the reason, from
+<code>values.schema.json</code>: <code>config</code> is checked as Varco checks its file at startup,
+and a field that does not exist (a misspelling, <code>replicas</code>, <code>service.type</code>) is
+refused.</p>
+<p>A release whose name does not contain <code>varco</code> names its resources
+<code>&lt;release&gt;-varco</code>. Avoid a name that a Gateway already uses in the same
+namespace: agentgateway makes a Deployment and a Service named like the Gateway.</p>
+<p>Nothing is exposed. The chart makes a <code>ClusterIP</code> Service; expose it as you do
+the rest (Gateway, Ingress, port-forward) on the address of <code>config.publicURL</code>,
+which is the only address the panel accepts.</p>
+<h2 id="people">People</h2>
+<p>The chart makes two Roles and binds them to nobody (<code>varco-read</code>: get and list
+<code>apis</code>, <code>consumers</code>, <code>keys</code>, <code>accessrequests</code>; <code>varco-edit</code>: what the panel writes,
+and read only <code>accessrequests</code>). Bind them to
+the users and groups of your provider, <strong>with the prefix of
+<code>config.oidc.claimPrefix</code></strong> (<code>oidc:</code> by default):</p>
+<pre><code class="language-sh">kubectl <span class="hljs-attr">-n</span> apim create rolebinding varco-edit-alice <span class="hljs-attr">--role</span>=varco-edit <span class="hljs-attr">--user</span>=<span class="hljs-string">&#x27;oidc:alice@example.com&#x27;</span>
+kubectl <span class="hljs-attr">-n</span> apim create rolebinding varco-read-ops <span class="hljs-attr">--role</span>=varco-read <span class="hljs-attr">--group</span>=<span class="hljs-string">&#x27;oidc:ops&#x27;</span>
+</code></pre>
+<p>Those two are for <strong>Operators</strong>, who see every API. There are three levels:</p>
+<ul>
+<li><strong>Operator</strong>: <code>get</code> and <code>list</code> on <code>apis</code>, <code>consumers</code> and <code>keys</code>, with no names
+(<code>varco-read</code>, <code>varco-edit</code>).</li>
+<li><strong>Developer</strong>: only <code>get</code> on single APIs, by name (<code>resourceNames</code>). They see
+those APIs, ask for access and manage their own applications, and nothing
+else: no permission on <code>keys</code>, <code>consumers</code> or <code>accessrequests</code>.</li>
+<li><strong>Approver</strong>: a Developer who also has <code>update</code> on those APIs, by name, and
+<code>create</code> on <code>keys</code>. They decide the requests for those APIs.</li>
+</ul>
+<p>The chart makes no Role for Developers or approvers: it does not know your APIs.
+<code>examples/</code> has Roles and RoleBindings to copy and adapt (<code>developer.yaml</code>,
+<code>approver.yaml</code>, <code>operator.yaml</code>); a person is bound as <code>oidc:</code> plus the verified
+email. <strong>Never bind <code>varco-read</code> or <code>varco-edit</code> to a Developer</strong>: they have no
+names, so the person would see everything. And a rule on <code>apis</code> without
+<code>resourceNames</code> cancels the names of every other rule of that person. The list of
+APIs that a Developer sees is kept for <code>config.permissions.listCacheSeconds</code>.</p>
+<h2 id="values">Values</h2>
+<div class="table" tabindex="0"><table><thead>
+<tr>
+<th>Value</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>config</code></td>
+<td>see <code>values.yaml</code></td>
+<td>The configuration file of Varco, copied as it is into a ConfigMap. A change restarts the pod (checksum annotation). Required: <code>publicURL</code>, <code>oidc.issuerURL</code>, <code>oidc.clientID</code>. <code>namespace</code> must not be set.</td>
+</tr>
+<tr>
+<td><code>config.publicURL</code></td>
+<td>required</td>
+<td>The only address of the panel.</td>
+</tr>
+<tr>
+<td><code>config.listenAddress</code></td>
+<td><code>:8080</code></td>
+<td>Port of the container and of the probes.</td>
+</tr>
+<tr>
+<td><code>config.backendNamespaces</code></td>
+<td>the release namespace</td>
+<td>Namespaces whose Services may be backends. Each gets a Role to read Services and ReferenceGrants.</td>
+</tr>
+<tr>
+<td><code>config.gatewayClasses</code></td>
+<td><code>[]</code></td>
+<td>GatewayClasses, drivers, Gateways and hosts. Each Gateway namespace gets a Role to read that Gateway.</td>
+</tr>
+<tr>
+<td><code>config.gatewayClasses[].gateways[].hosts[]</code></td>
+<td>none</td>
+<td><code>name</code>, <code>protocol</code> (<code>HTTP</code> or <code>HTTPS</code>) and, for HTTPS, <code>certificateSecret</code>: a Secret of the release namespace that you create (cert-manager or your own tools: the chart installs neither), with <code>tls.crt</code> and <code>tls.key</code>. Varco does not read it, and the chart gives it no permission on Secrets.</td>
+</tr>
+<tr>
+<td><code>config.probe.caBundle</code></td>
+<td>none</td>
+<td>PEM bundle of a private authority, trusted besides the system ones when the certificate of an HTTPS host is checked.</td>
+</tr>
+<tr>
+<td><code>config.probe.certificateIntervalSeconds</code></td>
+<td><code>60</code></td>
+<td>How often the certificate of an HTTPS host with deployed APIs is checked: at least 10.</td>
+</tr>
+<tr>
+<td><code>config.oidc.clientSecretFile</code></td>
+<td><code>/etc/varco/secrets/oidc-client-secret</code></td>
+<td>The Secret is mounted on its directory, with this file name.</td>
+</tr>
+<tr>
+<td><code>config.requests.maxPending</code></td>
+<td><code>10</code></td>
+<td>How many access requests a person may have pending at once: at least 1. Beyond that a new request is refused (<code>requestLimitReached</code>) until one is decided or withdrawn.</td>
+</tr>
+<tr>
+<td><code>config.keys.defaultLimit</code></td>
+<td><code>5</code></td>
+<td>How many Keys a Consumer with an owner may hold when it sets no limit of its own: at least 1. Revoked Keys and those being revoked do not count. Beyond that creating a Key is refused (<code>keyLimitReached</code>).</td>
+</tr>
+<tr>
+<td><code>config.permissions.listCacheSeconds</code></td>
+<td><code>30</code></td>
+<td>How long the list of APIs that a Developer sees is kept for each person: from 0 (no cache) to 300. A permission taken away shows for at most this long in the list; opening an API and every action are checked live.</td>
+</tr>
+<tr>
+<td><code>config.database.path</code></td>
+<td><code>/var/lib/varco/varco.db</code></td>
+<td>The volume is mounted on its directory.</td>
+</tr>
+<tr>
+<td><code>oidcClientSecret.name</code></td>
+<td>required</td>
+<td>Existing Secret with the client secret of the provider. Never in values.</td>
+</tr>
+<tr>
+<td><code>oidcClientSecret.key</code></td>
+<td><code>clientSecret</code></td>
+<td>Key of that Secret.</td>
+</tr>
+<tr>
+<td><code>image.repository</code></td>
+<td><code>ghcr.io/mattia33011/varco</code></td>
+<td>A default: the one the release publishes. Override it for another registry.</td>
+</tr>
+<tr>
+<td><code>image.tag</code></td>
+<td>the chart <code>appVersion</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>image.pullPolicy</code></td>
+<td><code>IfNotPresent</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>imagePullSecrets</code></td>
+<td><code>[]</code></td>
+<td>List of <code>{name: ...}</code>.</td>
+</tr>
+<tr>
+<td><code>persistence.size</code></td>
+<td><code>1Gi</code></td>
+<td>Size of the claim the chart makes.</td>
+</tr>
+<tr>
+<td><code>persistence.storageClassName</code></td>
+<td>cluster default</td>
+<td></td>
+</tr>
+<tr>
+<td><code>persistence.existingClaim</code></td>
+<td>none</td>
+<td>Use this claim and make none.</td>
+</tr>
+<tr>
+<td><code>resources</code></td>
+<td>requests 25m CPU, 64Mi</td>
+<td>No limits by default.</td>
+</tr>
+<tr>
+<td><code>service.port</code></td>
+<td><code>80</code></td>
+<td>Port of the ClusterIP Service.</td>
+</tr>
+<tr>
+<td><code>nodeSelector</code>, <code>tolerations</code>, <code>affinity</code></td>
+<td>empty</td>
+<td>Passed to the pod.</td>
+</tr>
+</tbody>
+</table></div><p>Not configurable on purpose: one replica, strategy <code>Recreate</code> (SQLite on a
+<code>ReadWriteOnce</code> volume, and two controllers would take the same addresses), the
+Service type, the security context.</p>
+<p>The OIDC client secret is read once at startup, and it is not part of the
+checksum: after rotating it run <code>kubectl -n &lt;ns&gt; rollout restart deployment/&lt;name&gt;</code>.</p>
+<h2 id="pod-security">Pod security</h2>
+<p>User and group 65532 (the <code>nonroot</code> of the image, numeric), <code>runAsNonRoot</code>,
+<code>fsGroup: 65532</code> (the volume is writable by the pod whatever its driver; the image
+creates no directory), read-only root file system (a 64 MiB <code>emptyDir</code> is
+mounted on <code>/tmp</code>), no privilege escalation, all capabilities dropped, seccomp
+<code>RuntimeDefault</code>. The service account token is mounted: Varco needs it.
+Probes: <code>/healthz</code> (liveness) and <code>/readyz</code> (readiness) on the port of
+<code>config.listenAddress</code>.</p>
+<h2 id="permissions">Permissions</h2>
+<p>All generated from <code>config</code>; no wildcard. Writes happen in the namespace of the
+release only. The exceptions are all reads (below). The code is the source of
+each rule; the end to end test (<code>dev/cluster/e2e.sh</code>) runs Varco with exactly
+these rules, and <code>dev/chart/can-i.sh</code> checks them against a cluster.</p>
+<p>Role <code>&lt;name&gt;</code> in the <strong>release namespace</strong>:</p>
+<div class="table" tabindex="0"><table><thead>
+<tr>
+<th>Rule</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>apis</code>: get, list, watch, create, update, patch, delete</td>
+<td>The panel creates, saves, deploys and deletes (<code>create</code>, <code>update</code>, <code>delete</code>); the controller watches, patches the finalizer <code>varcogateway.dev/exposure</code> and <code>spec.access</code> (cascade of a Consumer); <code>patch</code> also writes the annotation of the last author before a delete.</td>
+</tr>
+<tr>
+<td><code>apis/status</code>, <code>keys/status</code>: update</td>
+<td>The controller writes the status of an Api and of a Key.</td>
+</tr>
+<tr>
+<td><code>keys</code>: get, list, watch, create, patch, delete</td>
+<td>The panel creates and deletes them; the controller watches them, patches their finalizers and deletes the Keys of a deleted Consumer. Nothing updates them.</td>
+</tr>
+<tr>
+<td><code>consumers</code>: get, list, watch, create, update, patch, delete</td>
+<td>As Keys, and <code>update</code>: the panel changes the owner and the limit of Keys of a Consumer.</td>
+</tr>
+<tr>
+<td><code>accessrequests</code>: get, list, watch, create, update, delete; <code>accessrequests/status</code>: get, update</td>
+<td>The panel creates and decides the requests; the controller applies the decision, closes a request whose API is gone and deletes the decided ones after <code>config.requests.retentionDays</code>.</td>
+</tr>
+<tr>
+<td><code>httproutes</code>, <code>listenersets</code> (Gateway API): get, list, watch, create, update, delete</td>
+<td>What the controller generates for an Api (#6, #7). No <code>patch</code>: they carry no finalizer.</td>
+</tr>
+<tr>
+<td><code>agentgatewaypolicies</code>, <code>agentgatewaybackends</code> (agentgateway.dev): get, list, watch, create, update, patch, delete</td>
+<td>Policies of the driver, and the backend of a route to an external host; they carry a finalizer.</td>
+</tr>
+<tr>
+<td><code>configmaps</code>: get, list, watch, create, update, patch, delete</td>
+<td>The ConfigMap with the hashes of Keys of a route, with a finalizer. <code>resourceNames</code> cannot restrict <code>create</code>, so it covers every ConfigMap of the namespace.</td>
+</tr>
+<tr>
+<td><code>services</code>: get, list</td>
+<td>Check before a deploy and suggestions (#16, #17), when the release namespace is a backend namespace.</td>
+</tr>
+</tbody>
+</table></div><p>Role <code>&lt;name&gt;</code> in each <strong>Gateway namespace</strong> (read only): <code>gateways</code>: get, named
+(<code>resourceNames</code> are the configured Gateways); <code>agentgatewaypolicies</code>: list,
+watch (policies of others that can prevail, #9; the controller does not start
+without it). In each <strong>backend namespace</strong>: <code>services</code>: get, list; <code>referencegrants</code>:
+list (Varco never writes one, it tells you what to apply).</p>
+<p>ClusterRole <code>&lt;name&gt;-&lt;namespace&gt;</code> (what no namespace can hold):</p>
+<div class="table" tabindex="0"><table><thead>
+<tr>
+<th>Rule</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>subjectaccessreviews</code>: create</td>
+<td>Every request of the panel asks what the person may do (ticket 07).</td>
+</tr>
+<tr>
+<td><code>gatewayclasses</code>: get, only the configured names</td>
+<td>A Gateway is usable only if its class is accepted.</td>
+</tr>
+<tr>
+<td><code>namespaces</code>: get, only the release namespace</td>
+<td>Whether the Gateway lets this namespace attach ListenerSets.</td>
+</tr>
+<tr>
+<td><code>namespaces</code>: list</td>
+<td>A Gateway can admit namespaces by label selector; this cannot be answered from <code>config</code>.</td>
+</tr>
+<tr>
+<td><code>httproutes</code>, <code>grpcroutes</code>, <code>listenersets</code>: list</td>
+<td>What attaches to a host given to Varco, in the namespaces a Gateway admits (<code>from: All</code> or a selector). Cluster-wide, read only, no watch.</td>
+</tr>
+</tbody>
+</table></div><p>Exceptions to the narrowest set, and why: the two cluster-wide lists (routes and
+namespaces) because the namespaces a Gateway admits are not known from <code>config</code>;
+<code>configmaps</code>, <code>agentgatewaypolicies</code> and <code>agentgatewaybackends</code> are granted whatever the driver, because
+the controller watches the kinds of every driver compiled in when the cluster serves
+them. <code>apis/finalizers</code> is not needed: generated resources are owned without
+<code>blockOwnerDeletion</code>.</p>
+<h2 id="upgrade">Upgrade</h2>
+<p><code>helm upgrade</code> updates the CRDs (they are templates). Helm never deletes them.</p>
+<h2 id="uninstall">Uninstall</h2>
+<p><code>helm uninstall</code> removes the Deployment, the Service, the ConfigMap and the
+permissions. It <strong>keeps</strong> the four CRDs and the claim (<code>helm.sh/resource-policy: keep</code>), and everything Varco made: Apis, Consumers, Keys, AccessRequests, routes, policies,
+ListenerSets. Exposed APIs go on answering with their protection, but a revoked
+Key or a change has no effect until Varco runs again.</p>
+<ul>
+<li>Before removing the CRDs, delete every Api while Varco runs, so that the
+controller takes the routes and policies down in order.</li>
+<li>Install again with the <strong>same release name and namespace</strong> and the kept claim and
+CRDs are picked up (the database, so sessions and history, with them). With
+another name, or <code>persistence.existingClaim: &lt;claim&gt;</code>, use <code>--take-ownership</code>
+for the CRDs.</li>
+<li>Finalizers keep a CRD from disappearing while Varco is away. If somebody deletes
+a CRD by hand, the CRD stays <code>Terminating</code> (<code>InstanceDeletionInProgress</code>),
+the Api keeps its finalizer <code>varcogateway.dev/exposure</code>, and routes and policies
+go on protecting. Recover by installing or upgrading the chart: the controller
+runs, takes each Api down in order and the CRD goes. If another CRD of Varco was
+already gone, the controller cannot start until <code>helm upgrade</code> makes it again;
+once a Terminating CRD has finished, <code>helm upgrade</code> makes it again too.</li>
+<li>Deleting the namespace of Varco removes the controller and its permissions with
+it, so what holds a finalizer cannot be released: delete the Apis first.
+(Not tried.)</li>
+</ul>
+<h2 id="checks">Checks</h2>
+<p>The Roles of <code>examples/</code> are checked by <code>go test ./internal/permissions</code> (a
+Developer has <code>get</code> by name and nothing else, an approver has <code>update</code> by name
+and <code>create</code> on <code>keys</code>, each binding names its Role). <code>dev/chart/can-i.sh</code> also
+checks a Developer against a cluster when <code>DEVELOPER</code> and <code>DEVELOPER_API</code> are set.</p>
+<p><code>make lint-chart</code> (<code>dev/chart/check.sh</code>) lints and renders the chart with each
+values file of <code>ci/</code>, checks what is rendered (Recreate, one replica, ClusterIP,
+no wildcard, no write outside the release namespace, security context, claims,
+pull secrets, checksum) and that wrong values are refused.</p>
+</div>
+<nav class="steps" aria-label="Previous and next page"><a class="previous" href="../security-and-limits/"><span>Previous</span>Security and limits</a><a class="next" href="../k3d/"><span>Next</span>Try it on k3d</a></nav>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/main/deploy/chart/README.md">View this page on GitHub</a></p>
+</main>
+</div>
+</body>
+</html>

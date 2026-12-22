@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Requirements · Varco docs</title>
+<link rel="icon" href="../../assets/favicon.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="top mint">
+<a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#06140D"/><path d="M59 8H45L35 56h9Z" fill="#fff"/><circle cx="32" cy="20" r="5" fill="#fff"/></svg>varco</a>
+<nav aria-label="Main"><a href="../../docs/introduction/">Docs</a><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a></nav>
+</header>
+<div class="layout">
+<details class="sidebar" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/" aria-current="page">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
+<main id="content">
+<h1>Requirements</h1>
+
+<div class="prose"><p>What was tried is what is listed; other versions may work but nobody has checked.</p>
+<div class="table" tabindex="0"><table><thead>
+<tr>
+<th>What</th>
+<th>Tried</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Kubernetes</td>
+<td>1.35 (k3s v1.35.5 on k3d)</td>
+<td>The chart accepts 1.30 or later.</td>
+</tr>
+<tr>
+<td>Helm</td>
+<td>4.3</td>
+<td>Needed to pull a chart from an OCI registry (3.8 or later).</td>
+</tr>
+<tr>
+<td>Gateway API CRDs</td>
+<td>v1.6.1, standard channel</td>
+<td>1.5 or later: Varco needs <code>ListenerSet</code>.</td>
+</tr>
+<tr>
+<td>Gateway implementation</td>
+<td>agentgateway v1.8.1</td>
+<td>The only one Varco drives for protected APIs.</td>
+</tr>
+<tr>
+<td>OIDC provider</td>
+<td>Dex v2.46.1</td>
+<td>See below: nothing else was tried.</td>
+</tr>
+<tr>
+<td>Storage</td>
+<td>a default <code>StorageClass</code></td>
+<td>One 1 GiB <code>ReadWriteOnce</code> volume for the database.</td>
+</tr>
+</tbody>
+</table></div><p><strong>Gateway.</strong> Install Gateway API and agentgateway first (Varco does not install them), then make a <code>Gateway</code>
+that Varco may publish on. Varco gives each host to a <code>ListenerSet</code> in its own namespace, so the Gateway must
+let that namespace attach one (<code>allowedListeners</code>). <strong>A host you give to Varco must be served by nothing else
+on that Gateway</strong>: the <code>ListenerSet</code> takes the whole host (<a href="../dedicated-hosts/">why</a>).</p>
+<pre><code class="language-sh">kubectl apply <span class="hljs-attr">--server-side</span> <span class="hljs-attr">-f</span> https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.1/standard-install.yaml
+
+helm upgrade <span class="hljs-attr">--install</span> agentgateway-crds oci://cr.agentgateway.dev/charts/agentgateway-crds \
+  <span class="hljs-attr">--version</span> v1.8.1 <span class="hljs-attr">--namespace</span> agentgateway-system <span class="hljs-attr">--create-namespace</span> <span class="hljs-attr">--wait</span>
+helm upgrade <span class="hljs-attr">--install</span> agentgateway oci://cr.agentgateway.dev/charts/agentgateway \
+  <span class="hljs-attr">--version</span> v1.8.1 <span class="hljs-attr">--namespace</span> agentgateway-system <span class="hljs-attr">--wait</span> <span class="hljs-attr">--timeout</span> 10m
+</code></pre>
+<p>Save this as <code>gateway.yaml</code> and apply it. The Gateway is <code>public</code> in its own namespace <code>gateway</code>, and admits
+<code>ListenerSet</code>s from the namespace <code>varco</code>, where Varco will be installed:</p>
+<pre><code class="language-yaml"><span class="hljs-attr">apiVersion:</span> <span class="hljs-string">v1</span>
+<span class="hljs-attr">kind:</span> <span class="hljs-string">Namespace</span>
+<span class="hljs-attr">metadata:</span>
+  <span class="hljs-attr">name:</span> <span class="hljs-string">gateway</span>
+<span class="hljs-meta">---</span>
+<span class="hljs-attr">apiVersion:</span> <span class="hljs-string">gateway.networking.k8s.io/v1</span>
+<span class="hljs-attr">kind:</span> <span class="hljs-string">Gateway</span>
+<span class="hljs-attr">metadata:</span>
+  <span class="hljs-attr">name:</span> <span class="hljs-string">public</span>
+  <span class="hljs-attr">namespace:</span> <span class="hljs-string">gateway</span>
+<span class="hljs-attr">spec:</span>
+  <span class="hljs-attr">gatewayClassName:</span> <span class="hljs-string">agentgateway</span>
+  <span class="hljs-comment"># Varco publishes each host through a ListenerSet in its own namespace.</span>
+  <span class="hljs-attr">allowedListeners:</span>
+    <span class="hljs-attr">namespaces:</span>
+      <span class="hljs-attr">from:</span> <span class="hljs-string">All</span>
+  <span class="hljs-attr">listeners:</span>
+    <span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">http</span>
+      <span class="hljs-attr">port:</span> <span class="hljs-number">80</span>
+      <span class="hljs-attr">protocol:</span> <span class="hljs-string">HTTP</span>
+      <span class="hljs-attr">allowedRoutes:</span>
+        <span class="hljs-attr">namespaces:</span>
+          <span class="hljs-attr">from:</span> <span class="hljs-string">Same</span>
+</code></pre>
+<pre><code class="language-sh">kubectl apply <span class="hljs-attr">-f</span> gateway.yaml
+kubectl <span class="hljs-attr">-n</span> gateway <span class="hljs-built_in">wait</span> gateway/public <span class="hljs-attr">--for</span>=condition=Programmed <span class="hljs-attr">--timeout</span>=120s
+</code></pre>
+<blockquote>
+<p>The narrower form, <code>from: Selector</code> with <code>matchLabels: {kubernetes.io/metadata.name: varco}</code>, is the one
+to prefer, and it works from <code>0.1.0-rc.2</code>. <code>from: All</code>, used above, works with every version: with
+<code>0.1.0-rc.1</code> it is the only one that does, because a deploy to a Gateway with <code>from: Selector</code> stays
+<code>Waiting</code> with <code>list the namespaces: no kind is registered</code> in the log.</p>
+</blockquote>
+<p><strong>OIDC provider.</strong> Any provider that supports the authorization code flow with PKCE and publishes its
+discovery document (<code>&lt;issuer&gt;/.well-known/openid-configuration</code>). Register a <strong>confidential client</strong> with:</p>
+<ul>
+<li>the redirect URI <code>&lt;publicURL&gt;/auth/callback</code>, exactly (<code>publicURL</code> is set below);</li>
+<li>the claim <code>email</code> with <code>email_verified: true</code> (Varco refuses an unverified email), and, if you want to give
+permissions to groups, a claim <code>groups</code> (and the <code>groups</code> scope, which Varco asks for when the provider
+lists it). The names of the claims can be changed in the configuration.</li>
+</ul>
+<p>The issuer URL must be reachable <strong>from the Varco pod and from the browser of the person logging in</strong>, with the
+same name. Save the client secret in a file named <code>oidc-client-secret</code>.</p>
+<p>Only Dex over plain <code>http</code> was tried (see <a href="../k3d/">the k3d appendix</a>). A provider behind a private
+CA needs <code>config.oidc.caBundle</code>.</p>
+</div>
+<nav class="steps" aria-label="Previous and next page"><a class="previous" href="../introduction/"><span>Previous</span>Introduction</a><a class="next" href="../install/"><span>Next</span>Install</a></nav>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/main/README.md">View this page on GitHub</a></p>
+</main>
+</div>
+</body>
+</html>

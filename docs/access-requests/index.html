@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Access requests · Varco docs</title>
+<link rel="icon" href="../../assets/favicon.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="top mint">
+<a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#06140D"/><path d="M59 8H45L35 56h9Z" fill="#fff"/><circle cx="32" cy="20" r="5" fill="#fff"/></svg>varco</a>
+<nav aria-label="Main"><a href="../../docs/introduction/">Docs</a><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a></nav>
+</header>
+<div class="layout">
+<details class="sidebar" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/" aria-current="page">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
+<main id="content">
+<h1>Access requests</h1>
+
+<div class="prose"><p>Developers can get their own Keys without going through an Operator for each one. What a person sees depends on
+their Kubernetes permissions:</p>
+<div class="table" tabindex="0"><table><thead>
+<tr>
+<th>Person</th>
+<th>What they can do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Operator</td>
+<td>Sees every API and Consumer, and the history.</td>
+</tr>
+<tr>
+<td>Developer</td>
+<td>Sees only the APIs that a Role names, asks for access and manages their own applications.</td>
+</tr>
+<tr>
+<td>Approver</td>
+<td>Decides the requests for the APIs they may update.</td>
+</tr>
+</tbody>
+</table></div><p>The <a href="../helm-chart/#people">chart README</a> explains the Roles, and
+<a href="https://github.com/mattia33011/varcogateway/blob/main/deploy/chart/examples"><code>deploy/chart/examples</code></a> has manifests to copy.</p>
+<h2 id="ask-for-access">Ask for access</h2>
+<ol>
+<li>A Developer opens <strong>APIs</strong>, finds the API and asks for access, with the name of the application and an optional
+reason.</li>
+<li>An approver finds the request in <strong>Requests</strong> and approves or rejects it.</li>
+<li>Once it is approved, the Developer opens <strong>My applications</strong> and chooses <strong>Create Key</strong>. Only they see the Key:
+the approver never does.</li>
+</ol>
+<p>An application may hold 5 Keys by default, not counting revoked ones. An Operator can change the limit, or the owner,
+from the page of the Consumer.</p>
+</div>
+<nav class="steps" aria-label="Previous and next page"><a class="previous" href="../consumers-and-keys/"><span>Previous</span>Consumers and Keys</a><a class="next" href="../gitops/"><span>Next</span>kubectl and GitOps</a></nav>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/main/docs/using-varco.md">View this page on GitHub</a></p>
+</main>
+</div>
+</body>
+</html>

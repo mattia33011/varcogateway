@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troubleshooting · Varco docs</title>
+<link rel="icon" href="../../assets/favicon.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="top mint">
+<a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#06140D"/><path d="M59 8H45L35 56h9Z" fill="#fff"/><circle cx="32" cy="20" r="5" fill="#fff"/></svg>varco</a>
+<nav aria-label="Main"><a href="../../docs/introduction/">Docs</a><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a></nav>
+</header>
+<div class="layout">
+<details class="sidebar" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../troubleshooting/" aria-current="page">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
+<main id="content">
+<h1>Troubleshooting</h1>
+
+<div class="prose"><p>An API in <code>Error</code> or <code>Waiting</code> has a reason. The panel explains it, and <code>kubectl</code> shows its code:</p>
+<pre><code class="language-sh">kubectl <span class="hljs-attr">-n</span> varco get api orders <span class="hljs-attr">-o</span> jsonpath=<span class="hljs-string">&#x27;{.status.reason}&#x27;</span>
+</code></pre>
+<div class="table" tabindex="0"><table><thead>
+<tr>
+<th>Reason</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>waitingForController</code></td>
+<td>Usually nothing: the state updates by itself. If it does not change, read the log of Varco and check that the Gateway implementation is running.</td>
+</tr>
+<tr>
+<td><code>gatewayUnavailable</code></td>
+<td>Check that the Gateway is in the configuration of Varco and in the cluster.</td>
+</tr>
+<tr>
+<td><code>gatewayUnreachable</code></td>
+<td>Check that Varco can reach the <code>probeAddress</code> of the Gateway.</td>
+</tr>
+<tr>
+<td><code>hostNotAllowed</code></td>
+<td>Choose a host allowed on the Gateway, or add this one to the configuration.</td>
+</tr>
+<tr>
+<td><code>hostInUse</code></td>
+<td>Something else uses the host: see <a href="../dedicated-hosts/">dedicated hosts</a>.</td>
+</tr>
+<tr>
+<td><code>addressConflict</code></td>
+<td>Use another host or path prefix, or free the one in use.</td>
+</tr>
+<tr>
+<td><code>backendNotFound</code></td>
+<td>Check the namespace, name and port of the Service.</td>
+</tr>
+<tr>
+<td><code>backendNamespaceNotAllowed</code></td>
+<td>Add the namespace to <code>backendNamespaces</code>, or use another one.</td>
+</tr>
+<tr>
+<td><code>referenceGrantMissing</code></td>
+<td>Apply the <code>ReferenceGrant</code> in the namespace of the Backend. Varco does not create it.</td>
+</tr>
+<tr>
+<td><code>certificateInvalid</code></td>
+<td>Fix the certificate in its Secret. The APIs recover at the next check: see <a href="../https-hosts/">HTTPS hosts</a>.</td>
+</tr>
+<tr>
+<td><code>capabilityUnsupported</code></td>
+<td>Choose a Gateway that offers the feature, or remove the setting.</td>
+</tr>
+<tr>
+<td><code>foreignPolicy</code></td>
+<td>Correct or delete the policy that Varco names, then deploy again.</td>
+</tr>
+<tr>
+<td><code>probeFailed</code></td>
+<td>The API answered without a Key, so its route was taken away. Find what lets requests through, then use <strong>Retry deploy</strong>.</td>
+</tr>
+</tbody>
+</table></div><p>If a person signs in and sees &quot;No access&quot;, they have no Role yet: see
+<a href="../install/">who can use the panel</a>.</p>
+</div>
+<nav class="steps" aria-label="Previous and next page"><a class="previous" href="../gitops/"><span>Previous</span>kubectl and GitOps</a><a class="next" href="../https-hosts/"><span>Next</span>HTTPS hosts</a></nav>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/main/docs/using-varco.md">View this page on GitHub</a></p>
+</main>
+</div>
+</body>
+</html>

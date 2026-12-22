@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consumers and Keys · Varco docs</title>
+<link rel="icon" href="../../assets/favicon.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="top mint">
+<a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#06140D"/><path d="M59 8H45L35 56h9Z" fill="#fff"/><circle cx="32" cy="20" r="5" fill="#fff"/></svg>varco</a>
+<nav aria-label="Main"><a href="../../docs/introduction/">Docs</a><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a></nav>
+</header>
+<div class="layout">
+<details class="sidebar" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/" aria-current="page">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
+<main id="content">
+<h1>Consumers and Keys</h1>
+<nav class="contents" aria-label="On this page"><p>On this page</p><ul><li><a href="#add-a-key">Add a Key</a></li><li><a href="#call-an-api">Call an API</a></li><li><a href="#rotate-or-revoke-a-key">Rotate or revoke a Key</a></li></ul></nav>
+<div class="prose"><p>A Consumer is an application that calls your APIs. It has one or more Keys, and an Access for each API it may call.</p>
+<h2 id="add-a-key">Add a Key</h2>
+<ul>
+<li>For a new Consumer: open the API, go to <strong>Access</strong> and choose <strong>Add key</strong>. It creates the Consumer, its first Key
+and the Access together.</li>
+<li>For a Consumer that exists: choose <strong>Grant access</strong> in the same place. Its Keys start working on this API too.</li>
+</ul>
+<p>The Key is shown <strong>once</strong>. Copy it before you close the window: Varco keeps only its hash and cannot show it again.
+Accesses and Keys take effect without a deploy.</p>
+<h2 id="call-an-api">Call an API</h2>
+<p>Send the Key in the <code>Authorization</code> header:</p>
+<pre><code class="language-sh">curl https://api.example.test/orders <span class="hljs-attr">-H</span> <span class="hljs-string">&quot;Authorization: Bearer <span class="hljs-variable">$KEY</span>&quot;</span>
+</code></pre>
+<div class="table" tabindex="0"><table><thead>
+<tr>
+<th>Answer</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>401</td>
+<td>The Key is missing, unknown or revoked.</td>
+</tr>
+<tr>
+<td>429</td>
+<td>The rate limit of the API is spent.</td>
+</tr>
+</tbody>
+</table></div><h2 id="rotate-or-revoke-a-key">Rotate or revoke a Key</h2>
+<p>A Key cannot be changed. To rotate it, create a new one, move the application to it, then revoke the old one. A
+revoked Key cannot be restored.</p>
+<p><strong>Remove access</strong> stops a Consumer from calling one API and leaves its Keys working on the others. Deleting a
+Consumer revokes all its Keys.</p>
+</div>
+<nav class="steps" aria-label="Previous and next page"><a class="previous" href="../manage-apis/"><span>Previous</span>Manage APIs</a><a class="next" href="../access-requests/"><span>Next</span>Access requests</a></nav>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/main/docs/using-varco.md">View this page on GitHub</a></p>
+</main>
+</div>
+</body>
+</html>

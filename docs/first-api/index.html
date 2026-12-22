@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A first API · Varco docs</title>
+<link rel="icon" href="../../assets/favicon.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="top mint">
+<a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#06140D"/><path d="M59 8H45L35 56h9Z" fill="#fff"/><circle cx="32" cy="20" r="5" fill="#fff"/></svg>varco</a>
+<nav aria-label="Main"><a href="../../docs/introduction/">Docs</a><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a></nav>
+</header>
+<div class="layout">
+<details class="sidebar" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/" aria-current="page">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
+<main id="content">
+<h1>A first API</h1>
+
+<div class="prose"><p>This is the panel; every step is a resource you can also read with <code>kubectl -n varco get apis,consumers,keys</code>.
+You need a Service to call: the one below answers with what it receives.</p>
+<pre><code class="language-sh">kubectl <span class="hljs-attr">-n</span> varco create deployment <span class="hljs-built_in">echo</span> <span class="hljs-attr">--image</span>=traefik/whoami:v1.11.0 <span class="hljs-attr">--port</span>=80
+kubectl <span class="hljs-attr">-n</span> varco expose deployment <span class="hljs-built_in">echo</span> <span class="hljs-attr">--port</span>=80
+</code></pre>
+<ol>
+<li>
+<p>Sign in with a person who has <code>varco-edit</code>. <strong>New API</strong>, name <code>orders</code>, <strong>Create draft</strong>.</p>
+</li>
+<li>
+<p><strong>Configuration</strong>: Gateway <code>gateway/public</code>, Host <code>api.example.test</code>, Path prefix <code>/orders</code>, Service name
+<code>echo</code>, Service port <code>80</code>, Protection <strong>Protected</strong>. <strong>Save draft</strong>. (The Service is looked up in the
+namespace of Varco unless you write another, which must be in <code>backendNamespaces</code>.)</p>
+</li>
+<li>
+<p><strong>Deploy</strong>. The API goes <code>Waiting</code>, then <code>Ready</code> after a few seconds, when the Gateway answers 401 to a
+request without a key.</p>
+</li>
+<li>
+<p><strong>Access</strong>, <strong>Add key</strong>, a name for the Consumer (<code>shop</code>), <strong>Create key</strong>. The key (<code>vk_...</code>) is shown
+once: copy it, then <strong>Done</strong>. In the Key list it is <code>Waiting</code> for a few seconds and then <code>Active</code>.</p>
+</li>
+<li>
+<p>Call it. Reach the Gateway with a port-forward, in another terminal:</p>
+<pre><code class="language-sh">kubectl <span class="hljs-attr">-n</span> gateway port-forward service/public 8081:80
+</code></pre>
+<pre><code class="language-sh">curl <span class="hljs-attr">-i</span> <span class="hljs-attr">-H</span> <span class="hljs-string">&#x27;Host: api.example.test&#x27;</span> localhost:8081/orders                                     <span class="hljs-comment"># 401</span>
+curl <span class="hljs-attr">-i</span> <span class="hljs-attr">-H</span> <span class="hljs-string">&#x27;Host: api.example.test&#x27;</span> <span class="hljs-attr">-H</span> <span class="hljs-string">&quot;Authorization: Bearer <span class="hljs-variable">$KEY</span>&quot;</span> localhost:8081/orders     <span class="hljs-comment"># 200</span>
+</code></pre>
+<p>The backend answers, and does not see the key.</p>
+</li>
+<li>
+<p><strong>Revoke</strong> the key in <strong>Access</strong>: the same call is a 401 at once.</p>
+</li>
+</ol>
+<p>A revoked key is gone for good. <strong>Remove access</strong> stops one Consumer calling the API; deleting a Consumer
+revokes its keys. <strong>History</strong> shows who did what in the panel.</p>
+</div>
+<nav class="steps" aria-label="Previous and next page"><a class="previous" href="../open-the-panel/"><span>Previous</span>Open the panel</a><a class="next" href="../manage-apis/"><span>Next</span>Manage APIs</a></nav>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/main/README.md">View this page on GitHub</a></p>
+</main>
+</div>
+</body>
+</html>

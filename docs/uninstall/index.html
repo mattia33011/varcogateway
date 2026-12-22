@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uninstall · Varco docs</title>
+<link rel="icon" href="../../assets/favicon.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="top mint">
+<a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#06140D"/><path d="M59 8H45L35 56h9Z" fill="#fff"/><circle cx="32" cy="20" r="5" fill="#fff"/></svg>varco</a>
+<nav aria-label="Main"><a href="../../docs/introduction/">Docs</a><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a></nav>
+</header>
+<div class="layout">
+<details class="sidebar" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/" aria-current="page">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
+<main id="content">
+<h1>Uninstall</h1>
+
+<div class="prose"><p>The order matters. Varco removes what it generated (routes, <code>ListenerSet</code>s, policies, the Key ConfigMaps) with
+finalizers, so the APIs and Consumers must be deleted <strong>while Varco is still running</strong>.</p>
+<ol>
+<li>
+<p>Delete every API and Consumer, and wait:</p>
+<pre><code class="language-sh">kubectl <span class="hljs-attr">-n</span> varco delete apis <span class="hljs-attr">--all</span> <span class="hljs-attr">--wait</span> <span class="hljs-attr">--timeout</span>=120s
+kubectl <span class="hljs-attr">-n</span> varco delete consumers <span class="hljs-attr">--all</span> <span class="hljs-attr">--wait</span> <span class="hljs-attr">--timeout</span>=120s
+kubectl <span class="hljs-attr">-n</span> varco get apis,consumers,keys,httproutes,listenersets,agentgatewaypolicies,agentgatewaybackends,configmaps
+</code></pre>
+<p>Only <code>kube-root-ca.crt</code> and the <code>varco</code> configuration should be left. Calls to the API now get 404.</p>
+</li>
+<li>
+<p>Uninstall the chart:</p>
+<pre><code class="language-sh">helm uninstall varco <span class="hljs-attr">-n</span> varco
+</code></pre>
+<p>This removes the Deployment, the Service, the configuration, the permissions and the two Roles. It <strong>keeps</strong>
+the three CRDs and the claim <code>varco</code> (they hold the data), and the people's role bindings, which you made
+and now point to nothing. Installing again with the same release name and namespace picks the claim and the
+CRDs up, and with them the database.</p>
+</li>
+<li>
+<p>To remove the rest for real:</p>
+<pre><code class="language-sh">kubectl delete crd apis.varcogateway.dev consumers.varcogateway.dev keys.varcogateway.dev
+kubectl <span class="hljs-attr">-n</span> varco delete pvc varco
+kubectl delete namespace varco
+</code></pre>
+</li>
+</ol>
+<p>Warnings:</p>
+<ul>
+<li><strong>If you uninstall with APIs left</strong>, the generated routes and policies stay and <strong>go on protecting</strong> (a call
+without a key is still 401, a key still gets 200), but nobody revokes a key or applies a change until Varco
+runs again. To fix it, install the chart again with the same name and namespace and delete the APIs, or
+delete the generated resources yourself (they are owned by the APIs and named <code>varco-&lt;api&gt;-...</code>).</li>
+<li><strong>Do not delete a CRD by hand while Varco has APIs.</strong> It stays <code>Terminating</code> and the APIs keep their
+finalizer; installing or upgrading the chart makes Varco run, take each API down, and the CRD goes.</li>
+<li><strong>Do not delete the namespace while Varco runs and APIs exist</strong>: the controller and its permissions go with
+it, so nothing can release the finalizers. Delete the APIs first. (The chart README says this was not tried.)</li>
+</ul>
+</div>
+<nav class="steps" aria-label="Previous and next page"><a class="previous" href="../upgrade/"><span>Previous</span>Upgrade, data and backup</a><a class="next" href="../security-and-limits/"><span>Next</span>Security and limits</a></nav>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/main/README.md">View this page on GitHub</a></p>
+</main>
+</div>
+</body>
+</html>

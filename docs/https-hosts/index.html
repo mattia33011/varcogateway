@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HTTPS hosts · Varco docs</title>
+<link rel="icon" href="../../assets/favicon.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="top mint">
+<a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#06140D"/><path d="M59 8H45L35 56h9Z" fill="#fff"/><circle cx="32" cy="20" r="5" fill="#fff"/></svg>varco</a>
+<nav aria-label="Main"><a href="../../docs/introduction/">Docs</a><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a></nav>
+</header>
+<div class="layout">
+<details class="sidebar" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/" aria-current="page">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
+<main id="content">
+<h1>HTTPS hosts</h1>
+
+<div class="prose"><p>A host of the configuration with <code>protocol: HTTPS</code> is served on port 443 of the Gateway, with a certificate
+that <strong>you</strong> provide: Varco does not issue, renew or write certificates, and it never reads the Secret. You put
+the certificate in a <code>Secret</code> of type <code>kubernetes.io/tls</code> (<code>tls.crt</code> with the whole chain, leaf first, and
+<code>tls.key</code>) <strong>in the namespace of Varco</strong>, and name it in the configuration:</p>
+<pre><code class="language-yaml">          <span class="hljs-attr">hosts:</span>
+            <span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">api.example.test</span>
+              <span class="hljs-attr">protocol:</span> <span class="hljs-string">HTTPS</span>
+              <span class="hljs-attr">certificateSecret:</span> <span class="hljs-string">api-example-test</span>
+</code></pre>
+<p>How the Secret comes to exist is up to you. <a href="https://cert-manager.io">cert-manager</a> is the usual way, and it is
+a prerequisite you bring (the chart does not install or configure it): a <code>Certificate</code> for the host, in the
+namespace of Varco, with <code>secretName: api-example-test</code>, renews the Secret by itself. Without cert-manager,
+create the Secret with your own tools:
+<code>kubectl -n varco create secret tls api-example-test --cert=tls.crt --key=tls.key</code>. The Secret is in the same
+namespace as the <code>ListenerSet</code> that points at it, so no <code>ReferenceGrant</code> is involved. The Gateway (not Varco)
+needs to be allowed to read Secrets there; for agentgateway that is its own permission.</p>
+<p>Varco looks at what the Gateway <strong>serves</strong>, the only truth: a certificate that has expired, is for another
+name or comes from an authority nobody trusts leaves every status of the Gateway good, so only a client can see
+it. The check is a TLS connection to <code>probeAddress</code> (port 443, or <code>probePort</code>) that asks for the name of the
+host, and it verifies the name, the dates and the chain against the system authorities and, if you set it,
+<code>config.probe.caBundle</code> (a PEM bundle of a private authority; put intermediate certificates in <code>tls.crt</code>, not
+here). When the check fails, <strong>every API of the host</strong> goes to <code>Error</code> with <code>certificateInvalid</code> and a message
+that says what is wrong (expired on a date, for another name, an authority that is not trusted) and which
+Secret to fix. Nothing is taken away: routes and policies stay, a request without a Key is still refused, and a
+Key still works for a client that does not verify. When the certificate is fixed the APIs are <code>Ready</code> again at
+the next check, with no deploy. A Secret that is missing or that the Gateway cannot read is told the same way,
+from the status of the <code>ListenerSet</code>.</p>
+<ul>
+<li>A Protected API is <code>Ready</code> only after a request without a key got a 401 <strong>on a connection whose certificate
+verified</strong>; the request is sent whatever the certificate is, so the protection is judged by the answer and a
+route that answers without a key is still taken away. The request goes at every round of the controller (every
+30 seconds at most).</li>
+<li>A Public API has no such request, and Varco does not call a Public API's backend to look at a certificate: it
+makes only the TLS handshake, <strong>once per host</strong> in an interval, however many APIs the host has. It is <code>Ready</code>
+only after a handshake whose certificate verified.</li>
+<li>The interval is <code>config.probe.certificateIntervalSeconds</code>: 60 by default, 10 at least, with a little jitter.
+Detection takes up to about one interval, and an API in error is looked at again within the interval.</li>
+<li>Not there: a warning before the certificate expires (a certificate that is about to expire is <code>Ready</code>
+until it has), another port than 443 or the standard one, and <code>probePort</code> applies to every host of the
+Gateway, so a Gateway with HTTP and HTTPS hosts needs both on their standard ports for the check to reach them.</li>
+</ul>
+</div>
+<nav class="steps" aria-label="Previous and next page"><a class="previous" href="../troubleshooting/"><span>Previous</span>Troubleshooting</a><a class="next" href="../dedicated-hosts/"><span>Next</span>Dedicated hosts</a></nav>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/main/README.md">View this page on GitHub</a></p>
+</main>
+</div>
+</body>
+</html>

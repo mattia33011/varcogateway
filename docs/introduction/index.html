@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Introduction · Varco docs</title>
+<link rel="icon" href="../../assets/favicon.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<header class="top mint">
+<a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#06140D"/><path d="M59 8H45L35 56h9Z" fill="#fff"/><circle cx="32" cy="20" r="5" fill="#fff"/></svg>varco</a>
+<nav aria-label="Main"><a href="../../docs/introduction/">Docs</a><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a></nav>
+</header>
+<div class="layout">
+<details class="sidebar" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/" aria-current="page">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
+<main id="content">
+<h1>Introduction</h1>
+
+<div class="prose"><p>Varco is a panel and a controller that manage APIs, Backends, Consumers and Keys on the Kubernetes
+<a href="https://gateway-api.sigs.k8s.io/">Gateway API</a>, and protect APIs with Keys. You describe an API in the
+panel (an address, a Backend, public or protected), deploy it, and Varco creates the routes and the policies
+that the Gateway implementation needs. People sign in with your OIDC provider, and what they may do is decided
+by Kubernetes RBAC in the namespace of Varco.</p>
+<p>Varco is not a Gateway: it drives one you already run. It is not an identity provider, it does not issue
+tokens for end users, and it does not keep your configuration in a database: the APIs, Consumers and Keys are
+Kubernetes resources, so they work with <code>kubectl</code> and GitOps too. The database only holds panel sessions and
+the history.</p>
+<p><strong>Status: pre-release.</strong> The first version is <code>0.1.0-rc.3</code>. There are no stable releases yet, the packages are
+private, and the features listed under <a href="../security-and-limits/">Limits</a> are not there. License:
+<a href="https://github.com/mattia33011/varcogateway/blob/main/LICENSE">Apache-2.0</a>.</p>
+<ul>
+<li><a href="../requirements/">Requirements</a></li>
+<li><a href="../install/">Install</a></li>
+<li><a href="../open-the-panel/">Open the panel</a></li>
+<li><a href="../first-api/">A first API</a></li>
+<li><a href="../upgrade/">Upgrade, data and backup</a></li>
+<li><a href="../uninstall/">Uninstall</a></li>
+<li><a href="../security-and-limits/">Security and limits</a></li>
+<li><a href="https://github.com/mattia33011/varcogateway/blob/main/README.md#more-documentation">More documentation</a></li>
+</ul>
+</div>
+<nav class="steps" aria-label="Previous and next page"><a class="next" href="../requirements/"><span>Next</span>Requirements</a></nav>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/main/README.md">View this page on GitHub</a></p>
+</main>
+</div>
+</body>
+</html>
