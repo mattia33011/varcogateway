@@ -40,7 +40,7 @@ What was tried is what is listed; other versions may work but nobody has checked
 **Gateway.** Install Gateway API and agentgateway first (Varco does not install them), then make a `Gateway`
 that Varco may publish on. Varco gives each host to a `ListenerSet` in its own namespace, so the Gateway must
 let that namespace attach one (`allowedListeners`). **A host you give to Varco must be served by nothing else
-on that Gateway**: the `ListenerSet` takes the whole host ([why](docs/host-dedicati.md), in Italian).
+on that Gateway**: the `ListenerSet` takes the whole host ([why](docs/dedicated-hosts.md)).
 
 ```sh
 kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.1/standard-install.yaml
@@ -471,6 +471,9 @@ several Gateways, HTTPS beyond what the list above says.
 
 ## More documentation
 
+- [`docs/using-varco.md`](docs/using-varco.md): how to use the panel, access requests, `kubectl` and GitOps, and
+  what to do when an API is in error.
+- [`docs/dedicated-hosts.md`](docs/dedicated-hosts.md): why a host given to Varco must be served by nothing else.
 - [`docs/install-k3d.md`](docs/install-k3d.md): everything above on a local k3d cluster, from nothing.
 - [`deploy/chart/README.md`](deploy/chart/README.md): the chart, its values, the permissions, upgrade and uninstall.
 - [`docs/release.md`](docs/release.md): how a release and the private packages work.

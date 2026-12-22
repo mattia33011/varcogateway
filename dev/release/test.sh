@@ -109,6 +109,11 @@ else
   [[ $(grep -c "$url/varco-" "$site/index.yaml") -eq 2 ]] || fail "a rerun duplicated a version"
   echo "ok: a rerun replaces the version"
 
+  echo "the website" >"$site/index.html"
+  "$DIR/repo-index.sh" "$site" "$url" "$TMP/pkg/varco-0.2.0.tgz" >/dev/null || fail "a site with a home page failed"
+  [[ $(cat "$site/index.html") == "the website" ]] || fail "the home page of the website was replaced"
+  echo "ok: the home page of the website is kept"
+
   ! "$DIR/repo-index.sh" "$site" http://owner.github.io/repo "$TMP/pkg/varco-0.2.0.tgz" >/dev/null 2>&1 || fail "an http URL was accepted"
   ! "$DIR/repo-index.sh" "$TMP/none" "$url" "$TMP/pkg/varco-0.2.0.tgz" >/dev/null 2>&1 || fail "a missing directory was accepted"
   echo "ok: an http URL and a missing directory refused"
