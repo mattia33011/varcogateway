@@ -158,10 +158,15 @@ Every other field has a default (the chart README lists them). A wrong value fai
 field and the reason. Install:
 
 ```sh
-helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.1.0-rc.1 -n varco -f values.yaml
+helm repo add varcogateway https://mattia33011.github.io/varcogateway
+helm repo update varcogateway
+helm install varco varcogateway/varco --version 0.2.0 -n varco -f values.yaml
 kubectl -n varco rollout status deployment/varco
 kubectl -n varco logs deployment/varco
 ```
+
+`helm search repo varcogateway --versions` lists the versions. The same chart is also the OCI package
+`oci://ghcr.io/mattia33011/charts/varco`: `helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.2.0 ...`.
 
 The log shows `configuration loaded`, `database open`, `gateway available` for each Gateway of the
 configuration and `Starting workers`. Varco does not start with a configuration it cannot read: the log says

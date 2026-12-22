@@ -3,14 +3,16 @@
 
 # Publishes a release when a tag vMAJOR.MINOR.PATCH (or with a -PRERELEASE
 # suffix) is pushed: the image ghcr.io/<owner>/varco for linux/amd64 and
-# linux/arm64, and the Helm chart as the OCI package ghcr.io/<owner>/charts/varco,
-# both with the version of the tag without the v. How to cut a release and what to
+# linux/arm64, and the Helm chart as the OCI package ghcr.io/<owner>/charts/varco
+# and in the Helm repository served by GitHub Pages from the branch `release`,
+# all with the version of the tag without the v. How to cut a release and what to
 # check first: docs/release.md.
 #
 # This is the only workflow that publishes. It never sets the visibility of a
-# package (a new package is private to its owner), never commits, never makes a
-# GitHub Release and never moves a tag such as latest: every version is a tag of
-# its own, and the chart pins the image by the appVersion.
+# package (a new package is private to its owner), commits only to the branch
+# `release` (the packages and the index of the Helm repository, nothing else),
+# never makes a GitHub Release and never moves a tag such as latest: every
+# version is a tag of its own, and the chart pins the image by the appVersion.
 name: Release
 
 on:
@@ -203,10 +205,76 @@ jobs:
       - name: The chart can be pulled
         run: helm show chart "$CHART/varco" --version "$VERSION"
 
+  # The Helm repository: the package that was pushed to the registry (the same
+  # bytes, pulled back) is added to the branch `release`, with the index written
+  # again, and GitHub Pages serves the branch. Pages is switched on by hand once,
+  # see docs/release.md. It runs after the chart, so that the repository never
+  # lists a version that is not in the registry.
+  repository:
+    name: Publish Helm repository
+    needs: [verify, chart]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: read
+    env:
+      CHART: ${{ needs.verify.outputs.chart }}
+      VERSION: ${{ needs.verify.outputs.version }}
+      # Pinned like in the job of the chart.
+      HELM_VERSION: v4.3.1
+      HELM_SHA256: 0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install helm
+        run: |
+          curl -fsSL -o helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
+          tar -xzf helm.tgz --strip-components=1 linux-amd64/helm
+          sudo install -m 0755 helm /usr/local/bin/helm
+          rm -f helm helm.tgz
+          helm version --short
+      - name: The branch release
+        env:
+          TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          auth="Authorization: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          echo "::add-mask::$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git config --global http.https://github.com/.extraheader "$auth"
+          if git ls-remote --exit-code --heads "https://github.com/$REPOSITORY" release >/dev/null; then
+            git clone --quiet --depth 1 --branch release "https://github.com/$REPOSITORY" site
+          else
+            # The first release: the branch holds the packages and the index, no history of the code.
+            git init --quiet --initial-branch release site
+            git -C site remote add origin "https://github.com/$REPOSITORY"
+          fi
+      - name: Add the chart
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          printf '%s' "$TOKEN" | helm registry login ghcr.io --username "$ACTOR" --password-stdin
+          helm pull "$CHART/varco" --version "$VERSION" --destination pulled
+          owner=${REPOSITORY%%/*}
+          dev/release/repo-index.sh site "https://${owner,,}.github.io/${REPOSITORY#*/}" "pulled/varco-$VERSION.tgz"
+      - name: Push
+        run: |
+          cd site
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "Nothing changed in the branch release."; exit 0; fi
+          git commit --quiet -m "Varco $VERSION"
+          git push origin release
+
   # Writes what was published to the summary of the run.
   summary:
     name: Summary
-    needs: [verify, image, chart]
+    needs: [verify, image, chart, repository]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -241,6 +309,15 @@ jobs:
             echo
             echo '```sh'
             echo "helm install varco $CHART/varco --version $VERSION -n apim -f values.yaml"
+            echo '```'
+            echo
+            echo "Or from the Helm repository (GitHub Pages, from the branch \`release\`):"
+            echo
+            echo '```sh'
+            owner=${REPOSITORY%%/*}
+            echo "helm repo add varcogateway https://${owner,,}.github.io/${REPOSITORY#*/}"
+            echo "helm repo update varcogateway"
+            echo "helm install varco varcogateway/varco --version $VERSION -n apim -f values.yaml"
             echo '```'
             echo
             echo "The packages are private to \`$REPOSITORY\`: the cluster pulls the image with a pull secret (\`imagePullSecrets\`), see docs/release.md."

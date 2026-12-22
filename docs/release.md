@@ -1,23 +1,30 @@
 # Releasing Varco
 
 A release is a tag. Pushing a tag `vMAJOR.MINOR.PATCH` (for example `v0.1.0`)
-runs `.github/workflows/release.yml`, which publishes two packages with the same
-version, the tag without the `v`:
+runs `.github/workflows/release.yml`, which publishes the image and the chart, in
+two places for the chart, with the same version, the tag without the `v`:
 
 | What | Where | Example |
 |------|-------|---------|
 | Container image, `linux/amd64` and `linux/arm64` | `ghcr.io/mattia33011/varcogateway:<version>` | `ghcr.io/mattia33011/varcogateway:0.1.0` |
 | Helm chart, as an OCI package | `oci://ghcr.io/mattia33011/charts/varco`, version `<version>` | `helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.1.0` |
+| Helm chart, in a Helm repository | `https://mattia33011.github.io/varcogateway`, branch `release` | `helm repo add varcogateway https://mattia33011.github.io/varcogateway`, then `helm install varco varcogateway/varco --version 0.1.0` |
 
 The chart is pushed to `oci://ghcr.io/mattia33011/charts`, and Helm adds the name
 of the chart (`varco`). It is not pushed next to the image, because the image
 already is the package `ghcr.io/mattia33011/varcogateway`. The decision about the
 distribution fixes the registry and the version, not this path.
 
+The Helm repository holds the same chart, the same bytes: the workflow pulls the
+package it has just pushed to the registry and adds it to the branch `release`,
+where `index.yaml` is written again from every package in it. Both ways of
+installing give the same chart, and the image does not depend on the way.
+
 There is no `latest` tag, for the image or the chart: a version is the only way
 to name what is installed, and the chart pins the image by its `appVersion`.
-No tag of a package moves, except when the run of a tag is repeated. No GitHub Release is created, and the
-workflow commits nothing.
+No tag of a package moves, except when the run of a tag is repeated. No GitHub Release is created. The
+workflow commits only to the branch `release`, which holds the packages and the index
+of the Helm repository (no code), and never to `main`.
 
 ## Version
 
@@ -66,11 +73,39 @@ All jobs have `permissions` of their own; the default of the workflow is none.
    Lints and packages the chart with the version of the tag, checks the version,
    the `appVersion` and that the default image is
    `ghcr.io/mattia33011/varcogateway:<version>`, pushes it, and pulls its metadata back.
-4. **Summary** (no permission). Writes the image and the chart by digest, and
-   the `helm install` command, to the summary of the run.
+4. **Publish Helm repository** (`contents: write`, `packages: read`). Runs after
+   the chart. Pulls the chart back from the registry, adds it to the branch
+   `release` (created by the first release) and writes `index.yaml` again from
+   all the packages, with `dev/release/repo-index.sh` (tested by `make lint-release`).
+   The index is never merged with the old one, so repeating the run of a tag
+   replaces the package and the digest together.
+5. **Summary** (no permission). Writes the image and the chart by digest, and
+   the two `helm install` commands, to the summary of the run.
 
-Only the two jobs that push have `packages: write`. Nothing sets the visibility
-of a package. Actions are pinned by commit SHA, like in the other workflows.
+Only the two jobs that push to the registry have `packages: write`, and only the
+job of the Helm repository has `contents: write`. Nothing sets the visibility of a
+package. Actions are pinned by commit SHA, like in the other workflows.
+
+## Switch on GitHub Pages (once)
+
+The Helm repository is served by GitHub Pages from the branch `release`, which the
+first release creates. Pages is set by hand, after that release:
+
+1. The repository must be public (Pages on a private repository needs a paid plan).
+2. **Settings**, **Pages**. Under **Build and deployment**, **Source**: *Deploy from a branch*.
+3. **Branch**: `release`, folder `/ (root)`, then **Save**.
+4. Wait for the first deployment (the **Actions** tab shows `pages build and deployment`), then:
+
+   ```sh
+   helm repo add varcogateway https://mattia33011.github.io/varcogateway
+   helm search repo varcogateway --versions
+   ```
+
+   The address is `https://<owner in lowercase>.github.io/<repository>`. The page
+   at that address shows the commands, and `index.yaml` lists the versions.
+
+If the repository has a custom domain or is renamed, the address in `index.yaml` is
+written again by the next release, from the name of the repository.
 
 ## Cutting a release
 
@@ -92,6 +127,9 @@ of a package. Actions are pinned by commit SHA, like in the other workflows.
 - The summary of the run lists the image and the chart by digest.
 - Under the repository, **Packages** shows `varco` and `charts/varco`, both
   **Private**, linked to the repository.
+- The branch `release` has a new commit `Varco <version>` with `varco-<version>.tgz`
+  and the new `index.yaml`. After Pages deployed it,
+  `helm repo update varcogateway && helm search repo varcogateway --versions` lists the version.
 - With a token with `read:packages`:
 
   ```sh
@@ -115,7 +153,11 @@ anybody has pulled. To undo a release that must not exist:
    `container/charts%2Fvarco` for the chart) using a token with
    `delete:packages`. Anybody who already pulled it keeps it, so prefer a new
    patch version to deleting one that was installed.
-3. Fix, merge and tag the next version, not the same one, unless nobody pulled it.
+3. Take the version out of the Helm repository: on the branch `release`, delete
+   `varco-<version>.tgz`, write the index again with
+   `helm repo index . --url https://mattia33011.github.io/varcogateway`, then push. Anybody who ran
+   `helm repo update` before keeps the old index until they update again.
+4. Fix, merge and tag the next version, not the same one, unless nobody pulled it.
 
 ## Private packages
 

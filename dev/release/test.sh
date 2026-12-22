@@ -89,4 +89,29 @@ runs "$TMP/rerun2" "${passing[@]:0:5}" Build:completed:success:5 Build:completed
 ! ci "$TMP/rerun2" >/dev/null 2>&1 || fail "a failed rerun was accepted"
 echo "ok: the latest run of a check counts"
 
+echo "== repo-index.sh: the Helm repository"
+if ! command -v helm >/dev/null; then
+  echo "skipped: helm is not installed"
+else
+  ROOT=$(cd "$DIR/../.." && pwd)
+  site="$TMP/site"; mkdir -p "$site" "$TMP/pkg"
+  url=https://owner.github.io/repo
+  for v in 0.2.0 0.3.0-rc.1; do
+    helm package "$ROOT/deploy/chart" --version "$v" --app-version "$v" --destination "$TMP/pkg" >/dev/null
+    "$DIR/repo-index.sh" "$site" "$url/" "$TMP/pkg/varco-$v.tgz" >/dev/null || fail "$v was not added"
+  done
+  [[ $(grep -c "$url/varco-" "$site/index.yaml") -eq 2 ]] || fail "the index does not list both versions"
+  [[ -f $site/.nojekyll && -f $site/index.html ]] || fail "no .nojekyll or index.html"
+  echo "ok: two versions in one index, the first one kept"
+
+  helm package "$ROOT/deploy/chart" --version 0.2.0 --app-version 0.2.0 --destination "$TMP/pkg" >/dev/null
+  "$DIR/repo-index.sh" "$site" "$url" "$TMP/pkg/varco-0.2.0.tgz" >/dev/null || fail "the rerun failed"
+  [[ $(grep -c "$url/varco-" "$site/index.yaml") -eq 2 ]] || fail "a rerun duplicated a version"
+  echo "ok: a rerun replaces the version"
+
+  ! "$DIR/repo-index.sh" "$site" http://owner.github.io/repo "$TMP/pkg/varco-0.2.0.tgz" >/dev/null 2>&1 || fail "an http URL was accepted"
+  ! "$DIR/repo-index.sh" "$TMP/none" "$url" "$TMP/pkg/varco-0.2.0.tgz" >/dev/null 2>&1 || fail "a missing directory was accepted"
+  echo "ok: an http URL and a missing directory refused"
+fi
+
 echo "the scripts of the release are fine"

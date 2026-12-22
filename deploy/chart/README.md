@@ -26,6 +26,13 @@ kubectl -n apim create secret generic varco-oidc --from-file=clientSecret=./oidc
 helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.1.0 -n apim -f values.yaml
 ```
 
+Or from the Helm repository, with the same chart:
+
+```sh
+helm repo add varcogateway https://mattia33011.github.io/varcogateway
+helm install varco varcogateway/varco --version 0.1.0 -n apim -f values.yaml
+```
+
 The chart is published by the release; until then use the directory
 (`deploy/chart`). `values.yaml` needs at least what `deploy/chart/ci/minimal.yaml`
 has. A wrong value fails at `helm install` with the field and the reason, from
