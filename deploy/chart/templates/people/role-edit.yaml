@@ -1,0 +1,21 @@
+# Access to read and change through the Varco panel. It includes what role-read
+# grants, so that one binding is enough. Plain YAML, without namespace, and no
+# RoleBinding, as role-read.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: varco-edit
+rules:
+  - apiGroups: [varcogateway.dev]
+    resources: [apis]
+    verbs: [get, list, create, update, delete]
+  - apiGroups: [varcogateway.dev]
+    resources: [consumers]
+    verbs: [get, list, create, update, delete]
+  - apiGroups: [varcogateway.dev]
+    resources: [keys]
+    verbs: [get, list, create, delete]
+  # Read only: the panel writes requests with its own ServiceAccount.
+  - apiGroups: [varcogateway.dev]
+    resources: [accessrequests]
+    verbs: [get, list]

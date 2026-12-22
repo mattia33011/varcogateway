@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Varco</title>
+  <style>
+    .bar { fill: #0A0C10; }
+    .accent { fill: #0F9D63; }
+    @media (prefers-color-scheme: dark) {
+      .bar { fill: #E6EAF0; }
+      .accent { fill: #4ADE9B; }
+    }
+  </style>
+  <path class="bar" d="M5 8h14l10 48h-9Z" />
+  <path class="accent" d="M59 8H45L35 56h9Z" />
+  <circle class="accent" cx="32" cy="20" r="5" />
+</svg>

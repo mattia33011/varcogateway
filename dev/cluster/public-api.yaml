@@ -1,0 +1,21 @@
+# A public API over HTTP to the echo backend, deployed as kubectl or git would:
+# the draft is copied into deployed. Varco, running on this machine with
+# varco.yaml, generates a ListenerSet and an HTTPRoute from it.
+apiVersion: varcogateway.dev/v1alpha1
+kind: Api
+metadata:
+  name: demo
+  namespace: apim
+spec:
+  draft: &exposure
+    address:
+      gateway: {namespace: apim, name: varco}
+      host: api.example.test
+      pathPrefix: /demo
+    backend:
+      type: service
+      service: {name: echo, port: 80}
+    protection: public
+    rewritePrefix: /
+    timeoutSeconds: 2
+  deployed: *exposure

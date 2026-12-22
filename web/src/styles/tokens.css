@@ -1,0 +1,98 @@
+/*
+ * Menta tokens of the panel. A copy of the blocks of docs/design/tokens.css (the
+ * design reference): tokens.test.ts fails when a value drifts from that file,
+ * except for the corrections listed in the test. The fonts are in index.css.
+ */
+
+:root,
+[data-theme="menta"] {
+  --bg: #0a0c10;
+  --sidebar: #0e1117;
+  --surface: #10141b;
+  --surface-raised: #11151c;
+  --input: #0b0e13;
+  --code-bg: #070a0d;
+  --row-hover: #151a22;
+  --border-subtle: #1a2029;
+  --border: #1f2630;
+  --track: #2a313c;
+  --text: #e6eaf0;
+  --text-2: #c9d1dc;
+  --text-3: #b4bcc8;
+  --text-muted: #8b95a5;
+  --accent: #4ade9b;
+  --accent-hover: #86efc0;
+  --on-accent: #06140d;
+  --accent-soft: #16241e;
+  --accent-soft-2: #0f1a15;
+  --accent-border: #1f4a35;
+  --accent-text: #a7c9b8;
+  --warning: #f5b544;
+  --warning-soft: #2a2312;
+  --danger: #f87171;
+  --danger-text: #fca5a5;
+  --danger-soft: #2a1416;
+  --danger-border: #5b2328;
+  --danger-body: #e8c4c6;
+  --danger-btn-border: #3a2226;
+  --badge-protected-bg: #1a2338;
+  --badge-protected-text: #a9c1ff;
+  --avatar-bg: #23304a;
+  --badge-public-bg: #1c2128;
+  --code-strong: #ffffff;
+  /* Added for the panel (not in the original design): the border of inputs, selects
+     and outlined buttons, 3:1 against every surface (WCAG 1.4.11). --border stays
+     for cards and hairlines. */
+  --control-border: #6b7789;
+}
+
+/* menta-light: NOT in the original design, made for the panel.
+   Same roles as the dark set, one counterpart for every token. Choices and
+   reasons are in LIGHT.md. The contrast of every pair is checked by
+   web/src/styles/tokens.test.ts. */
+[data-theme="menta-light"] {
+  --bg: #f1f6f2;
+  --sidebar: #e7efe9;
+  --surface: #fafcfb;
+  --surface-raised: #ffffff;
+  --input: #ffffff;
+  --code-bg: #e9f1ec;
+  --row-hover: #e4ede7;
+  --border-subtle: #dbe4de;
+  --border: #ccd8d0;
+  --track: #c5d1ca;
+  --text: #0e1912;
+  --text-2: #22322a;
+  --text-3: #364840;
+  --text-muted: #526158;
+  --accent: #097345;
+  --accent-hover: #075c37;
+  --on-accent: #ffffff;
+  --accent-soft: #d8efe2;
+  --accent-soft-2: #e6f4ec;
+  --accent-border: #86c4a3;
+  --accent-text: #1f5c40;
+  --warning: #8f5700;
+  --warning-soft: #fbefd6;
+  --danger: #c42b2b;
+  --danger-text: #a61e1e;
+  --danger-soft: #fce9e9;
+  --danger-border: #eba9a9;
+  --danger-body: #5e2023;
+  --danger-btn-border: #e4b5b5;
+  --badge-protected-bg: #e1e8fb;
+  --badge-protected-text: #2f4ba8;
+  --avatar-bg: #d4def7;
+  --badge-public-bg: #e2eae5;
+  --code-strong: #000000;
+  --control-border: #6f8076;
+}
+
+:root {
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 16px;
+  --radius-pill: 999px;
+  --control-h: 44px;
+}

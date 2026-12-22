@@ -1,0 +1,22 @@
+# Configuration to run Varco on this machine against the local test cluster.
+# Run from the repository root, after up.sh and the port-forward of Dex:
+#   bin/varco -config dev/cluster/varco.yaml
+publicURL: http://localhost:8080
+listenAddress: "127.0.0.1:8080"
+namespace: apim
+oidc:
+  issuerURL: http://localhost:5556/dex
+  clientID: varco
+  clientSecretFile: .local/oidc-client-secret
+database:
+  path: .local/varco.db
+# The Gateway of manifests.yaml, with the core driver: public APIs only.
+gatewayClasses:
+  - name: agentgateway
+    driver: core
+    gateways:
+      - namespace: apim
+        name: varco
+        hosts:
+          - name: api.example.test
+            protocol: HTTP

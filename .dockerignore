@@ -1,0 +1,16 @@
+# Only what the image build needs is sent to the engine.
+*
+!LICENSE
+!NOTICE
+!Makefile
+!go.mod
+!go.sum
+!api
+!cmd
+!internal
+!web
+
+web/node_modules
+web/dist
+**/.env*
+**/.DS_Store

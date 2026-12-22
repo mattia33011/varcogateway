@@ -1,0 +1,20 @@
+.local/
+.up.log
+
+# Build output
+bin/
+
+# Only the placeholder of the web build is committed
+web/dist/*
+!web/dist/.gitkeep
+
+# Browser checks of the panel: the build with the mocks and what a run writes
+web/dist-mock/
+web/test-results/
+web/playwright-report/
+web/screenshots/
+
+# Web dependencies and local settings
+web/node_modules/
+tools/redocly/node_modules/
+web/.env*.local

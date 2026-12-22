@@ -1,0 +1,13 @@
+apiVersion: v2
+name: varco
+description: Varco, a panel and controller that publish and protect APIs on Gateway API.
+type: application
+# Chart and image share one version, from 0.1.0: the release sets
+# both with `helm package --version X --app-version X`. appVersion is the
+# default image tag.
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/mattia33011/varcogateway
+sources:
+  - https://github.com/mattia33011/varcogateway

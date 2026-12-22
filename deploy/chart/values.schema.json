@@ -1,0 +1,189 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Values of the Varco chart",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["config", "oidcClientSecret"],
+  "definitions": {
+    "namespace": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+      "description": "A namespace name, as Kubernetes requires."
+    },
+    "resourceName": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
+    },
+    "webURL": {
+      "type": "string",
+      "pattern": "^https?://[^/?#@\\s]+(/[^?#\\s]*)?$"
+    },
+    "publicURL": {
+      "type": "string",
+      "description": "The only address of the panel: no path, query or credentials.",
+      "pattern": "^https?://[^/?#@\\s]+/?$"
+    },
+    "quantity": {
+      "anyOf": [{"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|Ki|Mi|Gi|Ti|M|G|T)?$"}, {"type": "number"}]
+    },
+    "host": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "protocol"],
+      "properties": {
+        "name": {"$ref": "#/definitions/resourceName"},
+        "protocol": {"enum": ["HTTP", "HTTPS"]},
+        "certificateSecret": {"$ref": "#/definitions/resourceName"}
+      },
+      "if": {"properties": {"protocol": {"const": "HTTPS"}}},
+      "then": {"required": ["certificateSecret"], "properties": {"certificateSecret": {"minLength": 1}}},
+      "else": {"properties": {"certificateSecret": false}}
+    },
+    "gateway": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["namespace", "name"],
+      "properties": {
+        "namespace": {"$ref": "#/definitions/namespace"},
+        "name": {"$ref": "#/definitions/resourceName"},
+        "probeAddress": {"type": "string", "pattern": "^[A-Za-z0-9.:-]+$", "description": "A host name or address, without scheme or port."},
+        "probePort": {"type": "integer", "minimum": 0, "maximum": 65535},
+        "hosts": {"type": "array", "items": {"$ref": "#/definitions/host"}}
+      }
+    },
+    "gatewayClass": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "driver"],
+      "properties": {
+        "name": {"$ref": "#/definitions/resourceName"},
+        "driver": {"enum": ["agentgateway", "core"]},
+        "gateways": {"type": "array", "items": {"$ref": "#/definitions/gateway"}}
+      },
+      "if": {"properties": {"driver": {"const": "agentgateway"}}},
+      "then": {"properties": {"gateways": {"items": {"required": ["probeAddress"]}}}}
+    }
+  },
+  "properties": {
+    "config": {
+      "type": "object",
+      "description": "The configuration file of Varco, copied as it is.",
+      "additionalProperties": false,
+      "required": ["publicURL", "oidc"],
+      "properties": {
+        "publicURL": {"$ref": "#/definitions/publicURL"},
+        "listenAddress": {"type": "string", "pattern": "^[^:\\s]*:[0-9]{1,5}$"},
+        "namespace": false,
+        "backendNamespaces": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/definitions/namespace"}
+        },
+        "oidc": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["issuerURL", "clientID"],
+          "properties": {
+            "issuerURL": {"$ref": "#/definitions/webURL"},
+            "clientID": {"type": "string", "minLength": 1},
+            "clientSecretFile": {"type": "string", "pattern": "^/([^/]+/)+[^/]+$"},
+            "usernameClaim": {"type": "string", "minLength": 1},
+            "groupsClaim": {"type": "string", "minLength": 1},
+            "claimPrefix": {"type": "string", "minLength": 1, "not": {"pattern": "^system:"}},
+            "caBundle": {"type": "string"}
+          }
+        },
+        "probe": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "caBundle": {"type": "string"},
+            "certificateIntervalSeconds": {"type": "integer", "minimum": 10}
+          }
+        },
+        "database": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"path": {"type": "string", "pattern": "^/([^/]+/)+[^/]+$"}}
+        },
+        "history": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"retentionDays": {"type": "integer", "minimum": 1}}
+        },
+        "requests": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "retentionDays": {"type": "integer", "minimum": 7},
+            "maxPending": {"type": "integer", "minimum": 1}
+          }
+        },
+        "keys": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"defaultLimit": {"type": "integer", "minimum": 1}}
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"listCacheSeconds": {"type": "integer", "minimum": 0, "maximum": 300}}
+        },
+        "gatewayClasses": {"type": "array", "items": {"$ref": "#/definitions/gatewayClass"}}
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {"type": "string", "minLength": 1},
+        "tag": {"type": "string"},
+        "pullPolicy": {"enum": ["Always", "IfNotPresent", "Never"]}
+      }
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {"name": {"type": "string", "minLength": 1}}
+      }
+    },
+    "oidcClientSecret": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {"$ref": "#/definitions/resourceName"},
+        "key": {"type": "string", "minLength": 1}
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "size": {"type": "string", "pattern": "^[1-9][0-9]*(Mi|Gi|Ti)$"},
+        "storageClassName": {"type": "string"},
+        "existingClaim": {"type": "string"}
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requests": {"type": "object", "additionalProperties": {"$ref": "#/definitions/quantity"}},
+        "limits": {"type": "object", "additionalProperties": {"$ref": "#/definitions/quantity"}}
+      }
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"port": {"type": "integer", "minimum": 1, "maximum": 65535}}
+    },
+    "nodeSelector": {"type": "object"},
+    "tolerations": {"type": "array", "items": {"type": "object"}},
+    "affinity": {"type": "object"}
+  }
+}

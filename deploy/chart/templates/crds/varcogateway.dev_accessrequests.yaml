@@ -1,0 +1,234 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+    helm.sh/resource-policy: keep
+  name: accessrequests.varcogateway.dev
+spec:
+  group: varcogateway.dev
+  names:
+    kind: AccessRequest
+    listKind: AccessRequestList
+    plural: accessrequests
+    singular: accessrequest
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.apiName
+      name: Api
+      type: string
+    - jsonPath: .spec.application
+      name: Application
+      type: string
+    - jsonPath: .status.state
+      name: State
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          AccessRequest is the request of a Developer to call an API with an
+          application. Varco writes it, the controller applies the approval.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              AccessRequestSpec is written by Varco only. Everything is fixed at creation,
+              except the decision, which is set once.
+            properties:
+              apiName:
+                description: APIName is the Api the application asks to call.
+                maxLength: 63
+                pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                type: string
+              application:
+                description: |-
+                  Application is the name of the Consumer that the approval creates or
+                  reuses, in the form of the name of a Consumer.
+                maxLength: 63
+                pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                type: string
+              decision:
+                description: Decision is absent while the request is pending.
+                properties:
+                  decidedBy:
+                    description: DecidedBy is the identity of the person who decided.
+                    maxLength: 1024
+                    minLength: 1
+                    type: string
+                  reason:
+                    description: Reason is the explanation of the person who decided.
+                    maxLength: 500
+                    type: string
+                  value:
+                    description: DecisionValue is how a request was decided.
+                    enum:
+                    - approved
+                    - rejected
+                    - withdrawn
+                    type: string
+                required:
+                - decidedBy
+                - value
+                type: object
+              reason:
+                description: Reason is why the requester asks.
+                maxLength: 500
+                type: string
+              requester:
+                description: |-
+                  Requester is the identity of the person who asks, which becomes the owner
+                  of the Consumer. Varco sets it, never the client.
+                maxLength: 1024
+                minLength: 1
+                type: string
+            required:
+            - apiName
+            - application
+            - requester
+            type: object
+            x-kubernetes-validations:
+            - message: the API of a request cannot be changed
+              rule: self.apiName == oldSelf.apiName
+            - message: the application of a request cannot be changed
+              rule: self.application == oldSelf.application
+            - message: the requester of a request cannot be changed
+              rule: self.requester == oldSelf.requester
+            - message: the reason of a request cannot be changed
+              rule: has(self.reason) == has(oldSelf.reason) && (!has(self.reason)
+                || self.reason == oldSelf.reason)
+            - message: a request that was decided cannot be decided again
+              rule: '!has(oldSelf.decision) || (has(self.decision) && self.decision
+                == oldSelf.decision)'
+          status:
+            description: AccessRequestStatus is what the controller observed.
+            properties:
+              consumerName:
+                description: ConsumerName is the Consumer that the approval created
+                  or reused.
+                maxLength: 63
+                pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                type: string
+              decidedAt:
+                description: |-
+                  DecidedAt is when the controller first saw the request decided and
+                  applied: the retention of decided requests counts from it.
+                format: date-time
+                type: string
+              reason:
+                description: |-
+                  Reason explains an error that the controller retries, with the same
+                  conditions as the status of an Api.
+                properties:
+                  code:
+                    description: ReasonCode is the stable code of a reason, as listed
+                      in the contract.
+                    enum:
+                    - incomplete
+                    - invalidResource
+                    - notDeployed
+                    - noDeployedApi
+                    - apiPublic
+                    - waitingForController
+                    - gatewayUnavailable
+                    - gatewayUnreachable
+                    - certificateInvalid
+                    - hostNotAllowed
+                    - backendNamespaceNotAllowed
+                    - backendNotFound
+                    - referenceGrantMissing
+                    - capabilityUnsupported
+                    - addressConflict
+                    - hostInUse
+                    - foreignPolicy
+                    - policyRejected
+                    - policyPartiallyValid
+                    - probeFailed
+                    - publicSubpath
+                    - apiUnavailable
+                    - nameInUse
+                    - apiNotRequestable
+                    type: string
+                  conditions:
+                    description: Conditions are details read from the cluster.
+                    items:
+                      description: ClusterCondition is a condition read from another
+                        resource of the cluster.
+                      properties:
+                        kind:
+                          type: string
+                        message:
+                          type: string
+                        name:
+                          type: string
+                        namespace:
+                          type: string
+                        reason:
+                          type: string
+                        status:
+                          type: string
+                        type:
+                          type: string
+                      required:
+                      - kind
+                      - name
+                      - namespace
+                      - status
+                      - type
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  field:
+                    description: |-
+                      Field is a path inside the exposure settings, such as
+                      backend.service.port.
+                    type: string
+                  message:
+                    description: Message is meant for people.
+                    minLength: 1
+                    type: string
+                  referenceGrantYaml:
+                    description: ReferenceGrantYAML is the manifest to apply, with
+                      referenceGrantMissing.
+                    type: string
+                required:
+                - code
+                - message
+                type: object
+              state:
+                description: State is absent until the controller has seen the request.
+                enum:
+                - pending
+                - approved
+                - rejected
+                - withdrawn
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

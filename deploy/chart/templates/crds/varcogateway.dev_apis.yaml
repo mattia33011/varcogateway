@@ -1,0 +1,628 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+    helm.sh/resource-policy: keep
+  name: apis.varcogateway.dev
+spec:
+  group: varcogateway.dev
+  names:
+    kind: Api
+    listKind: ApiList
+    plural: apis
+    singular: api
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.state
+      name: State
+      type: string
+    - jsonPath: .spec.deployed.protection
+      name: Protection
+      type: string
+    - jsonPath: .spec.deployed.address.host
+      name: Host
+      type: string
+    - jsonPath: .spec.deployed.address.pathPrefix
+      name: Path
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          Api is a host and a path prefix exposed on a Gateway, forwarding to a single
+          backend.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: ApiSpec is what the operator wants.
+            properties:
+              access:
+                description: Access lists the allowed Consumers. It takes effect without
+                  a deploy.
+                items:
+                  description: Access allows a Consumer to call an API.
+                  properties:
+                    consumerName:
+                      description: ConsumerName is the name of a Consumer resource.
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                      type: string
+                  required:
+                  - consumerName
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - consumerName
+                x-kubernetes-list-type: map
+              deployed:
+                description: |-
+                  Deployed is the active copy, absent on a draft. Resources are generated
+                  from it alone. A deploy copies the draft here; a withdraw removes it.
+                properties:
+                  address:
+                    description: Address is where an API is exposed.
+                    properties:
+                      gateway:
+                        description: GatewayRef names a Gateway.
+                        properties:
+                          name:
+                            maxLength: 253
+                            pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$
+                            type: string
+                          namespace:
+                            description: NamespaceName is the name of a namespace.
+                            maxLength: 63
+                            pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                            type: string
+                        required:
+                        - name
+                        - namespace
+                        type: object
+                      host:
+                        description: Hostname is an exact lowercase host name, without
+                          wildcard, scheme or port.
+                        maxLength: 253
+                        pattern: ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$
+                        type: string
+                      pathPrefix:
+                        description: Path is an absolute URL path that an HTTPRoute
+                          accepts.
+                        maxLength: 1024
+                        pattern: ^/([-A-Za-z0-9/._~!$&'()*+,;=:@]|%[0-9a-fA-F]{2})*$
+                        type: string
+                        x-kubernetes-validations:
+                        - message: must not contain empty, '.' or '..' segments
+                          rule: '!self.contains(''//'') && !self.contains(''/./'')
+                            && !self.contains(''/../'') && !self.endsWith(''/.'')
+                            && !self.endsWith(''/..'')'
+                        - message: must not contain an encoded slash
+                          rule: '!self.contains(''%2f'') && !self.contains(''%2F'')'
+                    type: object
+                  backend:
+                    description: |-
+                      Backend is the single destination of an API. Only the object matching the type
+                      is used.
+                    properties:
+                      external:
+                        description: ExternalBackend is a host outside the cluster.
+                        properties:
+                          host:
+                            description: Hostname is an exact lowercase host name,
+                              without wildcard, scheme or port.
+                            maxLength: 253
+                            pattern: ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$
+                            type: string
+                          port:
+                            description: Port is a TCP port.
+                            format: int32
+                            maximum: 65535
+                            minimum: 1
+                            type: integer
+                          tls:
+                            default: true
+                            description: |-
+                              TLS is on unless turned off. It is a pointer so that false is sent to the
+                              server instead of being taken for an absent value.
+                            type: boolean
+                        type: object
+                      service:
+                        description: ServiceBackend is a Service of the cluster.
+                        properties:
+                          name:
+                            maxLength: 63
+                            pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                            type: string
+                          namespace:
+                            description: NamespaceName is the name of a namespace.
+                            maxLength: 63
+                            pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                            type: string
+                          port:
+                            description: Port is a TCP port.
+                            format: int32
+                            maximum: 65535
+                            minimum: 1
+                            type: integer
+                        type: object
+                      type:
+                        description: BackendType selects the destination of an API.
+                        enum:
+                        - service
+                        - external
+                        type: string
+                    required:
+                    - type
+                    type: object
+                  protection:
+                    default: protected
+                    description: Protection tells who may call an API.
+                    enum:
+                    - protected
+                    - public
+                    type: string
+                  rateLimit:
+                    description: RateLimit is absent when there is no limit.
+                    properties:
+                      requests:
+                        format: int32
+                        minimum: 1
+                        type: integer
+                      unit:
+                        description: RateLimitUnit is the period of a rate limit.
+                        enum:
+                        - second
+                        - minute
+                        type: string
+                    required:
+                    - requests
+                    - unit
+                    type: object
+                  rewritePrefix:
+                    description: RewritePrefix replaces the path prefix. Absent means
+                      no rewrite.
+                    maxLength: 1024
+                    pattern: ^/([-A-Za-z0-9/._~!$&'()*+,;=:@]|%[0-9a-fA-F]{2})*$
+                    type: string
+                    x-kubernetes-validations:
+                    - message: must not contain empty, '.' or '..' segments
+                      rule: '!self.contains(''//'') && !self.contains(''/./'') &&
+                        !self.contains(''/../'') && !self.endsWith(''/.'') && !self.endsWith(''/..'')'
+                    - message: must not contain an encoded slash
+                      rule: '!self.contains(''%2f'') && !self.contains(''%2F'')'
+                  timeoutSeconds:
+                    description: |-
+                      TimeoutSeconds, when absent, leaves the behaviour of the implementation.
+                      The maximum is the longest duration in seconds of an HTTPRoute.
+                    format: int32
+                    maximum: 99999
+                    minimum: 1
+                    type: integer
+                type: object
+              draft:
+                description: Draft is what gets edited.
+                properties:
+                  address:
+                    description: Address is where an API is exposed.
+                    properties:
+                      gateway:
+                        description: GatewayRef names a Gateway.
+                        properties:
+                          name:
+                            maxLength: 253
+                            pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$
+                            type: string
+                          namespace:
+                            description: NamespaceName is the name of a namespace.
+                            maxLength: 63
+                            pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                            type: string
+                        required:
+                        - name
+                        - namespace
+                        type: object
+                      host:
+                        description: Hostname is an exact lowercase host name, without
+                          wildcard, scheme or port.
+                        maxLength: 253
+                        pattern: ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$
+                        type: string
+                      pathPrefix:
+                        description: Path is an absolute URL path that an HTTPRoute
+                          accepts.
+                        maxLength: 1024
+                        pattern: ^/([-A-Za-z0-9/._~!$&'()*+,;=:@]|%[0-9a-fA-F]{2})*$
+                        type: string
+                        x-kubernetes-validations:
+                        - message: must not contain empty, '.' or '..' segments
+                          rule: '!self.contains(''//'') && !self.contains(''/./'')
+                            && !self.contains(''/../'') && !self.endsWith(''/.'')
+                            && !self.endsWith(''/..'')'
+                        - message: must not contain an encoded slash
+                          rule: '!self.contains(''%2f'') && !self.contains(''%2F'')'
+                    type: object
+                  backend:
+                    description: |-
+                      Backend is the single destination of an API. Only the object matching the type
+                      is used.
+                    properties:
+                      external:
+                        description: ExternalBackend is a host outside the cluster.
+                        properties:
+                          host:
+                            description: Hostname is an exact lowercase host name,
+                              without wildcard, scheme or port.
+                            maxLength: 253
+                            pattern: ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$
+                            type: string
+                          port:
+                            description: Port is a TCP port.
+                            format: int32
+                            maximum: 65535
+                            minimum: 1
+                            type: integer
+                          tls:
+                            default: true
+                            description: |-
+                              TLS is on unless turned off. It is a pointer so that false is sent to the
+                              server instead of being taken for an absent value.
+                            type: boolean
+                        type: object
+                      service:
+                        description: ServiceBackend is a Service of the cluster.
+                        properties:
+                          name:
+                            maxLength: 63
+                            pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                            type: string
+                          namespace:
+                            description: NamespaceName is the name of a namespace.
+                            maxLength: 63
+                            pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                            type: string
+                          port:
+                            description: Port is a TCP port.
+                            format: int32
+                            maximum: 65535
+                            minimum: 1
+                            type: integer
+                        type: object
+                      type:
+                        description: BackendType selects the destination of an API.
+                        enum:
+                        - service
+                        - external
+                        type: string
+                    required:
+                    - type
+                    type: object
+                  protection:
+                    default: protected
+                    description: Protection tells who may call an API.
+                    enum:
+                    - protected
+                    - public
+                    type: string
+                  rateLimit:
+                    description: RateLimit is absent when there is no limit.
+                    properties:
+                      requests:
+                        format: int32
+                        minimum: 1
+                        type: integer
+                      unit:
+                        description: RateLimitUnit is the period of a rate limit.
+                        enum:
+                        - second
+                        - minute
+                        type: string
+                    required:
+                    - requests
+                    - unit
+                    type: object
+                  rewritePrefix:
+                    description: RewritePrefix replaces the path prefix. Absent means
+                      no rewrite.
+                    maxLength: 1024
+                    pattern: ^/([-A-Za-z0-9/._~!$&'()*+,;=:@]|%[0-9a-fA-F]{2})*$
+                    type: string
+                    x-kubernetes-validations:
+                    - message: must not contain empty, '.' or '..' segments
+                      rule: '!self.contains(''//'') && !self.contains(''/./'') &&
+                        !self.contains(''/../'') && !self.endsWith(''/.'') && !self.endsWith(''/..'')'
+                    - message: must not contain an encoded slash
+                      rule: '!self.contains(''%2f'') && !self.contains(''%2F'')'
+                  timeoutSeconds:
+                    description: |-
+                      TimeoutSeconds, when absent, leaves the behaviour of the implementation.
+                      The maximum is the longest duration in seconds of an HTTPRoute.
+                    format: int32
+                    maximum: 99999
+                    minimum: 1
+                    type: integer
+                type: object
+            required:
+            - draft
+            type: object
+          status:
+            description: ApiStatus is what the controller observed.
+            properties:
+              access:
+                items:
+                  description: |-
+                    AccessStatus is the state of one Access. A removed Access stays listed here
+                    until the cluster has caught up.
+                  properties:
+                    consumerName:
+                      description: ConsumerName is the name of a Consumer resource.
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                      type: string
+                    reason:
+                      description: Reason explains a state.
+                      properties:
+                        code:
+                          description: ReasonCode is the stable code of a reason,
+                            as listed in the contract.
+                          enum:
+                          - incomplete
+                          - invalidResource
+                          - notDeployed
+                          - noDeployedApi
+                          - apiPublic
+                          - waitingForController
+                          - gatewayUnavailable
+                          - gatewayUnreachable
+                          - certificateInvalid
+                          - hostNotAllowed
+                          - backendNamespaceNotAllowed
+                          - backendNotFound
+                          - referenceGrantMissing
+                          - capabilityUnsupported
+                          - addressConflict
+                          - hostInUse
+                          - foreignPolicy
+                          - policyRejected
+                          - policyPartiallyValid
+                          - probeFailed
+                          - publicSubpath
+                          - apiUnavailable
+                          - nameInUse
+                          - apiNotRequestable
+                          type: string
+                        conditions:
+                          description: Conditions are details read from the cluster.
+                          items:
+                            description: ClusterCondition is a condition read from
+                              another resource of the cluster.
+                            properties:
+                              kind:
+                                type: string
+                              message:
+                                type: string
+                              name:
+                                type: string
+                              namespace:
+                                type: string
+                              reason:
+                                type: string
+                              status:
+                                type: string
+                              type:
+                                type: string
+                            required:
+                            - kind
+                            - name
+                            - namespace
+                            - status
+                            - type
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        field:
+                          description: |-
+                            Field is a path inside the exposure settings, such as
+                            backend.service.port.
+                          type: string
+                        message:
+                          description: Message is meant for people.
+                          minLength: 1
+                          type: string
+                        referenceGrantYaml:
+                          description: ReferenceGrantYAML is the manifest to apply,
+                            with referenceGrantMissing.
+                          type: string
+                      required:
+                      - code
+                      - message
+                      type: object
+                    state:
+                      description: AccessState is the state of an Access in the cluster.
+                      enum:
+                      - waiting
+                      - active
+                      - error
+                      - removing
+                      type: string
+                  required:
+                  - consumerName
+                  - state
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - consumerName
+                x-kubernetes-list-type: map
+              observedDeployRequest:
+                description: |-
+                  ObservedDeployRequest is the last deploy request (the annotation
+                  varcogateway.dev/deploy-request) the controller took into account. A route
+                  taken away because it answered without a key is written again only for a
+                  request that differs from this one.
+                type: string
+              observedGeneration:
+                description: |-
+                  ObservedGeneration is the generation the status describes. An older one
+                  must not be reported as a success.
+                format: int64
+                type: integer
+              previousAddress:
+                description: |-
+                  PreviousAddress is the address of the previous version, present while it
+                  still answers after a deploy that changed gateway, host or path prefix:
+                  while the new version is prepared and verified, and, without a time
+                  limit, if its preparation fails.
+                properties:
+                  gateway:
+                    description: GatewayRef names a Gateway.
+                    properties:
+                      name:
+                        maxLength: 253
+                        pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$
+                        type: string
+                      namespace:
+                        description: NamespaceName is the name of a namespace.
+                        maxLength: 63
+                        pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                        type: string
+                    required:
+                    - name
+                    - namespace
+                    type: object
+                  host:
+                    description: Hostname is an exact lowercase host name, without
+                      wildcard, scheme or port.
+                    maxLength: 253
+                    pattern: ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$
+                    type: string
+                  pathPrefix:
+                    description: Path is an absolute URL path that an HTTPRoute accepts.
+                    maxLength: 1024
+                    pattern: ^/([-A-Za-z0-9/._~!$&'()*+,;=:@]|%[0-9a-fA-F]{2})*$
+                    type: string
+                    x-kubernetes-validations:
+                    - message: must not contain empty, '.' or '..' segments
+                      rule: '!self.contains(''//'') && !self.contains(''/./'') &&
+                        !self.contains(''/../'') && !self.endsWith(''/.'') && !self.endsWith(''/..'')'
+                    - message: must not contain an encoded slash
+                      rule: '!self.contains(''%2f'') && !self.contains(''%2F'')'
+                type: object
+              reason:
+                description: Reason explains a state.
+                properties:
+                  code:
+                    description: ReasonCode is the stable code of a reason, as listed
+                      in the contract.
+                    enum:
+                    - incomplete
+                    - invalidResource
+                    - notDeployed
+                    - noDeployedApi
+                    - apiPublic
+                    - waitingForController
+                    - gatewayUnavailable
+                    - gatewayUnreachable
+                    - certificateInvalid
+                    - hostNotAllowed
+                    - backendNamespaceNotAllowed
+                    - backendNotFound
+                    - referenceGrantMissing
+                    - capabilityUnsupported
+                    - addressConflict
+                    - hostInUse
+                    - foreignPolicy
+                    - policyRejected
+                    - policyPartiallyValid
+                    - probeFailed
+                    - publicSubpath
+                    - apiUnavailable
+                    - nameInUse
+                    - apiNotRequestable
+                    type: string
+                  conditions:
+                    description: Conditions are details read from the cluster.
+                    items:
+                      description: ClusterCondition is a condition read from another
+                        resource of the cluster.
+                      properties:
+                        kind:
+                          type: string
+                        message:
+                          type: string
+                        name:
+                          type: string
+                        namespace:
+                          type: string
+                        reason:
+                          type: string
+                        status:
+                          type: string
+                        type:
+                          type: string
+                      required:
+                      - kind
+                      - name
+                      - namespace
+                      - status
+                      - type
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  field:
+                    description: |-
+                      Field is a path inside the exposure settings, such as
+                      backend.service.port.
+                    type: string
+                  message:
+                    description: Message is meant for people.
+                    minLength: 1
+                    type: string
+                  referenceGrantYaml:
+                    description: ReferenceGrantYAML is the manifest to apply, with
+                      referenceGrantMissing.
+                    type: string
+                required:
+                - code
+                - message
+                type: object
+              state:
+                description: State is absent on a draft that exposes nothing.
+                enum:
+                - waiting
+                - ready
+                - error
+                - withdrawing
+                - deleting
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: the name must be lowercase letters, digits and dashes, at most
+            63 characters
+          rule: size(self.metadata.name) <= 63 && self.metadata.name.matches('^[a-z0-9]([a-z0-9-]*[a-z0-9])?$')
+    served: true
+    storage: true
+    subresources:
+      status: {}

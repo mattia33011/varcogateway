@@ -1,0 +1,52 @@
+# Example: a Developer. Copy it, change the names and apply it with
+#   kubectl apply -f developer.yaml
+#
+# A Developer sees only the APIs that a Role names, and enters the panel for that
+# alone ("APIs" and "My applications"). The only permission is `get` on single
+# APIs, by name. Give nothing on `keys`, `consumers` or `accessrequests`: Varco
+# authorizes what a Developer does itself (they see the API, and the request or
+# the Consumer is theirs).
+#
+# The chart does not create this Role: it does not know your APIs.
+#
+# WARNING 1: a rule on `apis` WITHOUT `resourceNames` cancels the names. RBAC adds
+# the rules of every Role bound to a person, so one more rule or Role that grants
+# `get` or `list` on `apis` without names shows them all of the APIs.
+#
+# WARNING 2: never bind `varco-read` (or `varco-edit`) to a Developer. They have
+# no names, so the person would see everything and become an Operator.
+#
+# Namespace: the one of the release (`apim` here).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: varco-developers-shop
+  namespace: apim
+rules:
+  - apiGroups: [varcogateway.dev]
+    resources: [apis]
+    verbs: [get]
+    # The Api objects of this group, by name.
+    resourceNames: [orders, payments]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: varco-developers-shop-alice
+  namespace: apim
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: varco-developers-shop
+subjects:
+  # A person: the prefix of config.oidc.claimPrefix (`oidc:` by default) plus the
+  # verified email, written the same way Varco registers the owner of an
+  # application. If the email changes, the person no longer owns their
+  # applications until an Operator changes the owner of the Consumer.
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: "oidc:alice@example.com"
+  # Or a group of the provider, with the same prefix:
+  # - apiGroup: rbac.authorization.k8s.io
+  #   kind: Group
+  #   name: "oidc:shop-developers"

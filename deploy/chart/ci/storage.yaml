@@ -1,0 +1,14 @@
+# A claim made by the chart, on a storage class and with a size of its own, and
+# the configuration of the local cluster in the Varco namespace.
+config:
+  publicURL: http://localhost:8080
+  oidc:
+    issuerURL: http://localhost:5556/dex
+    clientID: varco
+    caBundle: ""
+  backendNamespaces: []
+oidcClientSecret:
+  name: varco-oidc
+persistence:
+  size: 5Gi
+  storageClassName: fast

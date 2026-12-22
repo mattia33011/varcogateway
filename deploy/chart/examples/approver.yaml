@@ -1,0 +1,49 @@
+# Example: an approver of the access requests for some APIs. Copy it, change the
+# names and apply it with
+#   kubectl apply -f approver.yaml
+#
+# An approver decides the requests for the APIs that they may `update`, by name,
+# and issues Keys for them (`create` on `keys`, which cannot be limited by name).
+# In "Requests" they see only the requests for those APIs.
+#
+# Entering the panel: the approver needs the minimum of a Developer, which is `get`
+# on those APIs (the first rule), or the minimum of an Operator: in that case drop
+# the first rule and bind `varco-read` to them as well (see operator.yaml).
+#
+# WARNING: a rule on `apis` without `resourceNames` cancels the names and gives
+# the approver every API. Never bind `varco-read` to somebody who must see only
+# some APIs: it shows everything.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: varco-approvers-shop
+  namespace: apim
+rules:
+  # Entry minimum of a Developer, and the APIs they see.
+  - apiGroups: [varcogateway.dev]
+    resources: [apis]
+    verbs: [get]
+    resourceNames: [orders, payments]
+  # Deciding the requests for these APIs.
+  - apiGroups: [varcogateway.dev]
+    resources: [apis]
+    verbs: [update]
+    resourceNames: [orders, payments]
+  # Creating the Key of an approved request. Not limited by name.
+  - apiGroups: [varcogateway.dev]
+    resources: [keys]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: varco-approvers-shop-bob
+  namespace: apim
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: varco-approvers-shop
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: "oidc:bob@example.com"

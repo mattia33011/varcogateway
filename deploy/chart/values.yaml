@@ -1,0 +1,87 @@
+# Values of the Varco chart. The README of the chart describes each one;
+# values.schema.json checks them, so that a mistake fails at `helm install`.
+
+# The configuration file of Varco, copied as it is into a ConfigMap (the
+# reference is internal/config). What follows is what the file would have
+# without being written; the required fields are left out on purpose and the
+# schema asks for them: publicURL, oidc.issuerURL and oidc.clientID.
+# `namespace` must not be set: Varco runs in the namespace of the release.
+config:
+  listenAddress: ":8080"
+  oidc:
+    # The Secret of oidcClientSecret is mounted as this file.
+    clientSecretFile: /etc/varco/secrets/oidc-client-secret
+    usernameClaim: email
+    groupsClaim: groups
+    claimPrefix: "oidc:"
+  database:
+    # The volume is mounted on the directory of this file.
+    path: /var/lib/varco/varco.db
+  history:
+    retentionDays: 90
+  # Decided access requests are deleted after this many days (at least 7);
+  # pending ones never expire. A person may have at most maxPending pending
+  # requests at once (at least 1).
+  requests:
+    retentionDays: 90
+    maxPending: 10
+  # A Consumer with an owner may hold at most defaultLimit Keys, not counting
+  # those revoked or being revoked (at least 1). An Operator may raise the limit
+  # of one Consumer.
+  keys:
+    defaultLimit: 5
+  permissions:
+    # How long the list of APIs that a Developer sees is kept for each person,
+    # from 0 (no cache) to 300. Opening one API and every action are checked
+    # live, whatever this says.
+    listCacheSeconds: 30
+  # Namespaces of the backend Services, besides the Varco namespace: leave empty
+  # for that alone.
+  # backendNamespaces: [shop]
+  # gatewayClasses:
+  #   - name: agentgateway
+  #     driver: agentgateway
+  #     gateways:
+  #       - namespace: agentgateway-system
+  #         name: public
+  #         probeAddress: public.agentgateway-system.svc
+  #         hosts:
+  #           - name: api.example.com
+  #             protocol: HTTPS
+  #             certificateSecret: api-example-com
+
+# The image. The repository is a default: the one published by the release;
+# override it for another registry. An empty tag is the appVersion
+# of the chart.
+image:
+  repository: ghcr.io/mattia33011/varcogateway
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# The Secret that holds the client secret of the OIDC provider. Create it before
+# installing; the chart never creates it and no secret goes into values.
+#   kubectl -n <namespace> create secret generic varco-oidc --from-file=clientSecret=./secret
+oidcClientSecret:
+  name: ""
+  key: clientSecret
+
+# The database of sessions and history. ReadWriteOnce, kept when the release is
+# uninstalled. existingClaim uses a claim you made and creates none.
+persistence:
+  size: 1Gi
+  storageClassName: ""
+  existingClaim: ""
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+
+# Only a ClusterIP Service is made: how Varco is exposed is up to you.
+service:
+  port: 80
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

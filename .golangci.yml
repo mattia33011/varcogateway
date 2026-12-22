@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=https://golangci-lint.run/jsonschema/golangci.jsonschema.json
+version: "2"
+run:
+  # The end to end test of dev/cluster/e2e.sh is built with this tag.
+  build-tags: [cluster]
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - noctx
+    - revive
+    - unconvert
+  exclusions:
+    generated: strict
+    rules:
+      # Operation method names are dictated by the generated server interface.
+      - path: internal/httpapi/
+        linters: [revive]
+        text: "var-naming: method .*Api"
+      # The resource is the Api kind, so its Go types are named after it.
+      - path: api/v1alpha1/
+        linters: [revive]
+        text: "var-naming: (type|const) Api"
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/mattia33011/varcogateway

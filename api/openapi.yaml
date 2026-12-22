@@ -1,0 +1,1584 @@
+openapi: 3.0.3
+info:
+  title: Varco API
+  version: 0.1.0
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+  description: |
+    Contract between the Varco backend and its web panel.
+
+    ## Session
+
+    Every operation needs the session cookie. On `401` the panel navigates to
+    the login route and comes back afterwards. Login lives outside this API
+    base path:
+
+    - `GET /auth/login?returnTo=<relative path>` starts the OIDC flow.
+    - `GET /auth/callback` is the OIDC redirect target.
+    - `POST /auth/logout` ends the current session and answers `204`.
+
+    Requests that change something must carry an `Origin` equal to the public
+    address of the panel.
+
+    ## Permissions
+
+    A person without the minimum permissions can only call `GET /me`; every
+    other operation answers `403`.
+
+    ## Asynchronous changes
+
+    Writes are answered before the cluster has caught up. Statuses never report
+    an outdated success: the panel polls until the status settles. Anything
+    being removed stays listed until it is gone from the cluster.
+servers:
+  - url: /api/v1
+security:
+  - session: []
+tags:
+  - name: session
+    description: Who is logged in.
+  - name: gateways
+    description: What the configuration allows.
+  - name: apis
+    description: APIs, their drafts, deploys and accesses.
+  - name: consumers
+    description: Consumers and their keys.
+  - name: catalog
+    description: The APIs a Developer sees and may ask to call.
+  - name: requests
+    description: Access requests, from the ask to the decision.
+  - name: applications
+    description: The applications of a Developer, with their Keys.
+  - name: history
+    description: Read-only history.
+
+paths:
+  /me:
+    get:
+      tags: [session]
+      operationId: getMe
+      summary: Current person, level and allowed actions
+      responses:
+        "200":
+          description: Also returned to people without the minimum permissions.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /catalog:
+    get:
+      tags: [catalog]
+      operationId: listCatalog
+      summary: The deployed APIs the person sees, with the state of each application
+      description: |
+        For Developers. Lists the deployed APIs, Protected and Public, that the
+        permissions of the person show. Drafts and APIs that are not deployed
+        are never listed, and neither are the Backend, the Gateway or any
+        internal setting. An API that takes no request says why in
+        `notRequestable`. The list may be up to 30 seconds old; `getCatalogApi`
+        is always current.
+      responses:
+        "200":
+          description: Not paginated.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/CatalogApi" }
+        "401": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /catalog/{apiName}:
+    parameters:
+      - $ref: "#/components/parameters/ApiName"
+    get:
+      tags: [catalog]
+      operationId: getCatalogApi
+      summary: One API of the catalog
+      description: |
+        An API that the person does not see, a draft and one that is not
+        deployed answer `404`, as one that does not exist.
+      responses:
+        "200":
+          description: The API, as the person sees it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CatalogApi" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /requests:
+    get:
+      tags: [requests]
+      operationId: listRequests
+      summary: Access requests of the person, or those an approver can decide
+      description: |
+        A Developer gets the requests of their own. An Operator gets those for
+        the APIs they can update, which are the ones they can decide;
+        `undecidable` counts the requests that exist for the other APIs, and
+        nothing else about them. It is `0` for a Developer. Decided requests
+        are kept for 90 days by default.
+      parameters:
+        - name: state
+          in: query
+          description: Only requests in this state, as the controller confirmed it.
+          schema: { $ref: "#/components/schemas/RequestState" }
+      responses:
+        "200":
+          description: Newest first. Not paginated.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, undecidable]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/AccessRequest" }
+                  undecidable:
+                    type: integer
+                    minimum: 0
+                    description: |
+                      Requests for APIs on which the person cannot decide, in
+                      the same `state` when one is given. Only a number.
+        "401": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [requests]
+      operationId: createRequest
+      summary: Ask for an application to call an API
+      description: |
+        For Developers; an Operator who can create Keys creates them instead.
+        The API must be visible to the person, deployed and Protected, or
+        `409 apiNotRequestable`. The application name is that of the Consumer
+        the approval creates or reuses, and it is checked now and again at the
+        approval: a name held by another owner, by a Consumer of an Operator or
+        by the pending request of another person answers `409 nameInUse`.
+        The same person asking again for the same API and application while the
+        first is pending or approved answers `409 duplicateRequest`; one that was
+        rejected or withdrawn does not count. At most 10 requests may be pending
+        per person (configurable): beyond that `409 requestLimitReached`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateRequest" }
+      responses:
+        "201":
+          description: The request, `pending`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessRequest" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /requests/{requestId}/withdraw:
+    parameters:
+      - $ref: "#/components/parameters/RequestId"
+    post:
+      tags: [requests]
+      operationId: withdrawRequest
+      summary: Take back a pending request
+      description: |
+        Only the person who asked (`403 notOwner` otherwise), and only while the
+        request is pending: a decided one answers `409 alreadyDecided`.
+      responses:
+        "202":
+          description: |
+            Accepted. `state` is the one the controller confirmed, so it reads
+            `pending` until the withdrawal is applied.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessRequest" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /requests/{requestId}/approve:
+    parameters:
+      - $ref: "#/components/parameters/RequestId"
+    post:
+      tags: [requests]
+      operationId: approveRequest
+      summary: Approve a request, which gives the application the Access
+      description: |
+        Needs `update` on that API and `create` on keys, checked now. The
+        approval creates the Consumer, or reuses it, with the requester as its
+        owner, and adds the Access; it does not create a Key, which only the
+        requester creates and sees. With two decisions at once the first wins
+        and the other answers `409 alreadyDecided`. A name taken meanwhile
+        answers `409 nameInUse`.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DecisionRequest" }
+      responses:
+        "202":
+          description: |
+            Accepted. `state` stays `pending` until the controller has applied
+            the approval.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessRequest" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /requests/{requestId}/reject:
+    parameters:
+      - $ref: "#/components/parameters/RequestId"
+    post:
+      tags: [requests]
+      operationId: rejectRequest
+      summary: Reject a request
+      description: |
+        Needs `update` on that API, checked now. An Operator can also reject a
+        pending request to free the application name it holds. A decided
+        request answers `409 alreadyDecided`.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DecisionRequest" }
+      responses:
+        "202":
+          description: |
+            Accepted. `state` stays `pending` until the controller has applied
+            the rejection.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessRequest" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /me/applications:
+    get:
+      tags: [applications]
+      operationId: listMyApplications
+      summary: The applications of the person, with their Accesses and Keys
+      description: |
+        The Consumers whose owner is the person. An Operator owns none, so the
+        list is empty. A deleted Consumer is not listed, and neither is one whose
+        owner was written with an email that has since changed: an Operator
+        assigns it again. Keys never carry the value.
+      responses:
+        "200":
+          description: Not paginated.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Application" }
+        "401": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /gateways:
+    get:
+      tags: [gateways]
+      operationId: listGateways
+      summary: Allowed Gateways, their hosts and capabilities
+      responses:
+        "200":
+          description: Configured Gateways.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Gateway" }
+        "401": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /backend-services:
+    get:
+      tags: [gateways]
+      operationId: listBackendServices
+      summary: Services in the allowed namespaces, used as suggestions
+      responses:
+        "200":
+          description: Services that can be picked as a backend.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/BackendService" }
+        "401": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /apis:
+    get:
+      tags: [apis]
+      operationId: listApis
+      summary: All APIs
+      responses:
+        "200":
+          description: Not paginated; the panel searches and filters.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ApiSummary" }
+        "401": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [apis]
+      operationId: createApi
+      summary: Create a draft API
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NameRequest" }
+      responses:
+        "201":
+          description: Draft created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Api" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /apis/{apiName}:
+    parameters:
+      - $ref: "#/components/parameters/ApiName"
+    get:
+      tags: [apis]
+      operationId: getApi
+      summary: One API
+      responses:
+        "200":
+          description: The API.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Api" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [apis]
+      operationId: deleteApi
+      summary: Delete an API, deployed or not
+      description: |
+        Needs `apis.delete`. Deleting an API that is already being deleted is
+        not an error.
+      responses:
+        "202":
+          description: The API is `deleting` until route and protection are gone.
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /apis/{apiName}/draft:
+    parameters:
+      - $ref: "#/components/parameters/ApiName"
+    put:
+      tags: [apis]
+      operationId: saveDraft
+      summary: Replace the draft
+      description: |
+        Needs `apis.update`. `draftRevision` is that of the draft the person
+        edited: a different one answers `409 revisionMismatch`. Only what is
+        filled in is judged. A value that the `Api` resource would refuse (the
+        format of a host, a path prefix, a rewrite prefix or a name, a number out
+        of its range, an empty string) and a host or backend namespace that the
+        configuration of Varco does not allow answer `422 validationFailed`,
+        with one entry in `errors` per value. A value that is left out is not an
+        error; send no empty string for it.
+
+        `errors[].field` is the path of the value inside the request body, such
+        as `draft.address.pathPrefix` or `draftRevision`. A value that the cluster
+        refuses although Varco did not is reported the same way.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [draftRevision, draft]
+              properties:
+                draftRevision: { type: string }
+                draft: { $ref: "#/components/schemas/ApiSpec" }
+      responses:
+        "200":
+          description: Saved. Conflicts with other APIs only produce warnings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Api" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /apis/{apiName}/deploy:
+    parameters:
+      - $ref: "#/components/parameters/ApiName"
+    post:
+      tags: [apis]
+      operationId: deployApi
+      summary: Make the draft active
+      description: |
+        Needs `apis.deploy`. `draftRevision` is that of the draft the person
+        saw: a different one answers `409 revisionMismatch`, and an API being
+        deleted `409 resourceDeleting`. The preliminary checks run before
+        anything is written: completeness, host and backend namespace allowed,
+        capabilities of the Gateway, conflicts, and that the backend `Service`
+        exists and has the chosen TCP port (`backendNotFound`, on
+        `backend.service.name` or `backend.service.port`). Any that fails
+        answers `422 deployBlocked` with `blockers`. A `Service` that cannot be
+        read answers `503 clusterUnavailable`: the check is not skipped.
+
+        The deployed version, if any, goes on answering until the controller
+        applies the new one. A deploy that changes the gateway, host or path
+        prefix writes the new version beside the old one, which goes only once
+        the new one is verified; meanwhile the API is not `ready` and carries
+        `previousAddress`. If the preparation fails the old address keeps
+        answering, without a time limit, and the API is in `error` with
+        `previousAddress` still there: a new deploy replaces the version in
+        preparation, and a withdraw removes both. A deploy that changes the
+        protection at the same address needs no second route. The answer is the API as written: `waiting` until
+        the controller confirms the new generation. A deploy with nothing
+        pending writes the same version, which is how a failure is tried
+        again: the controller looks at it at its next round and the status is
+        the one it last confirmed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RevisionRequest" }
+      responses:
+        "202":
+          description: Accepted; the status starts as `waiting`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Api" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422":
+          description: Preliminary checks failed (`deployBlocked`); nothing was written.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /apis/{apiName}/withdraw:
+    parameters:
+      - $ref: "#/components/parameters/ApiName"
+    post:
+      tags: [apis]
+      operationId: withdrawApi
+      summary: Stop exposing a deployed API
+      description: |
+        Needs `apis.deploy`. Removes the deployed version and nothing else: the
+        draft, with its edits, and the accesses stay. An API that is not
+        deployed, also one already being withdrawn, answers `409 notDeployed`.
+      responses:
+        "202":
+          description: The API is `withdrawing` until it stops being exposed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Api" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /apis/{apiName}/discard-changes:
+    parameters:
+      - $ref: "#/components/parameters/ApiName"
+    post:
+      tags: [apis]
+      operationId: discardChanges
+      summary: Reset the draft to the deployed version
+      description: |
+        Needs `apis.update`, as saving a draft does: it changes the draft and
+        nothing else. `draftRevision` is that of the draft the person saw; an
+        API that is not deployed answers `409 notDeployed`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RevisionRequest" }
+      responses:
+        "200":
+          description: Pending changes discarded.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Api" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /apis/{apiName}/access/{consumerName}:
+    parameters:
+      - $ref: "#/components/parameters/ApiName"
+      - $ref: "#/components/parameters/ConsumerName"
+    put:
+      tags: [apis]
+      operationId: grantAccess
+      summary: Grant a consumer access to an API
+      responses:
+        "202":
+          description: Granted, or already granted. Takes effect without a deploy.
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [apis]
+      operationId: removeAccess
+      summary: Remove an access
+      responses:
+        "202":
+          description: The access is `removing` until the cluster has caught up.
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /apis/{apiName}/keys:
+    parameters:
+      - $ref: "#/components/parameters/ApiName"
+    post:
+      tags: [apis]
+      operationId: addKeyToApi
+      summary: Create a consumer, its first key and the access in one step
+      description: |
+        All permissions are checked before writing and the access is created
+        last. If a step fails, what was created is removed, and nothing else.
+        An existing consumer name answers `409`: grant access instead. So does
+        a name that an access or a key still refers to, and one that is being
+        deleted. If the process stops between the steps, a consumer or a key
+        without access stays: it accepts nothing, and the history entries stay
+        unconfirmed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NameRequest" }
+      responses:
+        "201": { $ref: "#/components/responses/KeyCreated" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /apis/{apiName}/yaml:
+    parameters:
+      - $ref: "#/components/parameters/ApiName"
+    get:
+      tags: [apis]
+      operationId: getApiYaml
+      summary: The Api resource as YAML, read only
+      responses:
+        "200":
+          description: YAML document.
+          content:
+            application/yaml:
+              schema: { type: string }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /consumers:
+    get:
+      tags: [consumers]
+      operationId: listConsumers
+      summary: All consumers with their keys
+      responses:
+        "200":
+          description: Not paginated.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Consumer" }
+        "401": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [consumers]
+      operationId: createConsumer
+      summary: Create a consumer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NameRequest" }
+      responses:
+        "201":
+          description: Consumer created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Consumer" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /consumers/{consumerName}:
+    parameters:
+      - $ref: "#/components/parameters/ConsumerName"
+    get:
+      tags: [consumers]
+      operationId: getConsumer
+      summary: One consumer
+      responses:
+        "200":
+          description: The consumer.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Consumer" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [consumers]
+      operationId: updateConsumer
+      summary: Change the owner and the Key limit of a consumer
+      description: |
+        Needs `consumers.update`. Only what is sent changes; `null` takes the
+        value away (no owner, the default Key limit). The owner is the identity
+        of a Developer, with the prefix of the login, such as
+        `oidc:dana@example.com`; an Operator owns nothing. The Key limit applies
+        only to a consumer that has an owner.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConsumerUpdate" }
+      responses:
+        "200":
+          description: The consumer as it is now.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Consumer" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [consumers]
+      operationId: deleteConsumer
+      summary: Delete a consumer with its keys and accesses
+      responses:
+        "202":
+          description: The consumer is `deleting` until everything is gone.
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /consumers/{consumerName}/keys:
+    parameters:
+      - $ref: "#/components/parameters/ConsumerName"
+    post:
+      tags: [consumers]
+      operationId: createKey
+      summary: Create a key
+      description: |
+        Operators with `keys.create`, and the owner of the consumer. The owner
+        needs an approved Access and fewer Keys than the limit, not counting
+        revoked ones or those being revoked, so that the new Key is made before
+        the old one is revoked: otherwise `409 keyLimitReached`. Counting and
+        creating are serialised per consumer inside Varco, which runs as one
+        replica; with several it would need another guard. Someone else's
+        consumer answers `403 notOwner`. The value is returned only here.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string, maxLength: 200 }
+      responses:
+        "201": { $ref: "#/components/responses/KeyCreated" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /consumers/{consumerName}/keys/{keyId}:
+    parameters:
+      - $ref: "#/components/parameters/ConsumerName"
+      - name: keyId
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      tags: [consumers]
+      operationId: revokeKey
+      summary: Revoke a key for good
+      description: |
+        Operators with `keys.revoke` revoke any Key; the owner of the consumer
+        revokes its Keys. Someone else's consumer answers `403 notOwner`.
+      responses:
+        "202":
+          description: The key is `revoking` until removed from the cluster.
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /history:
+    get:
+      tags: [history]
+      operationId: listHistory
+      summary: Actions done through the panel, and logins, newest first
+      parameters:
+        - name: cursor
+          in: query
+          description: |
+            Opaque: the `nextCursor` of the previous page, unchanged. Entries
+            are only added at the top and removed at the bottom, so a cursor
+            never repeats or skips an entry. One that is not valid is a `422`.
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: resourceType
+          in: query
+          schema: { $ref: "#/components/schemas/ResourceType" }
+        - name: resourceName
+          in: query
+          description: |
+            Only entries about the resource with this name, of any type unless
+            `resourceType` says so. A value that cannot be a name is a `422`.
+          schema: { type: string }
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/HistoryEntry" }
+                  nextCursor:
+                    type: string
+                    description: Absent on the last page.
+        "401": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: varco_session
+
+  parameters:
+    ApiName:
+      name: apiName
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Name" }
+    ConsumerName:
+      name: consumerName
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Name" }
+    RequestId:
+      name: requestId
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Name" }
+
+  responses:
+    Problem:
+      description: |
+        `401` no session, `403` not allowed (`notOwner` for what belongs to
+        someone else), `404` not found, `409` conflict, outdated revision, a
+        limit reached or a request already decided, `422` invalid data or
+        blocked deploy, `503` cluster or database unavailable. A change that cannot be recorded in the history is
+        refused before writing to the cluster.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    KeyCreated:
+      description: The only response that ever contains the key value.
+      headers:
+        Cache-Control:
+          schema: { type: string, enum: [no-store] }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/KeyCreated" }
+
+  schemas:
+    Name:
+      type: string
+      description: Unique and immutable; also the name of the cluster resource.
+      pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+      maxLength: 63
+
+    NameRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { $ref: "#/components/schemas/Name" }
+
+    RevisionRequest:
+      type: object
+      required: [draftRevision]
+      properties:
+        draftRevision: { type: string }
+
+    Me:
+      type: object
+      required: [user, groups, canEnter, level, actions]
+      properties:
+        user:
+          type: string
+          description: As presented to the cluster, prefix included.
+        groups:
+          type: array
+          items: { type: string }
+        canEnter: { type: boolean }
+        level: { $ref: "#/components/schemas/Level" }
+        actions:
+          type: array
+          items: { $ref: "#/components/schemas/Action" }
+
+    Level:
+      type: string
+      description: |
+        `operator` for who has the minimum permissions to manage APIs,
+        consumers and keys; `developer` for who only sees some APIs by name.
+        Without the permissions to enter it is `developer`.
+      enum: [operator, developer]
+
+    Action:
+      type: string
+      enum:
+        - apis.create
+        - apis.update
+        - apis.deploy
+        - apis.delete
+        - apis.manageAccess
+        - apis.addKey
+        - consumers.create
+        - consumers.update
+        - consumers.delete
+        - requests.decide
+        - keys.create
+        - keys.revoke
+
+    GatewayRef:
+      type: object
+      required: [namespace, name]
+      properties:
+        namespace: { type: string }
+        name: { type: string }
+
+    Gateway:
+      type: object
+      required: [namespace, name, gatewayClass, driver, available, hosts, capabilities]
+      properties:
+        namespace: { type: string }
+        name: { type: string }
+        gatewayClass: { type: string }
+        driver:
+          type: string
+          description: Informational only; behaviour follows `capabilities`.
+        available: { type: boolean }
+        unavailableReason: { $ref: "#/components/schemas/Reason" }
+        hosts:
+          type: array
+          items:
+            type: object
+            required: [name, protocol]
+            properties:
+              name: { type: string }
+              protocol: { type: string, enum: [HTTP, HTTPS] }
+              certificateSecret:
+                type: string
+                description: >-
+                  With HTTPS, the Secret in the namespace of Varco that holds the certificate of
+                  the host. The operator creates and renews it: Varco only points the Gateway at it
+                  and checks what the Gateway serves, and never reads or shows its contents.
+        capabilities: { $ref: "#/components/schemas/Capabilities" }
+
+    Capabilities:
+      type: object
+      required: [protectedApis, externalBackends, rateLimitUnits, rateLimitPerReplica]
+      properties:
+        protectedApis: { type: boolean }
+        externalBackends:
+          type: boolean
+          description: >-
+            True when the type of a backend can be `external`, a host outside the cluster.
+        rateLimitUnits:
+          type: array
+          description: Empty when rate limits are not supported.
+          items: { $ref: "#/components/schemas/RateLimitUnit" }
+        rateLimitPerReplica:
+          type: boolean
+          description: >-
+            True when the limit is counted by each proxy replica on its own, so that with
+            several replicas more requests than the limit get through in total. The panel
+            says so next to the limit.
+
+    BackendService:
+      type: object
+      required: [namespace, name, ports]
+      properties:
+        namespace: { type: string }
+        name: { type: string }
+        ports:
+          type: array
+          items:
+            type: object
+            required: [port]
+            properties:
+              port: { $ref: "#/components/schemas/Port" }
+              name: { type: string }
+
+    Port:
+      type: integer
+      minimum: 1
+      maximum: 65535
+
+    ApiSpec:
+      type: object
+      description: |
+        Exposure settings. In a draft only `protection` is required; the rest is
+        checked for completeness at deploy.
+      required: [protection]
+      properties:
+        address: { $ref: "#/components/schemas/Address" }
+        backend: { $ref: "#/components/schemas/Backend" }
+        protection: { $ref: "#/components/schemas/Protection" }
+        rateLimit: { $ref: "#/components/schemas/RateLimit" }
+        rewritePrefix:
+          type: string
+          description: Replaces the path prefix. Absent means no rewrite.
+        timeoutSeconds:
+          type: integer
+          minimum: 1
+          description: Absent means the behaviour of the implementation.
+
+    Address:
+      type: object
+      properties:
+        gateway: { $ref: "#/components/schemas/GatewayRef" }
+        host: { type: string }
+        pathPrefix: { type: string, pattern: "^/" }
+
+    Backend:
+      type: object
+      description: Only the object matching `type` is used.
+      required: [type]
+      properties:
+        type: { type: string, enum: [service, external] }
+        service:
+          type: object
+          properties:
+            namespace:
+              type: string
+              description: |
+                Absent means the namespace of Varco. An empty string is not valid.
+            name: { type: string }
+            port: { $ref: "#/components/schemas/Port" }
+        external:
+          type: object
+          description: |
+            A host outside the cluster, reached by name and port. Offered only by a Gateway
+            whose `externalBackends` capability is true; a deploy that needs it on another
+            is refused with `capabilityUnsupported` on `backend.type`.
+
+            Varco keeps no credentials for the host and sends none: no authentication to the
+            upstream and no API keys of any provider. The host receives the request as the
+            caller made it, with its own name as `Host`. Whoever must be let in is decided by
+            the Gateway, with the Keys of the API.
+
+            The host is an exact lowercase name or an IPv4 address, without scheme, path,
+            userinfo or port. An external backend lets whoever can write an API make the
+            proxy open connections, so a few destinations are refused with `invalidResource`
+            on `backend.external.host`: `localhost` and `*.localhost`, loopback
+            (`127.0.0.0/8`), "this network" (`0.0.0.0/8`) and link-local (`169.254.0.0/16`,
+            where the metadata of a cloud usually is) addresses, and any name that ends in a
+            number but is not a whole IPv4 address (`2130706433`, `127.1`). Private ranges
+            and names of the cluster are accepted: limiting the egress of the proxy is for
+            the operator, with a NetworkPolicy. IPv6 addresses are not offered.
+
+            Varco does not check that the host answers: when it does not, the Gateway
+            answers 5xx to a request that is let in, and a Protected API still refuses a
+            request without a Key with 401 first.
+          required: [tls]
+          properties:
+            host: { type: string }
+            port: { $ref: "#/components/schemas/Port" }
+            tls:
+              type: boolean
+              default: true
+              description: >-
+                Whether the Gateway speaks TLS to the host, checking its certificate against the
+                system authorities and the name of the host. No other trust setting is offered.
+
+    Protection:
+      type: string
+      enum: [protected, public]
+      default: protected
+
+    RateLimitUnit:
+      type: string
+      enum: [second, minute]
+
+    RateLimit:
+      type: object
+      description: >-
+        Caps the requests of the whole API, Protected or Public. Absent means no limit.
+        Requests beyond it are refused by the Gateway with 429; whether each proxy replica
+        counts on its own is told by the capabilities of the Gateway (rateLimitPerReplica).
+      required: [requests, unit]
+      properties:
+        requests: { type: integer, minimum: 1 }
+        unit: { $ref: "#/components/schemas/RateLimitUnit" }
+
+    ApiStatus:
+      type: string
+      description: Absent on a draft that exposes nothing.
+      enum: [waiting, ready, error, withdrawing, deleting]
+
+    ApiSummary:
+      type: object
+      required: [name, deployed, pendingChanges, protection, accessCount, warnings]
+      properties:
+        name: { $ref: "#/components/schemas/Name" }
+        deployed: { type: boolean }
+        status: { $ref: "#/components/schemas/ApiStatus" }
+        reason: { $ref: "#/components/schemas/Reason" }
+        pendingChanges: { type: boolean }
+        address:
+          description: Deployed address, or the draft one if not deployed.
+          allOf:
+            - $ref: "#/components/schemas/Address"
+        protection:
+          description: Deployed value, or the draft one if not deployed.
+          allOf:
+            - $ref: "#/components/schemas/Protection"
+        previousAddress:
+          description: |
+            Address of the previous version, present while it still answers
+            after a deploy that changes gateway, host or path prefix: while
+            the new version is prepared and verified, and, without a time
+            limit, if its preparation fails (the status is then `error`).
+          allOf:
+            - $ref: "#/components/schemas/Address"
+        backend:
+          description: Deployed value, or the draft one if not deployed. Absent while none is set.
+          allOf:
+            - $ref: "#/components/schemas/Backend"
+        rateLimit:
+          description: Deployed value, or the draft one if not deployed. Absent means no limit.
+          allOf:
+            - $ref: "#/components/schemas/RateLimit"
+        accessCount: { type: integer, minimum: 0 }
+        warnings:
+          type: array
+          items: { $ref: "#/components/schemas/Reason" }
+
+    Api:
+      allOf:
+        - $ref: "#/components/schemas/ApiSummary"
+        - type: object
+          required: [draft, draftRevision, access, deployBlockers]
+          properties:
+            draft: { $ref: "#/components/schemas/ApiSpec" }
+            draftRevision:
+              type: string
+              description: Changes only when the draft changes.
+            deployedSpec: { $ref: "#/components/schemas/ApiSpec" }
+            url:
+              type: string
+              description: Address to call, present when deployed.
+            access:
+              type: array
+              items: { $ref: "#/components/schemas/Access" }
+            deployBlockers:
+              type: array
+              description: What is missing or prevents deploying the draft.
+              items: { $ref: "#/components/schemas/Reason" }
+
+    AccessStatus:
+      type: string
+      enum: [waiting, active, error, removing]
+
+    Access:
+      type: object
+      required: [consumerName, status, keys]
+      properties:
+        consumerName: { $ref: "#/components/schemas/Name" }
+        status: { $ref: "#/components/schemas/AccessStatus" }
+        reason: { $ref: "#/components/schemas/Reason" }
+        keys:
+          type: array
+          items: { $ref: "#/components/schemas/Key" }
+
+    Consumer:
+      type: object
+      required: [name, deleting, keys, apis]
+      properties:
+        name: { $ref: "#/components/schemas/Name" }
+        deleting: { type: boolean }
+        owner:
+          type: string
+          description: |
+            Identity of the Developer who owns it, prefix included. Absent for
+            consumers made by Operators and for those that existed before.
+          example: "oidc:dana@example.com"
+        maxKeys:
+          type: integer
+          minimum: 1
+          description: Key limit set for this consumer. Absent means the default.
+        keys:
+          type: array
+          items: { $ref: "#/components/schemas/Key" }
+        apis:
+          type: array
+          description: APIs this consumer has access to.
+          items:
+            type: object
+            required: [apiName, status]
+            properties:
+              apiName: { $ref: "#/components/schemas/Name" }
+              status: { $ref: "#/components/schemas/AccessStatus" }
+              reason: { $ref: "#/components/schemas/Reason" }
+
+    Key:
+      type: object
+      required: [id, prefix, createdAt, status]
+      properties:
+        id: { type: string }
+        prefix:
+          type: string
+          description: First characters of the value, to recognise it.
+        note: { type: string }
+        createdAt: { type: string, format: date-time }
+        createdBy:
+          type: string
+          description: Absent for keys not created through the panel.
+        status: { $ref: "#/components/schemas/KeyStatus" }
+        reason: { $ref: "#/components/schemas/Reason" }
+
+    KeyCreated:
+      type: object
+      required: [consumerName, key, value]
+      properties:
+        consumerName: { $ref: "#/components/schemas/Name" }
+        key: { $ref: "#/components/schemas/Key" }
+        value:
+          type: string
+          description: Starts with `vk_`. Never returned again.
+
+    ConsumerUpdate:
+      type: object
+      description: Only what is present changes; `null` takes the value away.
+      properties:
+        owner:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 1024
+          description: |
+            Identity of the Developer, as the panel checks it: the prefix of the
+            login and the verified email, such as `oidc:dana@example.com`.
+          example: "oidc:dana@example.com"
+        maxKeys:
+          type: integer
+          nullable: true
+          minimum: 1
+          description: Absent or `null` means the default of the configuration.
+          example: 8
+
+    KeyStatus:
+      type: string
+      description: |
+        Across the deployed protected APIs of the consumer: `error` if any
+        fails, else `waiting` if any lags or there is none, else `active`.
+      enum: [waiting, active, error, revoking]
+
+    DeveloperKey:
+      type: object
+      description: |
+        A Key as its owner sees it. It never carries the value, which only the
+        answer that creates it has (`KeyCreated`), and nothing of the cluster.
+      required: [id, prefix, createdAt, status]
+      properties:
+        id: { type: string }
+        prefix:
+          type: string
+          description: First characters of the value, to recognise it.
+          example: "vk_8f3aQ"
+        note: { type: string }
+        createdAt: { type: string, format: date-time }
+        status: { $ref: "#/components/schemas/KeyStatus" }
+
+    RequestState:
+      type: string
+      description: |
+        As the controller confirmed it, so an approval, a rejection or a
+        withdrawal is `pending` until it is applied.
+      enum: [pending, approved, rejected, withdrawn]
+
+    PreviousOutcome:
+      type: object
+      description: |
+        The last decided request of the same person for the same API and
+        application, so that an approver sees how the last ask ended.
+      required: [state, decidedAt]
+      properties:
+        state:
+          $ref: "#/components/schemas/RequestState"
+        decisionReason:
+          type: string
+          description: The explanation of who decided, if they gave one.
+        decidedAt: { type: string, format: date-time }
+
+    AccessRequest:
+      type: object
+      description: |
+        The ask of a Developer for an application to call an API. Seen by the
+        requester and by who can decide it.
+      required: [id, apiName, application, requester, state, createdAt]
+      properties:
+        id: { type: string }
+        apiName: { $ref: "#/components/schemas/Name" }
+        application:
+          $ref: "#/components/schemas/Name"
+        reason:
+          type: string
+          maxLength: 500
+          description: Why the requester asks.
+        requester:
+          type: string
+          description: Identity of the requester, prefix included.
+          example: "oidc:dana@example.com"
+        state: { $ref: "#/components/schemas/RequestState" }
+        createdAt: { type: string, format: date-time }
+        decidedAt: { type: string, format: date-time }
+        decidedBy:
+          type: string
+          description: Identity of who decided; the requester for a withdrawal.
+        decisionReason:
+          type: string
+          maxLength: 500
+          description: The explanation of who decided, if they gave one.
+        statusReason:
+          description: |
+            Why the controller closed the request or cannot apply it yet.
+            `apiUnavailable` is a request that was pending when its API was
+            withdrawn or deleted: it is closed as `rejected`.
+          allOf:
+            - $ref: "#/components/schemas/Reason"
+        applicationRemoved:
+          type: boolean
+          description: |
+            True on an approved request whose Consumer was deleted afterwards:
+            the request stays as a receipt.
+        previousOutcome: { $ref: "#/components/schemas/PreviousOutcome" }
+
+    CreateRequest:
+      type: object
+      required: [apiName, application]
+      properties:
+        apiName: { $ref: "#/components/schemas/Name" }
+        application:
+          $ref: "#/components/schemas/Name"
+        reason:
+          type: string
+          maxLength: 500
+
+    DecisionRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          description: Shown to the requester.
+
+    NotRequestable:
+      type: object
+      description: Why nobody can ask for a Key for this API now.
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: |
+            `apiPublic`: the API needs no Key. `apiRetiring`: it is being
+            withdrawn or deleted and takes no new request.
+          enum: [apiPublic, apiRetiring]
+        message: { type: string }
+
+    CatalogAccessState:
+      type: string
+      description: |
+        What stands between one application and one API. An application that
+        never asked is not listed; one that asked and was rejected is, until it
+        asks again.
+      enum: [pending, granted, rejected]
+
+    CatalogApplication:
+      type: object
+      description: One application of the person, for one API.
+      required: [application, state, requestId]
+      properties:
+        application: { $ref: "#/components/schemas/Name" }
+        state: { $ref: "#/components/schemas/CatalogAccessState" }
+        requestId:
+          type: string
+          description: The request this state comes from, to withdraw it while `pending`.
+        decisionReason:
+          type: string
+          description: With `rejected`, the explanation of who decided, if any.
+        decidedAt: { type: string, format: date-time }
+
+    CatalogApi:
+      type: object
+      description: |
+        An API as a Developer sees it. No Backend, Gateway, draft, accesses of
+        others or other internal setting.
+      required: [name, url, protection, requestable, applications]
+      properties:
+        name: { $ref: "#/components/schemas/Name" }
+        url:
+          type: string
+          description: Address to call.
+          example: "https://api.example.com/orders"
+        protection: { $ref: "#/components/schemas/Protection" }
+        rateLimit: { $ref: "#/components/schemas/RateLimit" }
+        requestable: { type: boolean }
+        notRequestable:
+          description: Present exactly when `requestable` is false.
+          allOf:
+            - $ref: "#/components/schemas/NotRequestable"
+        applications:
+          type: array
+          description: |
+            The state of the person for each of their applications that asked
+            for this API; empty when none did.
+          items: { $ref: "#/components/schemas/CatalogApplication" }
+
+    DeveloperAccess:
+      type: object
+      required: [apiName, status]
+      properties:
+        apiName: { $ref: "#/components/schemas/Name" }
+        status: { $ref: "#/components/schemas/AccessStatus" }
+
+    Application:
+      type: object
+      description: |
+        A Consumer of the person, with what the person needs to manage its Keys.
+      required: [name, accesses, keys, keyCount, keyLimit]
+      properties:
+        name: { $ref: "#/components/schemas/Name" }
+        accesses:
+          type: array
+          items: { $ref: "#/components/schemas/DeveloperAccess" }
+        keys:
+          type: array
+          items: { $ref: "#/components/schemas/DeveloperKey" }
+        keyCount:
+          type: integer
+          minimum: 0
+          description: The Keys the limit counts, which are not revoked and not `revoking`.
+        keyLimit:
+          type: integer
+          minimum: 1
+          description: The limit of this Consumer, or the default.
+
+    ReasonCode:
+      type: string
+      enum:
+        - incomplete
+        - invalidResource
+        - notDeployed
+        - noDeployedApi
+        - apiPublic
+        - waitingForController
+        - gatewayUnavailable
+        - gatewayUnreachable
+        - certificateInvalid
+        - hostNotAllowed
+        - backendNamespaceNotAllowed
+        - backendNotFound
+        - referenceGrantMissing
+        - capabilityUnsupported
+        - addressConflict
+        - hostInUse
+        - foreignPolicy
+        - policyRejected
+        - policyPartiallyValid
+        - probeFailed
+        - publicSubpath
+        - apiUnavailable
+        - nameInUse
+        - apiNotRequestable
+
+    Reason:
+      type: object
+      required: [code, message]
+      properties:
+        code: { $ref: "#/components/schemas/ReasonCode" }
+        message: { type: string }
+        field:
+          type: string
+          description: Path inside the spec, such as `backend.service.port`.
+        referenceGrantYaml:
+          type: string
+          description: Manifest to apply, with `referenceGrantMissing`.
+        conditions:
+          type: array
+          description: Details read from the cluster.
+          items: { $ref: "#/components/schemas/ClusterCondition" }
+
+    ClusterCondition:
+      type: object
+      required: [kind, namespace, name, type, status]
+      properties:
+        kind: { type: string }
+        namespace: { type: string }
+        name: { type: string }
+        type: { type: string }
+        status: { type: string }
+        reason: { type: string }
+        message: { type: string }
+
+    Problem:
+      type: object
+      description: RFC 9457 problem details. The panel relies on `code`.
+      required: [title, status, code]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code:
+          type: string
+          enum:
+            - unauthenticated
+            - forbidden
+            - originRejected
+            - notFound
+            - nameTaken
+            - nameInUse
+            - duplicateRequest
+            - requestLimitReached
+            - keyLimitReached
+            - apiNotRequestable
+            - notOwner
+            - alreadyDecided
+            - revisionMismatch
+            - resourceDeleting
+            - notDeployed
+            - validationFailed
+            - deployBlocked
+            - clusterUnavailable
+            - databaseUnavailable
+            - internal
+        errors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                type: string
+                description: |
+                  Path of the value inside the request body, such as `name`,
+                  `draftRevision` or `draft.address.host`.
+              message: { type: string }
+        blockers:
+          type: array
+          description: Present with `deployBlocked`.
+          items: { $ref: "#/components/schemas/Reason" }
+
+    ResourceType:
+      type: string
+      enum: [api, consumer, key, request, session]
+
+    HistoryEntry:
+      type: object
+      required: [id, time, actor, action, resourceType, outcome]
+      properties:
+        id: { type: string }
+        time: { type: string, format: date-time }
+        actor: { type: string }
+        action:
+          type: string
+          enum:
+            - session.login
+            - session.logout
+            - api.create
+            - api.saveDraft
+            - api.deploy
+            - api.withdraw
+            - api.discardChanges
+            - api.delete
+            - access.grant
+            - access.remove
+            - consumer.create
+            - consumer.update
+            - consumer.delete
+            - request.create
+            - request.approve
+            - request.reject
+            - request.withdraw
+            - key.create
+            - key.revoke
+        resourceType: { $ref: "#/components/schemas/ResourceType" }
+        resourceName: { type: string }
+        relatedName:
+          type: string
+          description: |
+            The Consumer of an access or of a key; absent for the others.
+        outcome:
+          type: string
+          enum: [success, failure]
+          description: |
+            An entry is written before the change, as a `failure`, and turns
+            into a `success` only when the change is confirmed. A `failure`
+            therefore also reads for a change under way, or one that was never
+            confirmed because Varco stopped: the resources tell whether it
+            happened.
+        confirmed:
+          type: boolean
+          description: |
+            Tells a `failure` that is a real one from one that is not known.
+            `false` is an entry written before a change and not yet closed:
+            the change is under way (for a few seconds), or Varco stopped
+            before knowing whether it happened, and it stays `false` for good.
+            In both cases the resources tell the truth. `true` is an entry
+            that was closed: a `success`, or a `failure` that is a real one.
+            Absent when the server does not say, which is read as closed.

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Varco Malva — catalog-api</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<style>
+body{margin:0;background:#EEF2EF}
+a{color:#7E5A6E;text-decoration:none}a:hover{color:#614555}
+</style>
+</helmet>
+<div style="min-height: 1120px; background: #EEF2EF; color: #3B2F33; font-family: Inter, sans-serif; display: flex; flex-wrap: wrap">
+
+<nav aria-label="Navigazione" style="flex: 1 1 240px; max-width: 260px; background: #E2E8E4; border-right: 1px solid #D6DDD9; padding: 24px 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 0 8px">
+<svg width="30" height="30" viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#3B2F33"></path><path d="M59 8H45L35 56h9Z" fill="#7E5A6E"></path><circle cx="32" cy="20" r="5" fill="#7E5A6E"></circle></svg>
+<span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 22px; letter-spacing: -0.02em">varco</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<a href="MainMalva.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px; background: #EBE1E6; color: #7E5A6E; font-weight: 600; font-size: 14px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"></path></svg>APIs</a>
+<a href="ConsumersMalva.dc.html" style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px; color: #615055; font-size: 14px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"></path></svg>Consumer e Key</a>
+<a href="#" style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px; color: #615055; font-size: 14px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"></rect><rect x="3" y="14" width="18" height="6" rx="1.5"></rect></svg>Gateway</a>
+<a href="#" style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px; color: #615055; font-size: 14px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>History</a>
+<a href="#" style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px; color: #615055; font-size: 14px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"></path></svg>Configuration</a>
+</div>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; padding: 28px 40px 48px; box-sizing: border-box; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<a href="MainMalva.dc.html" style="font-size: 13px; color: #6E6066">← APIs</a>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px">
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 34px; font-weight: 600; letter-spacing: -0.02em">catalog-api</h1>
+<span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; padding: 5px 12px; border-radius: 999px; background: #FBF0DC; color: #9A5B00"><span style="width: 8px; height: 8px; border-radius: 50%; border: 2px solid #9A5B00; box-sizing: border-box"></span>Cambio indirizzo in corso</span>
+<span style="font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: #E4DCE0; color: #615055">Protected</span>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<button type="button" style="height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #F1B5AE; background: transparent; color: #B42318; font: 500 14px Inter, sans-serif; cursor: pointer">Withdraw</button>
+<button type="button" style="height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #CDD5D1; background: #F8FAF9; color: #3B2F33; font: 500 14px Inter, sans-serif; cursor: pointer">Salva bozza</button>
+<button type="button" style="height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #7E5A6E; color: #FFFFFF; font: 600 14px Inter, sans-serif; cursor: pointer">Deploy</button>
+</div>
+</div>
+
+<section aria-label="Cambio indirizzo" style="padding: 24px; border-radius: 16px; background: #F8FAF9; border: 1px solid #CDD5D1; display: flex; flex-direction: column; gap: 22px">
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+<div style="padding: 16px 18px; border-radius: 12px; background: #FFFFFF; border: 1px dashed #CDD5D1; display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 12px; color: #6E6066; text-transform: uppercase; letter-spacing: .06em">Indirizzo precedente · risponde ancora</span>
+<code style="font-family: 'JetBrains Mono', monospace; font-size: 16px; color: #615055">http://api.shop.dev/catalog</code>
+<span style="font-size: 12px; color: #6E6066">prod-gw · HTTPRoute varco-catalog-api-7f2c</span>
+</div>
+<div style="padding: 16px 18px; border-radius: 12px; background: #DDF8E8; border: 1px solid #B4A6AB; display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 12px; color: #7E5A6E; text-transform: uppercase; letter-spacing: .06em">Nuovo indirizzo · in verifica</span>
+<code style="font-family: 'JetBrains Mono', monospace; font-size: 16px; color: #3B2F33">http://api.shop.dev/v2/catalog</code>
+<span style="font-size: 12px; color: #6E6066">prod-gw · HTTPRoute varco-catalog-api-a91e</span>
+</div>
+</div>
+<ol style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+<li style="display: flex; flex-direction: column; gap: 8px"><div style="height: 4px; border-radius: 2px; background: #7E5A6E"></div><span style="font-size: 13px; font-weight: 600">Route e policy nuove scritte</span><span style="font-size: 12px; color: #6E6066">Accanto alle vecchie</span></li>
+<li style="display: flex; flex-direction: column; gap: 8px"><div style="height: 4px; border-radius: 2px; background: #7E5A6E"></div><span style="font-size: 13px; font-weight: 600">Statuses accettati</span><span style="font-size: 12px; color: #6E6066">Accepted · ResolvedRefs</span></li>
+<li style="display: flex; flex-direction: column; gap: 8px"><div style="height: 4px; border-radius: 2px; background: linear-gradient(90deg, #9A5B00 60%, #CDD5D1 60%)"></div><span style="font-size: 13px; font-weight: 600">Probe senza chiave → 401</span><span style="font-size: 12px; color: #6E6066">In attesa della risposta</span></li>
+<li style="display: flex; flex-direction: column; gap: 8px"><div style="height: 4px; border-radius: 2px; background: #CDD5D1"></div><span style="font-size: 13px; font-weight: 600; color: #615055">Rimozione del vecchio</span><span style="font-size: 12px; color: #6E6066">Dopo almeno 10 s di doppio ascolto</span></li>
+</ol>
+</section>
+
+<div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+<section aria-label="Configurazione" style="flex: 3 1 460px; min-width: 0; padding: 24px; border-radius: 16px; background: #F8FAF9; border: 1px solid #CDD5D1; display: flex; flex-direction: column; gap: 18px">
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600">Configurazione</h2>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #6E6066">Gateway<select style="height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid #CDD5D1; background: #FFFFFF; color: #3B2F33; font: 14px Inter, sans-serif"><option>prod-gw (agentgateway)</option></select></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #6E6066">Host<input value="api.shop.dev" style="height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid #CDD5D1; background: #FFFFFF; color: #3B2F33; font: 14px 'JetBrains Mono', monospace"></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #6E6066">Path prefix<input value="/v2/catalog" style="height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid #CDD5D1; background: #FFFFFF; color: #3B2F33; font: 14px 'JetBrains Mono', monospace"></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #6E6066">Backend<select style="height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid #CDD5D1; background: #FFFFFF; color: #3B2F33; font: 14px 'JetBrains Mono', monospace"><option>shop/catalog:80</option></select></label>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 13px; color: #6E6066">Accesso</span>
+<div role="radiogroup" aria-label="Accesso" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<button type="button" role="radio" aria-checked="false" style="text-align: left; padding: 14px 16px; border-radius: 12px; border: 1px solid #CDD5D1; background: #FFFFFF; color: #615055; font: 14px Inter, sans-serif; cursor: pointer; display: flex; flex-direction: column; gap: 4px"><strong style="color: #3B2F33">Public</strong><span style="font-size: 12px">Nessuna Key richiesta</span></button>
+<button type="button" role="radio" aria-checked="true" style="text-align: left; padding: 14px 16px; border-radius: 12px; border: 1px solid #7E5A6E; background: #DDF8E8; color: #615055; font: 14px Inter, sans-serif; cursor: pointer; display: flex; flex-direction: column; gap: 4px"><strong style="color: #7E5A6E">Protected</strong><span style="font-size: 12px">Serve una Key vk_… valida</span></button>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 12px; border: 1px solid #CDD5D1; background: #FFFFFF">
+<div style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 2px"><strong style="font-size: 14px">Rate limit</strong><span style="font-size: 12px; color: #6E6066">429 «rate limit exceeded» · contatore per replica</span></div>
+<input aria-label="Richieste" value="600" style="width: 80px; height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid #CDD5D1; background: #F8FAF9; color: #3B2F33; font: 14px 'JetBrains Mono', monospace"><select aria-label="Unità" style="height: 44px; padding: 0 10px; border-radius: 10px; border: 1px solid #CDD5D1; background: #F8FAF9; color: #3B2F33; font: 14px Inter, sans-serif"><option>/ min</option><option>/ s</option></select>
+</div>
+</section>
+
+<aside style="flex: 2 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+<section style="padding: 22px; border-radius: 16px; background: #F8FAF9; border: 1px solid #CDD5D1; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">Risorse generate</h2>
+<div style="display: flex; flex-direction: column; gap: 10px; font-family: 'JetBrains Mono', monospace; font-size: 13px">
+<div style="display: flex; justify-content: space-between; gap: 12px"><span style="color: #6E6066">ListenerSet</span><span>api-shop-dev</span></div>
+<div style="display: flex; justify-content: space-between; gap: 12px"><span style="color: #6E6066">HTTPRoute</span><span>…-a91e <span style="color: #7E5A6E">●</span></span></div>
+<div style="display: flex; justify-content: space-between; gap: 12px"><span style="color: #6E6066">HTTPRoute</span><span style="color: #6E6066">…-7f2c ○</span></div>
+<div style="display: flex; justify-content: space-between; gap: 12px"><span style="color: #6E6066">AgentgatewayPolicy</span><span>…-a91e <span style="color: #7E5A6E">●</span></span></div>
+</div>
+</section>
+<section style="padding: 22px; border-radius: 16px; background: #F8FAF9; border: 1px solid #CDD5D1; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; justify-content: space-between; align-items: center"><h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">Consumer con accesso</h2><span style="font-size: 13px; color: #6E6066">4</span></div>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px"><span>web-frontend</span><button type="button" style="height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid #CDD5D1; background: transparent; color: #615055; font: 12px Inter, sans-serif; cursor: pointer">Remove access</button></div>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px"><span>mobile-app</span><button type="button" style="height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid #CDD5D1; background: transparent; color: #615055; font: 12px Inter, sans-serif; cursor: pointer">Remove access</button></div>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px"><span>partner-acme</span><button type="button" style="height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid #CDD5D1; background: transparent; color: #615055; font: 12px Inter, sans-serif; cursor: pointer">Remove access</button></div>
+<a href="ConsumersMalva.dc.html" style="font-size: 13px; font-weight: 600">Gestisci consumer →</a>
+</section>
+</aside>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1120}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

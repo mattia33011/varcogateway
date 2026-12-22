@@ -1,0 +1,9 @@
+dist
+coverage
+package-lock.json
+# Written by openapi-typescript; formatting it would make regeneration differ.
+src/api/schema.gen.ts
+dist-mock
+test-results
+playwright-report
+screenshots

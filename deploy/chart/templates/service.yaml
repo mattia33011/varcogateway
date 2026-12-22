@@ -1,0 +1,15 @@
+# Only a ClusterIP: whoever installs decides how Varco is exposed.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "varco.fullname" . }}
+  labels:
+    {{- include "varco.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "varco.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http

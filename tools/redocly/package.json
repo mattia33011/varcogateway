@@ -1,0 +1,11 @@
+{
+  "name": "varco-redocly",
+  "private": true,
+  "license": "Apache-2.0",
+  "scripts": {
+    "lint": "redocly lint"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.87.0"
+  }
+}

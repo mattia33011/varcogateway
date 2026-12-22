@@ -1,0 +1,275 @@
+// Copyright Mattia Iaria
+// SPDX-License-Identifier: Apache-2.0
+
+// Package config reads the configuration file of Varco. The file is read once at
+// startup; anything unknown or invalid in it prevents startup.
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"strings"
+
+	yamlv3 "go.yaml.in/yaml/v3"
+	"sigs.k8s.io/json"
+	"sigs.k8s.io/yaml"
+)
+
+// serviceAccountNamespaceFile is present in every pod with a service account
+// token and holds the namespace of the pod.
+const serviceAccountNamespaceFile = "/var/run/secrets/kubernetes.io/serviceaccount/namespace"
+
+// Drivers compiled into the binary.
+const (
+	DriverAgentgateway = "agentgateway"
+	DriverCore         = "core"
+)
+
+// Protocols a host can be exposed with.
+const (
+	ProtocolHTTP  = "HTTP"
+	ProtocolHTTPS = "HTTPS"
+)
+
+// Config is the content of the configuration file.
+type Config struct {
+	// PublicURL is the only address of the panel, without a trailing slash.
+	PublicURL     string `json:"publicURL"`
+	ListenAddress string `json:"listenAddress"`
+	// Namespace holds the Varco resources and the generated ones. In a cluster
+	// it is the namespace of the pod and must not be set in the file.
+	Namespace string `json:"namespace"`
+	// BackendNamespaces defaults to Namespace alone.
+	BackendNamespaces []string       `json:"backendNamespaces"`
+	OIDC              OIDC           `json:"oidc"`
+	Probe             Probe          `json:"probe"`
+	Database          Database       `json:"database"`
+	History           History        `json:"history"`
+	Requests          Requests       `json:"requests"`
+	Keys              Keys           `json:"keys"`
+	Permissions       Permissions    `json:"permissions"`
+	GatewayClasses    []GatewayClass `json:"gatewayClasses"`
+}
+
+// OIDC configures the login of the operator.
+type OIDC struct {
+	IssuerURL        string `json:"issuerURL"`
+	ClientID         string `json:"clientID"`
+	ClientSecretFile string `json:"clientSecretFile"`
+	UsernameClaim    string `json:"usernameClaim"`
+	GroupsClaim      string `json:"groupsClaim"`
+	// ClaimPrefix is prepended to the user and group names.
+	ClaimPrefix string `json:"claimPrefix"`
+	// CABundle is an optional PEM bundle.
+	CABundle string `json:"caBundle"`
+}
+
+// Probe configures the requests that verify exposed APIs.
+type Probe struct {
+	// CABundle is an optional PEM bundle trusted besides the system authorities,
+	// for the certificates of HTTPS hosts and the one the request without a key
+	// meets.
+	CABundle string `json:"caBundle"`
+	// CertificateIntervalSeconds is how often the certificate of an HTTPS host
+	// is looked at again while it has deployed APIs: once for the host, whatever
+	// its number of APIs.
+	CertificateIntervalSeconds int `json:"certificateIntervalSeconds"`
+}
+
+// Bounds of Probe.CertificateIntervalSeconds: the default, and the least that is
+// accepted, so that a host is not asked for its certificate every second.
+const (
+	DefaultCertificateIntervalSeconds = 60
+	MinCertificateIntervalSeconds     = 10
+)
+
+// Database locates the database of sessions and history.
+type Database struct {
+	Path string `json:"path"`
+}
+
+// History configures the retention of history entries.
+type History struct {
+	RetentionDays int `json:"retentionDays"`
+}
+
+// Requests configures the access requests of Developers.
+type Requests struct {
+	// RetentionDays is how long a decided request (approved, rejected or
+	// withdrawn) is kept, from the decision. Pending requests never expire.
+	RetentionDays int `json:"retentionDays"`
+	// MaxPending is how many requests a person may have pending at once.
+	MaxPending int `json:"maxPending"`
+}
+
+// Keys configures the Keys of the Consumers that have an owner.
+type Keys struct {
+	// DefaultLimit is how many Keys, not counting those revoked or being
+	// revoked, a Consumer with an owner may hold when it sets no limit itself.
+	DefaultLimit int `json:"defaultLimit"`
+}
+
+// Bounds of Keys.DefaultLimit: the default, and the least that is accepted.
+const (
+	DefaultKeyLimit = 5
+	MinKeyLimit     = 1
+)
+
+// Permissions configures how the panel checks what people may do.
+type Permissions struct {
+	// ListCacheSeconds is how long the list of the APIs that a Developer sees is
+	// kept for that person. Zero turns the cache off. Opening one API and every
+	// action are always checked live.
+	ListCacheSeconds int `json:"listCacheSeconds"`
+}
+
+// Bounds of Permissions.ListCacheSeconds: the default, and the most that is
+// accepted, so that a permission taken away is not seen for long.
+const (
+	DefaultListCacheSeconds = 30
+	MaxListCacheSeconds     = 300
+)
+
+// Bounds of Requests.RetentionDays: the default, and the least that is
+// accepted, so that a receipt lives long enough to be seen.
+const (
+	DefaultRequestRetentionDays = 90
+	MinRequestRetentionDays     = 7
+)
+
+// Bounds of Requests.MaxPending: the default, and the least that is accepted.
+const (
+	DefaultMaxPendingRequests = 10
+	MinMaxPendingRequests     = 1
+)
+
+// GatewayClass binds a GatewayClass to a driver and lists its allowed Gateways.
+type GatewayClass struct {
+	Name     string    `json:"name"`
+	Driver   string    `json:"driver"`
+	Gateways []Gateway `json:"gateways"`
+}
+
+// Gateway is a Gateway that APIs may be exposed on.
+type Gateway struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	// ProbeAddress is a host name without scheme or port.
+	ProbeAddress string `json:"probeAddress"`
+	// ProbePort is the port of ProbeAddress that the Gateway answers on, when it
+	// is not the standard one of the protocol (80 for HTTP, 443 for HTTPS): a
+	// forwarded port, for one. Zero means the standard one.
+	ProbePort int `json:"probePort"`
+	// Hosts are given to Varco: each must be served by nothing else on this
+	// Gateway, because the ListenerSet of Varco takes the whole host. See
+	// docs/host-dedicati.md.
+	Hosts []Host `json:"hosts"`
+}
+
+// Host is an exact host name allowed on a Gateway.
+type Host struct {
+	Name     string `json:"name"`
+	Protocol string `json:"protocol"`
+	// CertificateSecret names a Secret in the Varco namespace, for HTTPS.
+	CertificateSecret string `json:"certificateSecret"`
+}
+
+func defaults() Config {
+	return Config{
+		ListenAddress: ":8080",
+		OIDC: OIDC{ //nolint:gosec // the path of a secret file, not a credential
+			ClientSecretFile: "/etc/varco/secrets/oidc-client-secret",
+			UsernameClaim:    "email",
+			GroupsClaim:      "groups",
+			ClaimPrefix:      "oidc:",
+		},
+		Probe:       Probe{CertificateIntervalSeconds: DefaultCertificateIntervalSeconds},
+		Database:    Database{Path: "/var/lib/varco/varco.db"},
+		History:     History{RetentionDays: 90},
+		Requests:    Requests{RetentionDays: DefaultRequestRetentionDays, MaxPending: DefaultMaxPendingRequests},
+		Keys:        Keys{DefaultLimit: DefaultKeyLimit},
+		Permissions: Permissions{ListCacheSeconds: DefaultListCacheSeconds},
+	}
+}
+
+// Load reads, completes and validates the configuration file at path.
+func Load(path string) (*Config, error) {
+	return load(path, serviceAccountNamespaceFile)
+}
+
+func load(path, namespaceFile string) (*Config, error) {
+	data, err := os.ReadFile(path) //nolint:gosec // the path is chosen by whoever starts the process
+	if err != nil {
+		return nil, fmt.Errorf("read config file: %w", err)
+	}
+	c := defaults()
+	if err := decodeStrict(data, &c); err != nil {
+		return nil, fmt.Errorf("config file %s: %w", path, err)
+	}
+	if err := c.resolveNamespace(namespaceFile); err != nil {
+		return nil, fmt.Errorf("config file %s: %w", path, err)
+	}
+	if err := c.validate(); err != nil {
+		return nil, fmt.Errorf("config file %s is invalid:\n%w", path, err)
+	}
+	c.PublicURL = strings.TrimSuffix(c.PublicURL, "/")
+	if len(c.BackendNamespaces) == 0 {
+		c.BackendNamespaces = []string{c.Namespace}
+	}
+	return &c, nil
+}
+
+// decodeStrict decodes a single YAML document, rejecting duplicate keys and
+// fields that do not match a known name exactly, case included.
+func decodeStrict(data []byte, c *Config) error {
+	if err := singleDocument(data); err != nil {
+		return err
+	}
+	asJSON, err := yaml.YAMLToJSONStrict(data)
+	if err != nil {
+		return err
+	}
+	strictErrs, err := json.UnmarshalStrict(asJSON, c)
+	if err != nil {
+		return err
+	}
+	return errors.Join(strictErrs...)
+}
+
+// singleDocument rejects files with more than one YAML document, because all but
+// the first would be silently ignored.
+func singleDocument(data []byte) error {
+	dec := yamlv3.NewDecoder(bytes.NewReader(data))
+	for n := 0; ; n++ {
+		var node yamlv3.Node
+		err := dec.Decode(&node)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			return errors.New("the file must contain a single YAML document")
+		}
+	}
+}
+
+func (c *Config) resolveNamespace(namespaceFile string) error {
+	data, err := os.ReadFile(namespaceFile) //nolint:gosec // fixed path outside of tests
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// Outside the cluster only the file can tell; validate requires it.
+		return nil
+	case err != nil:
+		return fmt.Errorf("namespace: read service account namespace: %w", err)
+	case c.Namespace != "":
+		return errors.New("namespace: only allowed outside the cluster; in a cluster Varco uses the namespace of its pod")
+	}
+	c.Namespace = strings.TrimSpace(string(data))
+	return nil
+}

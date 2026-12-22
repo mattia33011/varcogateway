@@ -1,0 +1,24 @@
+# Values of the chart for the end to end test: only what the permissions are
+# derived from has to be right here, and it must say what e2eGatewayConfig in
+# cmd/varco/agentgateway_cluster_test.go says. e2e.sh renders the ServiceAccount
+# and the permissions of the chart from it, and Varco runs with them.
+config:
+  publicURL: http://localhost:8080
+  oidc:
+    issuerURL: http://localhost:5556/dex
+    clientID: varco
+  gatewayClasses:
+    - name: agentgateway
+      driver: agentgateway
+      gateways:
+        - namespace: apim
+          name: varco
+          probeAddress: 127.0.0.1
+          hosts:
+            - name: api.example.test
+              protocol: HTTP
+            - name: secure.example.test
+              protocol: HTTPS
+              certificateSecret: e2e-tls
+oidcClientSecret:
+  name: varco-oidc

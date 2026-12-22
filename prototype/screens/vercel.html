@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROTOTIPO Varco — base A, veste sobria</title>
+<!-- PROTOTIPO USA E GETTA. Dati finti, tutto in memoria.
+     Base A, due suddivisioni della pagina di un'API: ?variant=A1|A2, tema ?theme=light|dark. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+:root{--bg:#fafafa;--panel:#fff;--sub:#fafafa;--hover:#f2f2f2;--ink:#171717;--mut:#666;--line:#eaeaea;--line2:#d4d4d4;--inv:#171717;--invink:#fff;--link:#0062d1;--ok:#17833b;--warn:#a35200;--err:#cb2a2f;--warnbg:#fff7e8;--errbg:#fff0f0;--linkbg:#eef6ff}
+[data-theme=dark]{--bg:#000;--panel:#0a0a0a;--sub:#050505;--hover:#1a1a1a;--ink:#ededed;--mut:#a1a1a1;--line:#242424;--line2:#3a3a3a;--inv:#ededed;--invink:#0a0a0a;--link:#52a8ff;--ok:#4cc36b;--warn:#f5a83d;--err:#ff6369;--warnbg:#1d1406;--errbg:#220d0e;--linkbg:#08182b}
+*{box-sizing:border-box}html{-webkit-font-smoothing:antialiased}
+body{margin:0;font:14px/1.5 Geist,-apple-system,system-ui,sans-serif;background:var(--bg);color:var(--ink);padding-bottom:90px}
+h1{font-size:24px;line-height:1.3;letter-spacing:-.035em;font-weight:600;margin:0;text-wrap:balance}h2{font-size:16px;letter-spacing:-.015em;font-weight:600;margin:0}h3{font-size:14px;font-weight:500;margin:0}p{margin:4px 0 0;text-wrap:pretty}
+code,pre,.mono{font-family:'Geist Mono',ui-monospace,Menlo,monospace;font-size:12.5px;font-variant-ligatures:none}
+.mut{color:var(--mut)}.sm{font-size:13px}.num{font-variant-numeric:tabular-nums}.sp{flex:1}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button,input,select{font:inherit;color:inherit}
+button{height:36px;padding:0 13px;border-radius:6px;border:1px solid var(--line);background:var(--panel);font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;transition-property:background-color,border-color,transform,opacity;transition-duration:150ms}
+button:hover:not(:disabled){background:var(--hover);border-color:var(--line2)}button:active:not(:disabled){transform:scale(.97)}
+button.p{background:var(--inv);border-color:var(--inv);color:var(--invink)}button.p:hover:not(:disabled){background:var(--inv);opacity:.86}
+button.d{color:var(--err)}button.g{border-color:transparent;background:transparent;color:var(--mut)}button.g:hover:not(:disabled){color:var(--ink)}button.g.d{color:var(--err)}
+button:disabled{opacity:.4;cursor:not-allowed}:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+input,select{height:36px;width:100%;padding:0 11px;border-radius:6px;border:1px solid var(--line);background:var(--panel)}
+input:hover:not(:disabled),select:hover:not(:disabled){border-color:var(--line2)}input:disabled,select:disabled{color:var(--mut);background:var(--sub)}
+label{display:block;font-size:13px;color:var(--mut);min-width:0}label>input,label>select{margin-top:6px;color:var(--ink);font-size:14px}
+.changed input,.changed select{border-color:var(--link)}.was{display:block;font-size:12px;color:var(--link);margin-top:4px}
+.link{color:var(--link)}button.link{border:0;background:none;padding:0;height:auto;min-height:28px}button.link:hover:not(:disabled){background:none;text-decoration:underline}
+
+#proto{display:flex;gap:10px;align-items:center;padding:5px 16px;font-size:12px;border-bottom:1px dashed var(--line2);color:var(--mut)}#proto select{width:auto;height:28px}#proto button{height:28px}
+.shell{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:calc(100vh - 40px)}
+.side{border-right:1px solid var(--line);padding:14px 12px;display:flex;flex-direction:column;gap:2px}
+.brand{display:flex;gap:10px;align-items:center;font-weight:600;font-size:15px;padding:4px 10px 18px}.mark{width:20px;height:20px;border:2.5px solid var(--ink);border-bottom:0;border-radius:10px 10px 0 0}
+.side button{border:0;background:none;justify-content:flex-start;color:var(--mut);font-weight:400;width:100%}.side button.on{background:var(--hover);color:var(--ink);font-weight:500}
+.count{margin-left:auto;font-size:12px;color:var(--mut)}.who{margin-top:auto;padding:10px;font-size:12px;color:var(--mut);overflow-wrap:anywhere}
+.head{border-bottom:1px solid var(--line);background:var(--panel)}.wrap{max-width:1040px;margin:0 auto;padding:0 32px}.head .wrap{padding-top:24px;padding-bottom:24px}
+.head .wrap.tabbed{padding-bottom:0}.body{padding-top:24px;padding-bottom:40px;display:flex;flex-direction:column;gap:24px}
+.crumb{font-size:13px;color:var(--mut);margin-bottom:6px}
+.tabs{display:flex;gap:4px;margin-top:16px;overflow-x:auto}.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--mut);font-weight:400;height:42px}.tabs button:hover:not(:disabled){background:none;color:var(--ink)}.tabs button.on{color:var(--ink);border-color:var(--ink)}
+
+.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;flex:none}
+.bh{display:flex;gap:12px;align-items:center;padding:16px 20px;flex-wrap:wrap}.bb{padding:0 20px 20px}.bf{display:flex;gap:12px;align-items:center;padding:10px 20px;min-height:48px;border-top:1px solid var(--line);background:var(--sub);font-size:13px;color:var(--mut);flex-wrap:wrap}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.line{display:grid;gap:16px;align-items:center;padding:14px 20px;border-top:1px solid var(--line);min-height:60px}.bh+.line{border-top:1px solid var(--line)}.apis .line:first-child,.list .line:first-child{border-top:0}
+.apis button.line{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,1.3fr) 80px 12px;width:100%;height:auto;border-width:1px 0 0;border-radius:0;text-align:left;font-weight:400;white-space:normal}.apis button.line:first-child{border-top:0}.apis button.line:active{transform:none}
+.cell{display:block;min-width:0}.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.st{display:inline-flex;align-items:center;gap:7px;font-size:13px;white-space:nowrap}.st i{width:8px;height:8px;border-radius:8px;background:currentColor}.st.ok{color:var(--ok)}.st.warn{color:var(--warn)}.st.err{color:var(--err)}.st.off{color:var(--mut)}.st span{color:var(--ink)}
+.tag{display:inline-block;font-size:12px;font-weight:400;line-height:20px;padding:0 8px;border-radius:20px;border:1px solid var(--line);color:var(--mut);white-space:nowrap}.tag.pend{border-color:transparent;background:var(--linkbg);color:var(--link)}.tag.pub{border-color:transparent;background:var(--warnbg);color:var(--warn)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;padding:3px;background:var(--panel);max-width:100%;overflow-x:auto}.seg button{height:28px;border:0;background:none;color:var(--mut);font-weight:400}.seg button.on{background:var(--hover);color:var(--ink)}
+input.search{max-width:320px;flex:1;min-width:180px}
+
+.banner{border-radius:10px;border:1px solid var(--line);padding:16px 20px;background:var(--panel)}.banner.err{background:var(--errbg);border-color:color-mix(in srgb,var(--err) 30%,transparent)}.banner.warn{background:var(--warnbg);border-color:color-mix(in srgb,var(--warn) 30%,transparent)}
+details summary{cursor:pointer;font-size:13px;color:var(--mut);min-height:28px;margin-top:8px;padding-top:4px}
+pre{margin:8px 0 0;padding:14px 16px;background:var(--sub);border:1px solid var(--line);border-radius:6px;overflow:auto}
+.path{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.hop{padding:16px 20px;border-left:1px solid var(--line);min-width:0}.hop:first-child{border-left:0}.hop .mono{font-size:13.5px;margin-top:4px;overflow-wrap:anywhere}.hop.bad{box-shadow:inset 0 3px var(--err)}.hop.wait{box-shadow:inset 0 3px var(--warn)}
+.line.diff{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 20px minmax(0,1fr);min-height:46px}
+.line.facts{grid-template-columns:minmax(0,1fr) auto;min-height:46px}
+.line.key{grid-template-columns:minmax(0,1fr) 150px auto;min-height:48px;padding-top:6px;padding-bottom:6px}.chead+.line.key{border-top:0}
+.chead{display:flex;gap:12px;align-items:center;padding:10px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.line.hist{grid-template-columns:90px minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.3fr) 110px}
+.empty{padding:40px 20px;text-align:center}.empty .row{justify-content:center;margin-top:14px}
+/* A2: indice laterale */
+.indexed{display:grid;grid-template-columns:160px minmax(0,1fr);gap:32px;align-items:start}.index{position:sticky;top:16px;display:flex;flex-direction:column;gap:2px}.index button{border:0;background:none;justify-content:flex-start;color:var(--mut);font-weight:400}.stack{display:flex;flex-direction:column;gap:40px;min-width:0}.sect{scroll-margin-top:16px;display:flex;flex-direction:column;gap:16px}
+
+#veil{position:fixed;inset:0;background:#0007;backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}.dialog{width:min(480px,100%);max-height:86vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px #0002,0 16px 48px #0004}.dialog .bh h2{font-size:18px}.dialog .bf{justify-content:flex-end}
+#toast{position:fixed;right:20px;bottom:20px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 16px;box-shadow:0 1px 2px #0002,0 8px 24px #0003;z-index:25;font-size:13px}
+#switch{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#ff2e88;color:#fff;border-radius:99px;padding:5px;display:flex;gap:10px;align-items:center;box-shadow:0 6px 24px #0005;z-index:30;white-space:nowrap;font-size:13px}#switch button{background:#fff;color:#171717;border:0;border-radius:99px;width:32px;height:32px;padding:0;justify-content:center}
+@media(max-width:820px){.shell{display:block}.side{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:8px}.side button{width:auto}.brand{padding:4px 8px}.who,.count,.mark+span{display:none}.wrap{padding-left:16px;padding-right:16px}.fields,.path,.indexed{grid-template-columns:minmax(0,1fr)}.index{display:none}.hop{border-left:0;border-top:1px solid var(--line)}.apis button.line,.line.hist,.line.key,.line.diff{grid-template-columns:minmax(0,1fr);gap:4px}.chev,.arrow{display:none}.hop:first-child{border-top:0}.line.diff .mono.mut{text-decoration:line-through}#toast{left:16px;right:16px;bottom:76px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div id="proto"></div><div id="app"></div><div id="modal"></div><div id="toastbox"></div><div id="switch"></div>
+<script>
+/* ---------- dati finti (come in index.html) ---------- */
+const GW={public:{label:'public (agentgateway)',driver:'agentgateway',hosts:['api.example.com','partner.example.com']},
+          internal:{label:'internal (core: solo API Pubbliche)',driver:'core',hosts:['interno.example.com']}};
+const cfg=o=>Object.assign({gateway:'public',host:'api.example.com',prefix:'',backendKind:'interno',backend:'',protected:true,limit:'',unit:'minuto',rewrite:'',timeout:'30s'},o);
+const clone=o=>JSON.parse(JSON.stringify(o));
+const api=(name,draft,dep,extra)=>Object.assign({name,draft:cfg(draft),deployed:dep?cfg(dep):null,access:[],phase:'Pronta',problem:null},extra);
+const o1={prefix:'/ordini',backend:'ordini.shop:8080',limit:'600'},cat={prefix:'/catalogo',backend:'catalogo.apim:80',protected:false},pay={prefix:'/pagamenti',backend:'pagamenti.apim:8080'},met={host:'partner.example.com',prefix:'/meteo',backendKind:'esterno',backend:'api.meteo.example.net:443'};
+const S={apis:[
+  api('ordini',{...o1,limit:'1200',timeout:'10s'},o1,{access:['app-clienti','gestionale']}),
+  api('catalogo',cat,cat),
+  api('pagamenti',pay,pay,{access:['app-clienti'],phase:'Errore',problem:{at:1,title:'Una policy non creata da Varco permette l’accesso senza Chiave',what:'La rotta è stata rimossa: l’API non risponde.',todo:'Elimina o correggi la policy apim/allow-debug, poi fai di nuovo Deploy.',detail:'AgentgatewayPolicy apim/allow-debug  targetRefs: HTTPRoute/pagamenti\nauthorization.action: Permissive  Accepted=True Attached=True'}}),
+  api('meteo',met,met,{phase:'In attesa',problem:{at:0,title:'Il Gateway non risponde alla prova senza Chiave',what:'Le risorse sono accettate, ma Varco non può confermare che la protezione funzioni. Riprova da solo.',todo:'Controlla che probeAddress del Gateway public sia raggiungibile dal pod di Varco.',detail:'GET http://public.agentgateway-system.svc/meteo  Host: partner.example.com\ndial tcp: i/o timeout (ultimo tentativo 20 s fa)'}}),
+  api('report',{prefix:'/ordini',backend:'report.analytics:9000'},null,{access:['gestionale'],phase:'Bozza'})],
+ consumers:{'app-clienti':[{id:'vk_3fa9',made:'2026-10-02'},{id:'vk_b210',made:'2026-11-28'}],'gestionale':[{id:'vk_77c1',made:'2026-09-14'}],'ristoratore':[]},
+ audit:[['05/12 02:41','mattia@example.com','Deploy','Api/pagamenti','riuscito'],['04/12 18:03','mattia@example.com','Chiave creata','Consumer/app-clienti','riuscito'],['04/12 17:55','guest@example.com','Login','—','nessun accesso']]};
+
+const Q=k=>new URLSearchParams(location.search).get(k);
+const NAMES={A1:'Schede separate',A2:'Pagina unica con indice'};
+const V=()=>NAMES[Q('variant')]?Q('variant'):'A1';
+let theme=Q('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+let role='modifica',modal=null,toast=null,tt,ui={page:'apis',sel:null,tab:Q('tab')||'panoramica',filter:'tutte',q:''};
+if(Q('api')){ui.page='api';ui.sel=Q('api')}
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const dis=()=>role!=='modifica'?'disabled title="Hai solo il permesso di lettura"':'';
+const A=n=>S.apis.find(a=>a.name===n);
+const FIELDS={gateway:'Gateway',host:'Host',prefix:'Prefisso',backendKind:'Tipo di Backend',backend:'Backend',protected:'Protezione',limit:'Limite di richieste',unit:'Unità del limite',rewrite:'Riscrittura del prefisso',timeout:'Timeout'};
+const pending=a=>a.deployed?Object.keys(FIELDS).filter(k=>a.draft[k]!==a.deployed[k]):[];
+const fmt=(k,v)=>k==='protected'?(v?'Protetta':'Pubblica'):(v===''?'nessuno':v);
+const live=a=>a.deployed||a.draft;
+const status=a=>a.deployed?a.phase:'Bozza';
+const st=a=>`<span class="st ${{Pronta:'ok','In attesa':'warn',Errore:'err',Bozza:'off'}[status(a)]}"><i></i><span>${status(a)}</span></span>`;
+const tags=a=>(pending(a).length?`<span class="tag pend num">${pending(a).length} in sospeso</span>`:'')+(live(a).protected?'':'<span class="tag pub">Pubblica</span>');
+const conflict=a=>S.apis.find(o=>o!==a&&o.deployed&&a.draft.prefix&&['gateway','host','prefix'].every(k=>o.deployed[k]===a.draft[k]));
+function checks(a){const d=a.draft,r=[],c=conflict(a);
+ if(!d.prefix.startsWith('/'))r.push(['Manca il prefisso di percorso (deve iniziare con /).']);
+ if(!/^[^:\s]+:\d+$/.test(d.backend))r.push(['Manca il Backend, nella forma nome:porta.']);
+ if(c)r.push([`Host e prefisso sono già occupati dall’API Deployata «${c.name}».`]);
+ if(GW[d.gateway].driver==='core'&&(d.protected||d.limit||d.backendKind==='esterno'))r.push(['Il Gateway scelto non offre API Protette, limiti o Backend esterni.']);
+ const ns=d.backendKind==='interno'&&d.backend.split(':')[0].split('.')[1];
+ if(ns&&ns!=='apim'&&ns!=='shop')r.push([`Nel namespace «${ns}» manca il ReferenceGrant. Varco non lo crea: applicalo tu.`,`apiVersion: gateway.networking.k8s.io/v1\nkind: ReferenceGrant\nmetadata: {name: varco, namespace: ${ns}}\nspec:\n  from: [{group: gateway.networking.k8s.io, kind: HTTPRoute, namespace: apim}]\n  to: [{group: "", kind: Service}]`]);
+ return r}
+
+/* ---------- azioni ---------- */
+const $=id=>document.getElementById(id);
+const drawToast=()=>$('toastbox').innerHTML=toast?`<div id="toast" role="status">${esc(toast)}</div>`:'';
+function say(m){toast=m;clearTimeout(tt);tt=setTimeout(()=>{toast=null;drawToast()},3200)}
+const log=(what,kind,name)=>{S.audit.unshift(['ora','mattia@example.com',what,`${kind}/${name}`,'riuscito']);say(`${what}: ${name}`)};
+const ask=(title,text,ok,run,danger)=>modal={t:'confirm',title,text,ok,run,danger};
+const act={
+ deploy(n){const a=A(n);if(checks(a).length){modal={t:'checks',n};return}
+  const p={at:0,title:'Verifica in corso',what:a.draft.protected?'Riserva, rotta e protezione applicate; ora la prova senza Chiave.':'Attendo gli stati dal cluster.',todo:'Nessuna azione.',detail:'…'};
+  a.deployed=clone(a.draft);a.phase='In attesa';a.problem=p;log('Deploy avviato','Api',n);setTimeout(()=>{if(a.problem===p){a.phase='Pronta';a.problem=null;say(`${n} è Pronta`);render()}},2500)},
+ withdraw(n){ask(`Ritirare «${n}»?`,'L’API smette di rispondere e torna in Bozza. Configurazione e Accessi restano.','Ritira',()=>{const a=A(n);a.deployed=null;a.problem=null;log('Ritiro','Api',n)},true)},
+ revert(n){ask('Annullare le modifiche in sospeso?','La bozza torna uguale alla versione attiva.','Annulla modifiche',()=>{const a=A(n);a.draft=clone(a.deployed);log('Modifiche annullate','Api',n)})},
+ remove(n){ask(`Eliminare «${n}»?`,'Prima viene rimossa la rotta, poi la protezione. Non si può annullare.','Elimina API',()=>{S.apis=S.apis.filter(a=>a.name!==n);ui.page='apis';log('API eliminata','Api',n)},true)},
+ grant(n,c){const a=A(n);if(c&&!a.access.includes(c)){a.access.push(c);log('Accesso concesso','Consumer',c)}},
+ ungrant(n,c){ask(`Togliere l’Accesso a «${c}»?`,'Ha effetto subito, senza Deploy.','Togli Accesso',()=>{A(n).access=A(n).access.filter(x=>x!==c);log('Accesso tolto','Consumer',c)},true)},
+ newkey(c){const id='vk_'+Math.random().toString(16).slice(2,6);S.consumers[c].push({id,made:'2026-12-05'});log('Chiave creata','Consumer',c);modal={t:'secret',c,v:id+'_'+Array.from({length:28},()=>Math.random().toString(36)[2]).join('')}},
+ revoke(c,id){const last=S.consumers[c].length===1;ask(`Revocare la Chiave ${id}…?`,(last?`È l’unica Chiave di «${c}»: l’applicazione smette di accedere a tutte le sue API. `:'')+'La revoca vale subito e non si può annullare.','Revoca',()=>{S.consumers[c]=S.consumers[c].filter(k=>k.id!==id);log('Chiave revocata','Consumer',c)},true)},
+ delconsumer(c){ask(`Eliminare «${c}»?`,'Elimina anche le sue Chiavi e i suoi Accessi su tutte le API.','Elimina Consumatore',()=>{delete S.consumers[c];S.apis.forEach(a=>a.access=a.access.filter(x=>x!==c));log('Consumatore eliminato','Consumer',c)},true)},
+ newapi(){modal={t:'newapi'}},newconsumer(){modal={t:'newconsumer'}},addkey(n){modal={t:'addkey',n}},
+ page(p){ui.page=p;scrollTo(0,0)},sel(n){ui.page='api';ui.sel=n;ui.tab='panoramica';scrollTo(0,0)},tab(t){ui.tab=t},filter(f){ui.filter=f},
+ jump(id){setTimeout(()=>$(id)?.scrollIntoView({behavior:'smooth'}))},
+ mclose(){modal=null},mok(){const m=modal;modal=null;m.run()},
+ submit(){const n=$('f-name').value.trim(),m=modal,bad=t=>{m.error=t;m.value=n};
+  if(!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(n))return bad('Usa lettere minuscole, cifre e trattini.');
+  if(m.t==='newapi'){if(A(n))return bad('Esiste già un’API con questo nome.');S.apis.push(api(n,{},null,{phase:'Bozza'}));ui.page='api';ui.sel=n;ui.tab='configurazione';modal=null;return log('Bozza creata','Api',n)}
+  if(S.consumers[n])return bad('Esiste già un Consumatore con questo nome.');S.consumers[n]=[];modal=null;log('Consumatore creato','Consumer',n);if(m.t==='addkey'){act.grant(m.n,n);act.newkey(n)}},
+};
+
+/* ---------- componenti ---------- */
+const box=(title,desc,body,foot='',side='')=>`<div class="box"><div class="bh"><div><h2>${title}</h2>${desc?`<p class="mut sm">${desc}</p>`:''}</div><span class="sp"></span>${side}</div>${body}${foot?`<div class="bf">${foot}</div>`:''}</div>`;
+const empty=(title,text,btn='')=>`<div class="empty"><h3>${title}</h3><p class="mut sm">${text}</p>${btn?`<div class="row">${btn}</div>`:''}</div>`;
+const header=(crumb,title,side,under='',tabs='')=>`<div class="head"><div class="wrap ${tabs?'tabbed':''}">${crumb?`<div class="crumb">${crumb}</div>`:''}<div class="row"><h1>${title}</h1><span class="sp"></span>${side}</div>${under}${tabs}</div></div>`;
+function field(a,k,opts,ph=''){const d=a.draft,ch=a.deployed&&d[k]!==a.deployed[k],n=esc(a.name);
+ const c=opts?`<select data-f="${k}" data-api="${n}" ${dis()}>${opts.map(([v,l])=>`<option value="${v}" ${String(d[k])===String(v)?'selected':''}>${esc(l)}</option>`).join('')}</select>`:`<input data-f="${k}" data-api="${n}" value="${esc(d[k])}" placeholder="${ph}" spellcheck="false" ${dis()}>`;
+ return `<label class="${ch?'changed':''}">${FIELDS[k]}${c}${ch?`<span class="was">Attivo ora: ${esc(fmt(k,a.deployed[k]))}</span>`:''}</label>`}
+function setting(a,title,desc,keys,html,note=''){const ch=keys.some(k=>pending(a).includes(k));
+ return box(title,desc,`<div class="bb"><div class="fields">${html}</div></div>`,`<span>${note||'Salvato in bozza mentre scrivi.'}</span><span class="sp"></span>${ch?'<span class="tag pend">Attende il Deploy</span>':''}`)}
+function settings(a){const d=a.draft,core=GW[d.gateway].driver==='core',c=conflict(a);
+ return setting(a,'Indirizzo','Dove risponde l’API.',['gateway','host','prefix'],field(a,'gateway',Object.entries(GW).map(([k,g])=>[k,g.label]))+field(a,'host',GW[d.gateway].hosts.map(h=>[h,h]))+field(a,'prefix',null,'/esempio'),c?`<span style="color:var(--warn)">«${esc(c.name)}» occupa già questo indirizzo: il Deploy sarà rifiutato.</span>`:'')+
+ setting(a,'Backend','Dove vengono inoltrate le richieste.',['backendKind','backend','rewrite','timeout'],(core?'':field(a,'backendKind',[['interno','Servizio nel cluster'],['esterno','Host esterno']]))+field(a,'backend',null,'servizio.namespace:porta')+field(a,'rewrite',null,'nessuna')+field(a,'timeout',null,'30s'))+
+ setting(a,'Protezione','Chi può chiamare l’API e quanto spesso.',['protected','limit','unit'],field(a,'protected',[[true,'Protetta: serve una Chiave'],[false,'Pubblica: risponde a chiunque']])+(core?'':field(a,'limit',null,'nessuno')+field(a,'unit',[['secondo','al secondo'],['minuto','al minuto']])),core?'Questo Gateway non offre API Protette né limiti.':d.limit?'Il limite vale per l’API intera e conta per replica del proxy.':'')}
+const keyRows=c=>S.consumers[c].map(k=>`<div class="line key"><code>${k.id}…</code><span class="mut sm num">creata ${k.made}</span><button class="g d" data-do="revoke:${esc(c)}:${k.id}" ${dis()}>Revoca</button></div>`).join('')||'<div class="line key mut sm">Nessuna Chiave: non può chiamare nulla.</div>';
+function consumerBox(c,side,foot){const k=S.consumers[c].length;return `<div class="box"><div class="chead"><h3>${esc(c)}</h3><span class="tag num">${k===1?'1 Chiave':k+' Chiavi'}</span><span class="sp"></span>${side}</div>${keyRows(c)}<div class="bf"><span>${k>1?'Quando l’applicazione usa la nuova Chiave, revoca la vecchia.':foot}</span><span class="sp"></span><button data-do="newkey:${esc(c)}" ${dis()}>Nuova Chiave</button></div></div>`}
+function accessList(a){const n=esc(a.name);if(!a.draft.protected&&!a.deployed?.protected)return `<div class="box">${empty('API Pubblica','Risponde senza Chiave: gli Accessi non servono.')}</div>`;
+ const free=Object.keys(S.consumers).filter(c=>!a.access.includes(c));
+ return `<div class="row"><div><h2>Accessi</h2><p class="mut sm">Accessi e Chiavi valgono subito${a.deployed?'':', e dal primo Deploy'}.</p></div><span class="sp"></span><select style="width:230px" data-grant="${n}" aria-label="Concedi Accesso a un Consumatore esistente" ${dis()}><option value="">Concedi a un Consumatore…</option>${free.map(c=>`<option>${esc(c)}</option>`).join('')}</select><button class="p" data-do="addkey:${n}" ${dis()}>Aggiungi chiave</button></div>`+
+ (a.access.map(c=>consumerBox(c,`<button class="g" data-do="ungrant:${n}:${esc(c)}" ${dis()}>Togli Accesso</button>`,'La rotazione parte da una nuova Chiave.')).join('')||`<div class="box">${empty('Nessun Accesso','L’API rifiuta tutte le richieste.')}</div>`)}
+function notices(a){const p=a.deployed&&a.problem,k=pending(a),n=esc(a.name),c=checks(a);let h='';
+ if(p)h+=`<div class="banner ${a.phase==='Errore'?'err':'warn'}" role="status"><h3>${esc(p.title)}</h3><p>${esc(p.what)}</p><p><b style="font-weight:600">Cosa fare:</b> ${esc(p.todo)}</p>${a.phase==='Errore'&&!k.length?`<div class="row" style="margin-top:12px"><button class="p" data-do="deploy:${n}" ${dis()}>Riprova il Deploy</button></div>`:''}<details><summary>Dettagli dal cluster</summary><pre>${esc(p.detail)}</pre></details></div>`;
+ if(k.length)h+=box('Modifiche in sospeso','La versione attiva continua a rispondere fino al Deploy.',k.map(f=>`<div class="line diff"><span class="mut">${FIELDS[f]}</span><span class="mono mut">${esc(fmt(f,a.deployed[f]))}</span><span class="mut arrow">→</span><span class="mono">${esc(fmt(f,a.draft[f]))}</span></div>`).join(''),`<span class="sp"></span><button data-do="revert:${n}" ${dis()}>Annulla modifiche</button><button class="p" data-do="deploy:${n}" ${dis()}>Deploy delle modifiche</button>`);
+ if(!a.deployed)h+=box('Bozza, non esposta',c.length?'Cosa manca per il Deploy:':'Tutto pronto per il Deploy.',c.map(x=>`<div class="line"><div class="sm">${esc(x[0])}${x[1]?`<details><summary>YAML da applicare</summary><pre>${esc(x[1])}</pre></details>`:''}</div></div>`).join(''),`<span class="sp"></span><button class="p" data-do="deploy:${n}" ${dis()}>Deploy</button>`);
+ return h}
+function path(a){const d=live(a),p=a.deployed&&a.problem,m=i=>p&&p.at===i?(a.phase==='Errore'?'bad':'wait'):'';
+ return `<div class="box"><div class="path"><div class="hop ${m(0)}"><div class="mut sm">Indirizzo</div><div class="mono">${esc(d.host+(d.prefix||'/…'))}</div></div><div class="hop ${m(1)}"><div class="mut sm">Protezione</div><div>${d.protected?'Con Chiave':'Pubblica'}</div><div class="mut sm">${d.limit?`${esc(d.limit)} richieste al ${d.unit}`:'Nessun limite'}</div></div><div class="hop ${m(2)}"><div class="mut sm">Backend ${d.backendKind}</div><div class="mono">${esc(d.backend||'—')}</div></div></div><div class="bf">${a.deployed?'Versione attiva':'Come sarà dopo il Deploy'} · Gateway ${d.gateway}</div></div>`}
+const who=a=>box('Chi può chiamarla','',!live(a).protected?'<div class="line mut">Chiunque, senza Chiave.</div>':a.access.map(c=>`<div class="line facts"><span>${esc(c)}</span><span class="mut sm num">Chiavi: ${S.consumers[c].length}</span></div>`).join('')||'<div class="line mut">Nessuno: l’API rifiuta tutto.</div>','',`<button data-do="tab:accessi">Gestisci Accessi</button>`);
+const yaml=a=>{const o=c=>Object.entries(c).filter(([,v])=>v!=='').map(([k,v])=>`    ${k}: ${v}`).join('\n');return `<pre>apiVersion: varcogateway.dev/v1alpha1\nkind: Api\nmetadata: {name: ${esc(a.name)}, namespace: apim}\nspec:\n  access: [${esc(a.access.join(', '))}]\n  draft:\n${esc(o(a.draft))}${a.deployed?'\n  deployed:\n'+esc(o(a.deployed)):''}</pre>`};
+function danger(a){const n=esc(a.name),r=(t,d,b)=>`<div class="line facts"><div><h3>${t}</h3><p class="mut sm">${d}</p></div>${b}</div>`;
+ return box('Ritiro ed eliminazione','',(a.deployed?r('Ritira l’API','Smette di rispondere e torna in Bozza.',`<button data-do="withdraw:${n}" ${dis()}>Ritira</button>`):'')+r('Elimina l’API','Rimuove configurazione e Accessi. Non si può annullare.',`<button class="d" data-do="remove:${n}" ${dis()}>Elimina</button>`))}
+
+/* ---------- pagine ---------- */
+function apiRows(){const f={tutte:()=>true,'da controllare':a=>a.deployed&&a.phase!=='Pronta',bozze:a=>!a.deployed}[ui.filter];
+ const l=S.apis.filter(a=>f(a)&&(a.name+' '+live(a).host+live(a).prefix).includes(ui.q.toLowerCase()));
+ return l.map(a=>`<button class="line" data-do="sel:${esc(a.name)}"><span class="cell"><span class="cut" style="font-weight:500">${esc(a.name)}</span><span class="row" style="gap:4px">${tags(a)}</span></span><span class="cell"><span class="cut mono">${esc(live(a).host+(live(a).prefix||'/…'))}</span><span class="cut mono mut">→ ${esc(live(a).backend||'—')}</span></span><span class="cell">${st(a)}${a.deployed&&a.problem?`<span class="cut mut sm" title="${esc(a.problem.title)}">${esc(a.problem.title)}</span>`:''}</span><span class="mut sm num">${live(a).protected?'Accessi: '+a.access.length:'—'}</span><span class="mut chev">›</span></button>`).join('')||empty('Nessuna API trovata',ui.q||ui.filter!=='tutte'?'Cambia ricerca o filtro.':'Crea la prima API: per la Bozza basta il nome.')}
+function pageApis(){const n=S.apis.filter(a=>a.deployed&&a.phase!=='Pronta').length;
+ return header('','API',`<button class="p" data-do="newapi" ${dis()}>Nuova API</button>`,`<p class="mut">${S.apis.length} API, ${n} da controllare.</p>`)+`<div class="wrap body"><div class="row"><input class="search" id="q" placeholder="Cerca per nome o indirizzo" aria-label="Cerca" value="${esc(ui.q)}"><span class="sp"></span><div class="seg">${['tutte','da controllare','bozze'].map(f=>`<button class="${ui.filter===f?'on':''}" data-do="filter:${f}">${f[0].toUpperCase()+f.slice(1)}</button>`).join('')}</div></div><div class="box apis" id="rows">${apiRows()}</div></div>`}
+function pageApi(){const a=A(ui.sel);if(!a)return pageApis();const n=esc(a.name),d=live(a);
+ const head=tabs=>header(`<button class="link" data-do="page:apis">API</button> / ${n}`,n,st(a)+tags(a),`<p class="mono mut">${esc(d.host+(d.prefix||'/…'))}</p>`,tabs);
+ if(V()==='A1'){const t=(k,l)=>`<button class="${ui.tab===k?'on':''}" data-do="tab:${k}">${l}</button>`;
+  const body={panoramica:()=>notices(a)+path(a)+who(a),configurazione:()=>(pending(a).length||!a.deployed?notices(a):'')+settings(a),accessi:()=>accessList(a),avanzate:()=>box('Risorsa nel cluster','La stessa API, vista con kubectl.',`<div class="bb">${yaml(a)}</div>`)+danger(a)}[ui.tab];
+  return head(`<div class="tabs">${t('panoramica','Panoramica')}${t('configurazione','Configurazione')}${t('accessi',`Accessi <span class="tag num">${a.access.length}</span>`)}${t('avanzate','Avanzate')}</div>`)+`<div class="wrap body">${body()}</div>`}
+ const sec=(id,l,h)=>`<section class="sect" id="${id}">${l?`<h2>${l}</h2>`:''}${h}</section>`;
+ return head('')+`<div class="wrap body"><div class="indexed"><nav class="index" aria-label="Sezioni">${[['s-stato','Stato'],['s-conf','Configurazione'],['s-acc','Accessi'],['s-adv','Avanzate']].map(([i,l])=>`<button data-do="jump:${i}">${l}</button>`).join('')}</nav><div class="stack">${sec('s-stato','',notices(a)+path(a))}${sec('s-conf','Configurazione',settings(a))}${sec('s-acc','',accessList(a))}${sec('s-adv','Avanzate',`<div class="box"><div class="bb"><details><summary>YAML della risorsa</summary>${yaml(a)}</details></div></div>`+danger(a))}</div></div></div>`}
+function pageConsumers(){return header('','Consumatori',`<button class="p" data-do="newconsumer" ${dis()}>Nuovo Consumatore</button>`,'<p class="mut">Le applicazioni che chiamano le API.</p>')+`<div class="wrap body">${Object.keys(S.consumers).map(c=>consumerBox(c,`<button class="g d" data-do="delconsumer:${esc(c)}" ${dis()}>Elimina</button>`,'Accesso a: '+(S.apis.filter(a=>a.access.includes(c)).map(a=>esc(a.name)).join(', ')||'nessuna API'))).join('')}</div>`}
+function pageAudit(){return header('','Storico','','<p class="mut">Azioni del pannello e login, conservati 90 giorni. Non comprende le modifiche fatte con kubectl o git.</p>')+`<div class="wrap body"><div class="box list">${S.audit.map(r=>`<div class="line hist sm"><span class="mut num">${r[0]}</span><span class="cut">${esc(r[1])}</span><span>${esc(r[2])}</span><code class="cut">${esc(r[3])}</code><span class="mut">${esc(r[4])}</span></div>`).join('')}</div></div>`}
+function shell(){const nav=(p,l,c)=>`<button class="${ui.page===p||(p==='apis'&&ui.page==='api')?'on':''}" data-do="page:${p}">${l}<span class="count num">${c}</span></button>`;
+ return `<div class="shell"><nav class="side" aria-label="Principale"><div class="brand"><span class="mark"></span><span>Varco</span></div>${nav('apis','API',S.apis.length)}${nav('consumers','Consumatori',Object.keys(S.consumers).length)}${nav('audit','Storico','')}<div class="who">mattia@example.com<br>${role==='lettura'?'Sola lettura':'Lettura e modifica'}</div></nav><main>${{apis:pageApis,api:pageApi,consumers:pageConsumers,audit:pageAudit}[ui.page]()}</main></div>`}
+const gate=(t,body,b)=>`<div class="box" style="max-width:420px;margin:16vh auto">${empty(t,body,b)}</div>`;
+
+/* ---------- cornice ---------- */
+function dialog(){const m=modal;if(!m)return'';let t,b,f;const foot=(l,d,danger)=>`<button data-do="mclose">Chiudi</button><button class="${danger?'d':'p'}" data-do="${d}">${l}</button>`;
+ const name=(label,ph,help)=>`<p class="mut sm">${help}</p><label style="margin-top:14px">${label}<input id="f-name" placeholder="${ph}" value="${esc(m.value)}" autocomplete="off" spellcheck="false"></label>${m.error?`<p class="sm" role="alert" style="color:var(--err)">${m.error}</p>`:''}`;
+ if(m.t==='confirm'){t=esc(m.title);b=`<p>${esc(m.text)}</p>`;f=foot(m.ok,'mok',m.danger)}
+ if(m.t==='newapi'){t='Nuova API';b=name('Nome','prenotazioni','Per salvare una Bozza basta il nome.');f=foot('Crea Bozza','submit')}
+ if(m.t==='newconsumer'){t='Nuovo Consumatore';b=name('Nome dell’applicazione','app-prenotazioni','Poi potrai creare le sue Chiavi.');f=foot('Crea','submit')}
+ if(m.t==='addkey'){t='Aggiungi chiave';b=name('Per quale applicazione?','app-prenotazioni',`Crea in un passo il Consumatore, la sua Chiave e l’Accesso a «${esc(m.n)}».`);f=foot('Crea Chiave','submit')}
+ if(m.t==='checks'){t='Deploy non possibile';b='<p class="mut sm">Nulla è stato scritto.</p>'+checks(A(m.n)).map(c=>`<div class="banner err sm" style="margin-top:10px">${esc(c[0])}${c[1]?`<pre>${esc(c[1])}</pre>`:''}</div>`).join('');f='<button data-do="mclose">Chiudi</button>'}
+ if(m.t==='secret'){t=`Chiave di «${esc(m.c)}»`;b=`<div class="banner warn sm">Copiala adesso: Varco conserva solo l’hash e non potrà più mostrarla.</div><pre>${m.v}</pre><p class="mut sm" style="margin-top:12px">Esempio di chiamata</p><pre>curl -H "Authorization: Bearer ${m.v}" \\\n  https://api.example.com/…</pre>`;f='<button class="p" data-do="mclose">L’ho copiata</button>'}
+ return `<div id="veil"><div class="dialog" role="dialog" aria-modal="true" aria-label="${t}"><div class="bh"><h2>${t}</h2></div><div class="bb">${b}</div><div class="bf">${f}</div></div></div>`}
+function render(){document.documentElement.dataset.theme=theme;
+ $('proto').innerHTML=`<span>PROTOTIPO · dati finti</span><span class="sp"></span><select id="role" aria-label="Entra come">${[['modifica','Lettura e modifica'],['lettura','Sola lettura'],['nessuno','Nessun permesso'],['login','Non autenticato']].map(([v,l])=>`<option value="${v}" ${role===v?'selected':''}>${l}</option>`).join('')}</select><button id="th">Tema ${theme==='dark'?'chiaro':'scuro'}</button>`;
+ $('app').innerHTML=role==='login'?gate('Accedi a Varco','Usa il provider della tua organizzazione.','<button class="p">Accedi</button>'):role==='nessuno'?gate('Nessun accesso','Serve poter leggere le risorse di Varco nel namespace <code>apim</code>.<br><br><code>oidc:guest@example.com</code> · gruppo <code>oidc:staff</code>','<button>Esci</button>'):shell();
+ $('modal').innerHTML=dialog();drawToast();$('f-name')?.focus();
+ $('switch').innerHTML=`<button id="prev" aria-label="Variante precedente">←</button><b>${V()} — ${NAMES[V()]}</b><button id="next" aria-label="Variante successiva">→</button>`}
+function cycle(){const u=new URL(location);u.searchParams.set('variant',V()==='A1'?'A2':'A1');history.replaceState(null,'',u);render()}
+addEventListener('click',e=>{const id=e.target.closest('button')?.id;if(id==='prev'||id==='next')return cycle();if(id==='th'){theme=theme==='dark'?'light':'dark';return render()}
+ const el=e.target.closest('[data-do]');if(!el||el.disabled)return;const [f,...r]=el.dataset.do.split(':');
+ if(f==='jump')return act.jump(r[0]);
+ if(f==='tab'&&V()==='A2')return act.jump('s-acc');
+ act[f](...r);render()});
+addEventListener('input',e=>{if(e.target.id==='q'){ui.q=e.target.value;$('rows').innerHTML=apiRows()}});
+addEventListener('change',e=>{const t=e.target;if(t.id==='role'){role=t.value;modal=null}
+ else if(t.dataset.f){const d=A(t.dataset.api).draft,k=t.dataset.f;d[k]=k==='protected'?t.value==='true':t.value.trim();if(k==='gateway'){d.host=GW[d.gateway].hosts[0];if(GW[d.gateway].driver==='core'){d.limit='';d.backendKind='interno'}}}
+ else if(t.dataset.grant)act.grant(t.dataset.grant,t.value);else return;
+ setTimeout(render,150)});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&modal){modal=null;return render()}if(e.key==='Enter'&&e.target.id==='f-name'){e.preventDefault();act.submit();return render()}if(!e.target.matches('input,select,textarea')&&(e.key==='ArrowLeft'||e.key==='ArrowRight'))cycle()});
+render();
+</script>
+</body>
+</html>

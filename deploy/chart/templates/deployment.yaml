@@ -1,0 +1,112 @@
+{{- $secretFile := .Values.config.oidc.clientSecretFile -}}
+{{- $databaseDir := dir .Values.config.database.path -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "varco.fullname" . }}
+  labels:
+    {{- include "varco.labels" . | nindent 4 }}
+spec:
+  # Not configurable: the database is SQLite on a ReadWriteOnce volume, and two
+  # controllers would take the same addresses. Recreate, so that the old pod
+  # lets go of the volume before the new one opens it.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "varco.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "varco.selectorLabels" . | nindent 8 }}
+      annotations:
+        # A change of the configuration restarts the pod: Varco reads it once.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: {{ include "varco.fullname" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        # The volume is writable by the group of the pod, whatever its driver.
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: varco
+          image: "{{ .Values.image.repository }}:{{ default .Chart.AppVersion .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["-config=/etc/varco/config.yaml"]
+          ports:
+            - name: http
+              containerPort: {{ include "varco.port" . }}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/varco/config.yaml
+              subPath: config.yaml
+              readOnly: true
+            - name: oidc-client-secret
+              mountPath: {{ dir $secretFile }}
+              readOnly: true
+            - name: data
+              mountPath: {{ $databaseDir }}
+            # Scratch space, for the read-only root file system.
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "varco.fullname" . }}
+        - name: oidc-client-secret
+          secret:
+            secretName: {{ required "oidcClientSecret.name is required: the Secret with the OIDC client secret" .Values.oidcClientSecret.name }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.oidcClientSecret.key }}
+                path: {{ base $secretFile }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "varco.claim" . }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

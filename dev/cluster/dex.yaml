@@ -1,0 +1,106 @@
+# Dex, the identity provider of the local test cluster. Reach it at
+# http://localhost:5556/dex with:
+#   kubectl -n dex port-forward service/dex 5556:5556
+#
+# LOCAL TEST CREDENTIALS ONLY. The users and passwords below are public: never
+# use this configuration anywhere else.
+#   editor@example.com / varco-local-editor   meant to read and change
+#   viewer@example.com / varco-local-viewer   meant to read only
+#   nobody@example.com / varco-local-nobody   meant to have no permission
+#   developer@example.com / varco-local-developer   a Developer: sees orders and
+#                                             payments only, asks for access
+#   approver@example.com / varco-local-approver   decides the requests for them
+# The client secret is not here: dex.sh generates it under .local/.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dex
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dex
+  namespace: dex
+data:
+  config.yaml: |
+    issuer: http://localhost:5556/dex
+    storage:
+      type: memory
+    web:
+      http: 0.0.0.0:5556
+    oauth2:
+      skipApprovalScreen: true
+    staticClients:
+      - id: varco
+        name: Varco
+        secretEnv: VARCO_CLIENT_SECRET
+        redirectURIs:
+          - http://localhost:8080/auth/callback
+          # The Vite development server, see varco-vite.yaml.
+          - http://localhost:5173/auth/callback
+    enablePasswordDB: true
+    staticPasswords:
+      # Local test credential: password "varco-local-editor".
+      - email: editor@example.com
+        username: editor
+        userID: "00000000-0000-0000-0000-000000000001"
+        hash: "$2y$10$d1SsshV9MwMJEoofkUJsiePt1.BFogq9gmRiggKGTzJh1G5ZUQ.RS"
+        groups: [editors]
+      # Local test credential: password "varco-local-viewer".
+      - email: viewer@example.com
+        username: viewer
+        userID: "00000000-0000-0000-0000-000000000002"
+        hash: "$2y$10$VDrkyTtEMuu0lBk9Dq1Qu.ciUG0yz4rLsAl/CGeNCJWzDYNPLDK3S"
+        groups: [viewers]
+      # Local test credential: password "varco-local-nobody".
+      - email: nobody@example.com
+        username: nobody
+        userID: "00000000-0000-0000-0000-000000000003"
+        hash: "$2y$10$vf0T04gGG9Mj.Ty8.LfM/.6682/uJ3WG2kdlAFpMnDO0LBjZH8H0."
+      # Local test credential: password "varco-local-developer".
+      - email: developer@example.com
+        username: developer
+        userID: "00000000-0000-0000-0000-000000000004"
+        hash: "$2y$10$.2WfuKfml9xlf5HiUnibAeXy5lg3AEpIPWzHG3QkjJdTVZjdHQCd."
+      # Local test credential: password "varco-local-approver".
+      - email: approver@example.com
+        username: approver
+        userID: "00000000-0000-0000-0000-000000000005"
+        hash: "$2y$10$t3VRlAWIA9H9aWUMMivvxOcmuGp8WniZWobXOCEGilzPbkH0nMaWi"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dex
+  namespace: dex
+spec:
+  selector:
+    matchLabels: {app: dex}
+  template:
+    metadata:
+      labels: {app: dex}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: dex
+          image: ghcr.io/dexidp/dex:v2.46.1
+          args: [dex, serve, /etc/dex/config.yaml]
+          ports: [{containerPort: 5556}]
+          envFrom:
+            - secretRef: {name: dex-client}
+          readinessProbe:
+            httpGet: {path: /dex/.well-known/openid-configuration, port: 5556}
+          volumeMounts:
+            - {name: config, mountPath: /etc/dex, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: dex}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dex
+  namespace: dex
+spec:
+  selector: {app: dex}
+  ports: [{port: 5556, targetPort: 5556}]

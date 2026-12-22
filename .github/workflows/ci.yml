@@ -1,0 +1,274 @@
+# Copyright Mattia Iaria
+# SPDX-License-Identifier: Apache-2.0
+
+# Checks of every pull request, through the same Makefile targets used locally.
+# Runs on main as well: its caches are the ones every pull request can read.
+# Nothing is published and no secret is needed.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run it makes obsolete.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The Go caches are handled by actions/cache with one key per job. The cache of
+# setup-go has the same key in every job: only the first one to end would save.
+jobs:
+  contract:
+    name: Contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            tools/redocly/package-lock.json
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-contract-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: go-contract-${{ runner.os }}-
+      - name: Lint the contract
+        run: make lint-contract
+      - name: Regenerate and fail on any difference
+        run: make check-generated
+
+  # make test-go is the only entry point of the Go tests: it also fetches the
+  # envtest binaries, cached below under their own version.
+  backend:
+    name: Backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+          key: go-backend-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: go-backend-${{ runner.os }}-
+      - name: Version of the envtest binaries
+        id: envtest
+        run: echo "version=$(make -s envtest-version)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .local/envtest
+          key: envtest-${{ runner.os }}-${{ runner.arch }}-${{ steps.envtest.outputs.version }}
+      - name: Lint
+        run: make lint-go
+      - name: Test
+        run: make test-go
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Type check, ESLint, Prettier
+        run: make lint-web
+      - name: Vitest
+        run: make test-web
+
+  # Lints and renders the Helm chart with the test values of deploy/chart/ci, checks
+  # what is rendered and that wrong values are refused (dev/chart/check.sh). The
+  # cluster is not needed. The Cluster workflow runs the end to end test, with the
+  # permissions of the chart, on pull requests that touch deploy/.
+  chart:
+    name: Chart
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # Pinned like the versions in dev/cluster/up.sh. The checksum is the one
+      # published next to the release.
+      HELM_VERSION: v4.3.1
+      HELM_SHA256: 0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install helm
+        run: |
+          curl -fsSL -o helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
+          tar -xzf helm.tgz --strip-components=1 linux-amd64/helm
+          sudo install -m 0755 helm /usr/local/bin/helm
+          rm -f helm helm.tgz
+          helm version --short
+      - name: Lint, render and check the chart
+        run: make lint-chart
+
+  # The scripts of the release workflow (dev/release) and the syntax of every
+  # workflow, which is what a release tag would otherwise be the first to try.
+  release:
+    name: Release scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      # Pinned like the tools above. The checksum is the one of the release, from
+      # its checksums file.
+      ACTIONLINT_VERSION: 1.7.12
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the release scripts
+        run: make lint-release
+      - name: Lint the workflows
+        run: |
+          file=actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$file" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$file"
+          echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/$file" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
+
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-build-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: go-build-${{ runner.os }}-
+      - name: Binary with the embedded web panel
+        run: make build
+      - name: Container image
+        run: make image IMAGE=varco:ci
+
+  # Browser checks of the panel (web/e2e-browser): real Chromium, axe with the
+  # contrast rule on, the keyboard flows, console and network, and screenshots of
+  # every screen. Two jobs on purpose, like the Cluster workflow: the filter is a
+  # step and not a `paths:` key, because a workflow or job that a path filter
+  # never starts reports nothing, and a required check that never reports blocks
+  # the merge. "Browser changes" always runs and costs seconds; "Browser" is
+  # skipped when nothing relevant changed, and a skipped job counts as passed, so
+  # the check "Browser" can be made required. Both run beside the other jobs.
+  browser-changes:
+    name: Browser changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      relevant: ${{ steps.files.outputs.relevant }}
+    steps:
+      - name: Does the pull request touch the web panel?
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh api --paginate "repos/$REPOSITORY/pulls/$PULL_REQUEST/files" --jq '.[].filename' > files.txt
+          cat files.txt
+          # The panel, its design tokens, and this workflow.
+          if grep -Eq '^(web/|docs/design/|\.github/workflows/ci\.yml$)' files.txt; then
+            echo "relevant=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "relevant=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing that needs the browser checks."
+          fi
+
+  browser:
+    name: Browser
+    needs: browser-changes
+    if: needs.browser-changes.outputs.relevant == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # The browser is the one of the Playwright version in the lockfile.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
+      - name: Install the panel dependencies
+        run: cd web && npm ci
+      # The download is skipped when the cache has the browser; the system
+      # libraries are not cached and are always installed.
+      - name: Install Chromium
+        run: cd web && npx playwright install --with-deps chromium
+      - name: Browser checks
+        run: make test-browser
+      - name: Screenshots of every screen
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-screenshots
+          path: web/screenshots
+          retention-days: 14
+          if-no-files-found: ignore
+      - name: Report and traces of the failures
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-report
+          path: |
+            web/playwright-report
+            web/test-results
+          retention-days: 7
+          if-no-files-found: ignore

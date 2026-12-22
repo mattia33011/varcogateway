@@ -1,0 +1,247 @@
+# Copyright Mattia Iaria
+# SPDX-License-Identifier: Apache-2.0
+
+# Publishes a release when a tag vMAJOR.MINOR.PATCH (or with a -PRERELEASE
+# suffix) is pushed: the image ghcr.io/<owner>/varco for linux/amd64 and
+# linux/arm64, and the Helm chart as the OCI package ghcr.io/<owner>/charts/varco,
+# both with the version of the tag without the v. How to cut a release and what to
+# check first: docs/release.md.
+#
+# This is the only workflow that publishes. It never sets the visibility of a
+# package (a new package is private to its owner), never commits, never makes a
+# GitHub Release and never moves a tag such as latest: every version is a tag of
+# its own, and the chart pins the image by the appVersion.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+# No permission unless a job asks for it.
+permissions: {}
+
+# Two tags pushed together are published one after the other, never cancelled.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # Is this tag a release that can be published? The tests are not run again:
+  # the commit must be on main and the CI must have passed on it.
+  verify:
+    name: Verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      image: ${{ steps.names.outputs.image }}
+      chart: ${{ steps.names.outputs.chart }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history, to know whether the commit is on main.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Derive the version from the tag
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: dev/release/version.sh "$TAG" | tee -a "$GITHUB_OUTPUT"
+      - name: Names of the packages
+        id: names
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          # Registry names are lower case.
+          owner=${OWNER,,}
+          echo "image=ghcr.io/$owner/varco" >> "$GITHUB_OUTPUT"
+          echo "chart=oci://ghcr.io/$owner/charts" >> "$GITHUB_OUTPUT"
+      - name: The commit is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::The tagged commit $GITHUB_SHA is not on main: merge it, then tag it."
+            exit 1
+          fi
+      - name: The CI has passed on the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: dev/release/ci-passed.sh "$REPOSITORY" "$GITHUB_SHA"
+
+  # The multi-arch image. No QEMU: the two build stages run on the runner and
+  # cross compile (see the Dockerfile), and the final stage only copies files, so
+  # nothing runs as arm64 during the build.
+  image:
+    name: Image
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    env:
+      IMAGE: ${{ needs.verify.outputs.image }}
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # The source label links the package to this repository, which is what makes
+      # it private to the repository while the repository is private. The same
+      # annotations go on the index, which is what GitHub reads on a multi-arch
+      # image. Provenance is the attestation of BuildKit, stored in the image
+      # itself; there is no SBOM, to keep the image index to the two platforms and
+      # one attestation.
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
+          build-args: VERSION=${{ env.VERSION }}
+          provenance: mode=min
+          sbom: false
+          labels: |
+            org.opencontainers.image.title=Varco
+            org.opencontainers.image.description=A panel and controller that publish and protect APIs on Gateway API.
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=Apache-2.0
+          annotations: |
+            index:org.opencontainers.image.title=Varco
+            index:org.opencontainers.image.description=A panel and controller that publish and protect APIs on Gateway API.
+            index:org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            index:org.opencontainers.image.version=${{ env.VERSION }}
+            index:org.opencontainers.image.revision=${{ github.sha }}
+            index:org.opencontainers.image.licenses=Apache-2.0
+      - name: Check what was pushed
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::No digest from the build: '$DIGEST'"; exit 1; }
+          docker buildx imagetools inspect "$IMAGE@$DIGEST"
+          # The attestation of the provenance is listed as unknown/unknown.
+          platforms=$(docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw \
+            | jq -r '[.manifests[].platform | select(.os != "unknown") | "\(.os)/\(.architecture)"] | sort | join(" ")')
+          [[ $platforms == "linux/amd64 linux/arm64" ]] || { echo "::error::The platforms are '$platforms'"; exit 1; }
+
+  # The chart, with the version and the appVersion of the tag. Chart.yaml in the
+  # repository keeps its placeholder: the workflow overrides it when packaging and
+  # commits nothing. It runs after the image, so that no chart points to an image
+  # that was not published.
+  chart:
+    name: Publish chart
+    needs: [verify, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    env:
+      IMAGE: ${{ needs.verify.outputs.image }}
+      CHART: ${{ needs.verify.outputs.chart }}
+      VERSION: ${{ needs.verify.outputs.version }}
+      # Pinned like in ci.yml. The checksum is the one published next to the release.
+      HELM_VERSION: v4.3.1
+      HELM_SHA256: 0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install helm
+        run: |
+          curl -fsSL -o helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
+          tar -xzf helm.tgz --strip-components=1 linux-amd64/helm
+          sudo install -m 0755 helm /usr/local/bin/helm
+          rm -f helm helm.tgz
+          helm version --short
+      - name: Package
+        run: |
+          helm lint deploy/chart -f deploy/chart/ci/minimal.yaml --strict
+          helm package deploy/chart --version "$VERSION" --app-version "$VERSION" --destination dist
+          ls -l dist
+      - name: The package says what the tag says
+        run: |
+          package=dist/varco-$VERSION.tgz
+          [[ -f $package ]] || { echo "::error::$package was not made"; exit 1; }
+          meta=$(helm show chart "$package")
+          grep -qx "version: $VERSION" <<<"$meta" || { echo "::error::The chart version is not $VERSION"; echo "$meta"; exit 1; }
+          grep -qx "appVersion: \"\?$VERSION\"\?" <<<"$meta" || { echo "::error::The appVersion is not $VERSION"; echo "$meta"; exit 1; }
+          # The default image is the one pushed above: the repository of values.yaml
+          # and the tag of the appVersion.
+          rendered=$(helm template varco "$package" -n apim -f deploy/chart/ci/minimal.yaml)
+          grep -q "image: \"\?$IMAGE:$VERSION\"\?\$" <<<"$rendered" || { echo "::error::The chart does not use $IMAGE:$VERSION"; grep 'image:' <<<"$rendered"; exit 1; }
+      - name: Push
+        id: push
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          printf '%s' "$TOKEN" | helm registry login ghcr.io --username "$ACTOR" --password-stdin
+          helm push "dist/varco-$VERSION.tgz" "$CHART" 2>&1 | tee push.txt
+          digest=$(sed -n 's/^Digest: *//p' push.txt)
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::No digest in the output of helm push"; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: The chart can be pulled
+        run: helm show chart "$CHART/varco" --version "$VERSION"
+
+  # Writes what was published to the summary of the run.
+  summary:
+    name: Summary
+    needs: [verify, image, chart]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Image, chart and how to install
+        env:
+          IMAGE: ${{ needs.verify.outputs.image }}
+          CHART: ${{ needs.verify.outputs.chart }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+          IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
+          CHART_DIGEST: ${{ needs.chart.outputs.digest }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          {
+            echo "## Varco $VERSION"
+            echo
+            [[ $PRERELEASE == true ]] && echo "A prerelease: nothing else was moved."
+            echo "Image (linux/amd64, linux/arm64), by digest:"
+            echo
+            echo '```'
+            echo "$IMAGE@$IMAGE_DIGEST"
+            echo '```'
+            echo
+            echo "Chart, by digest:"
+            echo
+            echo '```'
+            echo "$CHART/varco@$CHART_DIGEST"
+            echo '```'
+            echo
+            echo "Install, with the chart of this version and the image of the same version:"
+            echo
+            echo '```sh'
+            echo "helm install varco $CHART/varco --version $VERSION -n apim -f values.yaml"
+            echo '```'
+            echo
+            echo "The packages are private to \`$REPOSITORY\`: the cluster pulls the image with a pull secret (\`imagePullSecrets\`), see docs/release.md."
+          } >> "$GITHUB_STEP_SUMMARY"

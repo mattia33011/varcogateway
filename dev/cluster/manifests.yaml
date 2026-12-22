@@ -1,0 +1,141 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: apim
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: echo
+  namespace: apim
+spec:
+  selector:
+    matchLabels: {app: echo}
+  template:
+    metadata:
+      labels: {app: echo}
+    spec:
+      containers:
+        - name: echo
+          image: traefik/whoami:v1.11.0
+          ports: [{containerPort: 80}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: echo
+  namespace: apim
+spec:
+  selector: {app: echo}
+  ports: [{port: 80, targetPort: 80}]
+---
+# A second backend for the test of the probe: a POST of a status to /health makes
+# it answer that status to every later GET (agentgateway_foreign_cluster_test.go).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: echo401
+  namespace: apim
+spec:
+  selector:
+    matchLabels: {app: echo401}
+  template:
+    metadata:
+      labels: {app: echo401}
+    spec:
+      containers:
+        - name: echo
+          image: traefik/whoami:v1.11.0
+          ports: [{containerPort: 80}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: echo401
+  namespace: apim
+spec:
+  selector: {app: echo401}
+  ports: [{port: 80, targetPort: 80}]
+---
+# A host that is outside every namespace of Varco's backends: an API reaches it
+# by its DNS name as an external host (agentgateway_external_cluster_test.go).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: outside
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: echo
+  namespace: outside
+spec:
+  selector:
+    matchLabels: {app: echo}
+  template:
+    metadata:
+      labels: {app: echo}
+    spec:
+      containers:
+        - name: echo
+          image: traefik/whoami:v1.11.0
+          ports: [{containerPort: 80}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: echo
+  namespace: outside
+spec:
+  selector: {app: echo}
+  ports: [{port: 80, targetPort: 80}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: varco
+  namespace: apim
+spec:
+  gatewayClassName: agentgateway
+  # Varco exposes its hosts through ListenerSets of its namespace.
+  allowedListeners:
+    namespaces: {from: Same}
+  listeners:
+    - name: http
+      port: 80
+      protocol: HTTP
+      allowedRoutes:
+        namespaces: {from: Same}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: echo
+  namespace: apim
+spec:
+  parentRefs: [{name: varco}]
+  # Without a host name the route would serve every host of the listener,
+  # including those given to Varco, which must be served by nothing else.
+  hostnames: [localhost]
+  rules:
+    - matches: [{path: {type: PathPrefix, value: /echo}}]
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path: {type: ReplacePrefixMatch, replacePrefixMatch: /}
+      backendRefs: [{name: echo, port: 80}]
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: echo-apikey
+  namespace: apim
+spec:
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: echo}
+  traffic:
+    apiKeyAuthentication:
+      mode: Strict
+      configMapSelector:
+        matchLabels:
+          varcogateway.dev/api: echo

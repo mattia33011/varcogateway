@@ -1,0 +1,206 @@
+/* Token di colore Varco — un tema per palette. Uso: <html data-theme="notte"> */
+/* The panel keeps a copy of the menta and menta-light blocks and the shared tokens in
+   web/src/styles/tokens.css; web/src/styles/tokens.test.ts fails when they differ. */
+/* Estratti dalle schermate del design: ogni valore corrisponde a un ruolo usato nei mockup. */
+
+:root, [data-theme="menta"] {
+  --bg: #0A0C10;
+  --sidebar: #0E1117;
+  --surface: #10141B;
+  --surface-raised: #11151C;
+  --input: #0B0E13;
+  --code-bg: #070A0D;
+  --row-hover: #151A22;
+  --border-subtle: #1A2029;
+  --border: #1F2630;
+  --track: #2A313C;
+  --text: #E6EAF0;
+  --text-2: #C9D1DC;
+  --text-3: #B4BCC8;
+  --text-muted: #8B95A5;
+  --accent: #4ADE9B;
+  --accent-hover: #86EFC0;
+  --on-accent: #06140D;
+  --accent-soft: #16241E;
+  --accent-soft-2: #0F1A15;
+  --accent-border: #1F4A35;
+  --accent-text: #A7C9B8;
+  --warning: #F5B544;
+  --warning-soft: #2A2312;
+  --danger: #F87171;
+  --danger-text: #FCA5A5;
+  --danger-soft: #2A1416;
+  --danger-border: #5B2328;
+  --danger-body: #E8C4C6;
+  --danger-btn-border: #3A2226;
+  --badge-protected-bg: #1A2338;
+  --badge-protected-text: #A9C1FF;
+  --avatar-bg: #23304A;
+  --badge-public-bg: #1C2128;
+  --code-strong: #FFFFFF;
+  /* Added for the panel (not in the original design): the border of inputs, selects
+     and outlined buttons, 3:1 against every surface (WCAG 1.4.11). --border stays
+     for cards and hairlines. */
+  --control-border: #6B7789;
+}
+
+[data-theme="notte"] {
+  --bg: #171A21;
+  --sidebar: #1B1F27;
+  --surface: #1E232C;
+  --surface-raised: #20252F;
+  --input: #14171D;
+  --code-bg: #101217;
+  --row-hover: #232934;
+  --border-subtle: #262C37;
+  --border: #2E3542;
+  --track: #3A4250;
+  --text: #E8EDF5;
+  --text-2: #C9D3E0;
+  --text-3: #AAB6C6;
+  --text-muted: #8A9AAD;
+  --accent: #92BCEA;
+  --accent-hover: #B7D3F2;
+  --on-accent: #171A21;
+  --accent-soft: #1F2A3A;
+  --accent-soft-2: #1C2533;
+  --accent-border: #3A5675;
+  --accent-text: #B9CCE3;
+  --warning: #F5B544;
+  --warning-soft: #2C2717;
+  --danger: #F87171;
+  --danger-text: #FCA5A5;
+  --danger-soft: #2C1519;
+  --danger-border: #5B2328;
+  --danger-body: #E8C4C6;
+  --danger-btn-border: #3A2226;
+  --badge-protected-bg: #262A45;
+  --badge-protected-text: #AFB3F7;
+  --avatar-bg: #2C3150;
+  --badge-public-bg: #252A33;
+  --code-strong: #FFFFFF;
+}
+
+[data-theme="tramonto"] {
+  --bg: #240B36;
+  --sidebar: #2A0F3E;
+  --surface: #2F1445;
+  --surface-raised: #33184A;
+  --input: #1D0829;
+  --code-bg: #170620;
+  --row-hover: #381B50;
+  --border-subtle: #3A1E52;
+  --border: #48285F;
+  --track: #5A3672;
+  --text: #F6EBDC;
+  --text-2: #E8D6C2;
+  --text-3: #D3BFAF;
+  --text-muted: #B9A0B5;
+  --accent: #F2A359;
+  --accent-hover: #F6BD86;
+  --on-accent: #240B36;
+  --accent-soft: #3F2236;
+  --accent-soft-2: #3A1C33;
+  --accent-border: #7A4A3A;
+  --accent-text: #F2C9A0;
+  --warning: #F2DC5D;
+  --warning-soft: #3A3020;
+  --danger: #FF7A85;
+  --danger-text: #FFB3B8;
+  --danger-soft: #3D0C1E;
+  --danger-border: #7A1530;
+  --danger-body: #F0C4CC;
+  --danger-btn-border: #5A1A30;
+  --badge-protected-bg: #3A2A3A;
+  --badge-protected-text: #F2DC5D;
+  --avatar-bg: #4A2A4A;
+  --badge-public-bg: #3A2448;
+  --code-strong: #FFFFFF;
+}
+
+[data-theme="malva"] {
+  --bg: #EEF2EF;
+  --sidebar: #E2E8E4;
+  --surface: #F8FAF9;
+  --surface-raised: #FFFFFF;
+  --input: #FFFFFF;
+  --code-bg: #FFFFFF;
+  --row-hover: #E8EEEA;
+  --border-subtle: #D6DDD9;
+  --border: #CDD5D1;
+  --track: #CDD5D1;
+  --text: #3B2F33;
+  --text-2: #4E4246;
+  --text-3: #615055;
+  --text-muted: #6E6066;
+  --accent: #7E5A6E;
+  --accent-hover: #614555;
+  --on-accent: #FFFFFF;
+  --accent-soft: #EBE1E6;
+  --accent-soft-2: #DDF8E8;
+  --accent-border: #B4A6AB;
+  --accent-text: #615055;
+  --warning: #9A5B00;
+  --warning-soft: #FBF0DC;
+  --danger: #B42318;
+  --danger-text: #B42318;
+  --danger-soft: #FCE8E6;
+  --danger-border: #F1B5AE;
+  --danger-body: #5A2A26;
+  --danger-btn-border: #F1B5AE;
+  --badge-protected-bg: #E4DCE0;
+  --badge-protected-text: #615055;
+  --avatar-bg: #CDD5D1;
+  --badge-public-bg: #E2E8E4;
+  --code-strong: #3B2F33;
+}
+
+/* menta-light: NOT in the original design, made for the panel (issue #78).
+   Same roles as the dark set, one counterpart for every token. Choices and
+   reasons are in LIGHT.md. The contrast of every pair is checked by
+   web/src/styles/tokens.test.ts. */
+[data-theme="menta-light"] {
+  --bg: #F1F6F2;
+  --sidebar: #E7EFE9;
+  --surface: #FAFCFB;
+  --surface-raised: #FFFFFF;
+  --input: #FFFFFF;
+  --code-bg: #E9F1EC;
+  --row-hover: #E4EDE7;
+  --border-subtle: #DBE4DE;
+  --border: #CCD8D0;
+  --track: #C5D1CA;
+  --text: #0E1912;
+  --text-2: #22322A;
+  --text-3: #364840;
+  --text-muted: #526158;
+  --accent: #097345;
+  --accent-hover: #075C37;
+  --on-accent: #FFFFFF;
+  --accent-soft: #D8EFE2;
+  --accent-soft-2: #E6F4EC;
+  --accent-border: #86C4A3;
+  --accent-text: #1F5C40;
+  --warning: #8F5700;
+  --warning-soft: #FBEFD6;
+  --danger: #C42B2B;
+  --danger-text: #A61E1E;
+  --danger-soft: #FCE9E9;
+  --danger-border: #EBA9A9;
+  --danger-body: #5E2023;
+  --danger-btn-border: #E4B5B5;
+  --badge-protected-bg: #E1E8FB;
+  --badge-protected-text: #2F4BA8;
+  --avatar-bg: #D4DEF7;
+  --badge-public-bg: #E2EAE5;
+  --code-strong: #000000;
+  --control-border: #6F8076;
+}
+
+:root {
+  --font-display: "Space Grotesk", sans-serif;
+  --font-body: "Inter", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+  --radius-sm: 8px; --radius-md: 10px; --radius-lg: 14px; --radius-xl: 16px; --radius-pill: 999px;
+  --control-h: 44px;
+}

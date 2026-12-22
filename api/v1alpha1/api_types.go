@@ -1,0 +1,282 @@
+// Copyright Mattia Iaria
+// SPDX-License-Identifier: Apache-2.0
+
+package v1alpha1
+
+import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+// Protection tells who may call an API.
+//
+// +kubebuilder:validation:Enum=protected;public
+type Protection string
+
+// The kinds of protection.
+const (
+	// ProtectionProtected answers only Consumers with an Access.
+	ProtectionProtected Protection = "protected"
+	// ProtectionPublic answers without a Key.
+	ProtectionPublic Protection = "public"
+)
+
+// BackendType selects the destination of an API.
+//
+// +kubebuilder:validation:Enum=service;external
+type BackendType string
+
+// The types of backend.
+const (
+	// BackendTypeService is a Service of the cluster.
+	BackendTypeService BackendType = "service"
+	// BackendTypeExternal is a host outside the cluster.
+	BackendTypeExternal BackendType = "external"
+)
+
+// RateLimitUnit is the period of a rate limit.
+//
+// +kubebuilder:validation:Enum=second;minute
+type RateLimitUnit string
+
+// The units of a rate limit.
+const (
+	RateLimitPerSecond RateLimitUnit = "second"
+	RateLimitPerMinute RateLimitUnit = "minute"
+)
+
+// Hostname is an exact lowercase host name, without wildcard, scheme or port.
+//
+// +kubebuilder:validation:MaxLength=253
+// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`
+type Hostname string
+
+// Path is an absolute URL path that an HTTPRoute accepts.
+//
+// +kubebuilder:validation:MaxLength=1024
+// +kubebuilder:validation:Pattern=`^/([-A-Za-z0-9/._~!$&'()*+,;=:@]|%[0-9a-fA-F]{2})*$`
+// +kubebuilder:validation:XValidation:rule="!self.contains('//') && !self.contains('/./') && !self.contains('/../') && !self.endsWith('/.') && !self.endsWith('/..')",message="must not contain empty, '.' or '..' segments"
+// +kubebuilder:validation:XValidation:rule="!self.contains('%2f') && !self.contains('%2F')",message="must not contain an encoded slash"
+type Path string
+
+// NamespaceName is the name of a namespace.
+//
+// +kubebuilder:validation:MaxLength=63
+// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`
+type NamespaceName string
+
+// Port is a TCP port.
+//
+// +kubebuilder:validation:Minimum=1
+// +kubebuilder:validation:Maximum=65535
+type Port int32
+
+// GatewayRef names a Gateway.
+type GatewayRef struct {
+	Namespace NamespaceName `json:"namespace"`
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`
+	Name string `json:"name"`
+}
+
+// Address is where an API is exposed.
+type Address struct {
+	// +optional
+	Gateway *GatewayRef `json:"gateway,omitempty"`
+	// +optional
+	Host Hostname `json:"host,omitempty"`
+	// +optional
+	PathPrefix Path `json:"pathPrefix,omitempty"`
+}
+
+// ServiceBackend is a Service of the cluster.
+type ServiceBackend struct {
+	// +optional
+	Namespace NamespaceName `json:"namespace,omitempty"`
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`
+	// +optional
+	Name string `json:"name,omitempty"`
+	// +optional
+	Port Port `json:"port,omitempty"`
+}
+
+// ExternalBackend is a host outside the cluster.
+type ExternalBackend struct {
+	// +optional
+	Host Hostname `json:"host,omitempty"`
+	// +optional
+	Port Port `json:"port,omitempty"`
+	// TLS is on unless turned off. It is a pointer so that false is sent to the
+	// server instead of being taken for an absent value.
+	//
+	// +kubebuilder:default=true
+	// +optional
+	TLS *bool `json:"tls,omitempty"`
+}
+
+// Backend is the single destination of an API. Only the object matching the type
+// is used.
+type Backend struct {
+	Type BackendType `json:"type"`
+	// +optional
+	Service *ServiceBackend `json:"service,omitempty"`
+	// +optional
+	External *ExternalBackend `json:"external,omitempty"`
+}
+
+// RateLimit caps the requests of a whole API.
+type RateLimit struct {
+	// +kubebuilder:validation:Minimum=1
+	Requests int32         `json:"requests"`
+	Unit     RateLimitUnit `json:"unit"`
+}
+
+// Exposure holds the settings that become active with a deploy. Only their
+// format is validated here: completeness, conflicts and what the configuration
+// allows are checked at deploy and by the controller.
+type Exposure struct {
+	// +optional
+	Address *Address `json:"address,omitempty"`
+	// +optional
+	Backend *Backend `json:"backend,omitempty"`
+	// +kubebuilder:default=protected
+	// +optional
+	Protection Protection `json:"protection,omitempty"`
+	// RateLimit is absent when there is no limit.
+	//
+	// +optional
+	RateLimit *RateLimit `json:"rateLimit,omitempty"`
+	// RewritePrefix replaces the path prefix. Absent means no rewrite.
+	//
+	// +optional
+	RewritePrefix Path `json:"rewritePrefix,omitempty"`
+	// TimeoutSeconds, when absent, leaves the behaviour of the implementation.
+	// The maximum is the longest duration in seconds of an HTTPRoute.
+	//
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=99999
+	// +optional
+	TimeoutSeconds int32 `json:"timeoutSeconds,omitempty"`
+}
+
+// Access allows a Consumer to call an API.
+type Access struct {
+	ConsumerName ConsumerName `json:"consumerName"`
+}
+
+// ApiSpec is what the operator wants.
+type ApiSpec struct {
+	// Draft is what gets edited.
+	Draft Exposure `json:"draft"`
+	// Deployed is the active copy, absent on a draft. Resources are generated
+	// from it alone. A deploy copies the draft here; a withdraw removes it.
+	//
+	// +optional
+	Deployed *Exposure `json:"deployed,omitempty"`
+	// Access lists the allowed Consumers. It takes effect without a deploy.
+	//
+	// +listType=map
+	// +listMapKey=consumerName
+	// +optional
+	Access []Access `json:"access,omitempty"`
+}
+
+// ApiState is the state of an API in the cluster.
+//
+// +kubebuilder:validation:Enum=waiting;ready;error;withdrawing;deleting
+type ApiState string
+
+// The states of an API.
+const (
+	ApiStateWaiting     ApiState = "waiting"
+	ApiStateReady       ApiState = "ready"
+	ApiStateError       ApiState = "error"
+	ApiStateWithdrawing ApiState = "withdrawing"
+	ApiStateDeleting    ApiState = "deleting"
+)
+
+// AccessState is the state of an Access in the cluster.
+//
+// +kubebuilder:validation:Enum=waiting;active;error;removing
+type AccessState string
+
+// The states of an Access.
+const (
+	AccessStateWaiting  AccessState = "waiting"
+	AccessStateActive   AccessState = "active"
+	AccessStateError    AccessState = "error"
+	AccessStateRemoving AccessState = "removing"
+)
+
+// AccessStatus is the state of one Access. A removed Access stays listed here
+// until the cluster has caught up.
+type AccessStatus struct {
+	ConsumerName ConsumerName `json:"consumerName"`
+	State        AccessState  `json:"state"`
+	// +optional
+	Reason *Reason `json:"reason,omitempty"`
+}
+
+// ApiStatus is what the controller observed.
+type ApiStatus struct {
+	// ObservedGeneration is the generation the status describes. An older one
+	// must not be reported as a success.
+	//
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+	// State is absent on a draft that exposes nothing.
+	//
+	// +optional
+	State ApiState `json:"state,omitempty"`
+	// +optional
+	Reason *Reason `json:"reason,omitempty"`
+	// PreviousAddress is the address of the previous version, present while it
+	// still answers after a deploy that changed gateway, host or path prefix:
+	// while the new version is prepared and verified, and, without a time
+	// limit, if its preparation fails.
+	//
+	// +optional
+	PreviousAddress *Address `json:"previousAddress,omitempty"`
+	// ObservedDeployRequest is the last deploy request (the annotation
+	// varcogateway.dev/deploy-request) the controller took into account. A route
+	// taken away because it answered without a key is written again only for a
+	// request that differs from this one.
+	//
+	// +optional
+	ObservedDeployRequest string `json:"observedDeployRequest,omitempty"`
+	// +listType=map
+	// +listMapKey=consumerName
+	// +optional
+	Access []AccessStatus `json:"access,omitempty"`
+}
+
+// Api is a host and a path prefix exposed on a Gateway, forwarding to a single
+// backend.
+//
+// +kubebuilder:object:root=true
+// +kubebuilder:resource:scope=Namespaced
+// +kubebuilder:subresource:status
+// +kubebuilder:metadata:annotations="helm.sh/resource-policy=keep"
+// +kubebuilder:printcolumn:name="State",type=string,JSONPath=`.status.state`
+// +kubebuilder:printcolumn:name="Protection",type=string,JSONPath=`.spec.deployed.protection`
+// +kubebuilder:printcolumn:name="Host",type=string,JSONPath=`.spec.deployed.address.host`
+// +kubebuilder:printcolumn:name="Path",type=string,JSONPath=`.spec.deployed.address.pathPrefix`
+// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
+// +kubebuilder:validation:XValidation:rule="size(self.metadata.name) <= 63 && self.metadata.name.matches('^[a-z0-9]([a-z0-9-]*[a-z0-9])?$')",message="the name must be lowercase letters, digits and dashes, at most 63 characters"
+type Api struct {
+	metav1.TypeMeta `json:",inline"`
+	// +optional
+	metav1.ObjectMeta `json:"metadata,omitzero"`
+
+	Spec ApiSpec `json:"spec"`
+	// +optional
+	Status ApiStatus `json:"status,omitzero"`
+}
+
+// ApiList is a list of APIs.
+//
+// +kubebuilder:object:root=true
+type ApiList struct {
+	metav1.TypeMeta `json:",inline"`
+	// +optional
+	metav1.ListMeta `json:"metadata,omitzero"`
+	Items           []Api `json:"items"`
+}

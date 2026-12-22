@@ -1,0 +1,125 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "./styles/fonts.css";
+@import "./styles/tokens.css";
+
+/* The theme is the data-theme of <html>: "menta" (dark) or "menta-light". */
+@custom-variant dark (&:is([data-theme="menta"] *));
+
+/*
+ * The tokens of styles/tokens.css, mapped once onto the names of the shadcn
+ * components. Components use these colors and never a fixed value. The shadcn
+ * "accent" is the quiet hover color; the mint accent of Menta is "primary".
+ */
+@theme inline {
+  --font-sans:
+    "Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+  --font-display: "Space Grotesk Variable", "Space Grotesk", var(--font-sans);
+  --font-mono:
+    "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Menlo, monospace;
+
+  --color-background: var(--bg);
+  --color-foreground: var(--text);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--text);
+  --color-popover: var(--surface-raised);
+  --color-popover-foreground: var(--text);
+  --color-primary: var(--accent);
+  --color-primary-hover: var(--accent-hover);
+  --color-primary-foreground: var(--on-accent);
+  --color-secondary: var(--row-hover);
+  --color-secondary-foreground: var(--text);
+  --color-muted: var(--row-hover);
+  --color-muted-foreground: var(--text-muted);
+  --color-accent: var(--row-hover);
+  --color-accent-foreground: var(--text);
+  --color-destructive: var(--danger-text);
+  --color-border: var(--border);
+  --color-input: var(--control-border);
+  --color-ring: var(--accent);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--text-3);
+  --color-sidebar-primary: var(--accent);
+  --color-sidebar-primary-foreground: var(--on-accent);
+  --color-sidebar-accent: var(--accent-soft);
+  --color-sidebar-accent-foreground: var(--accent);
+  --color-sidebar-border: var(--border-subtle);
+  --color-sidebar-ring: var(--accent);
+
+  /* The rest of the Menta roles. */
+  --color-field: var(--input);
+  --color-raised: var(--surface-raised);
+  --color-code: var(--code-bg);
+  --color-code-strong: var(--code-strong);
+  --color-hairline: var(--border-subtle);
+  --color-track: var(--track);
+  --color-text-2: var(--text-2);
+  --color-text-3: var(--text-3);
+  --color-primary-soft: var(--accent-soft);
+  --color-primary-soft-2: var(--accent-soft-2);
+  --color-primary-border: var(--accent-border);
+  --color-primary-text: var(--accent-text);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-border: var(--danger-border);
+  --color-danger-body: var(--danger-body);
+  --color-danger-button-border: var(--danger-btn-border);
+  --color-badge-protected: var(--badge-protected-bg);
+  --color-badge-protected-foreground: var(--badge-protected-text);
+  --color-badge-public: var(--badge-public-bg);
+  --color-avatar: var(--avatar-bg);
+
+  /*
+   * Tailwind names the radii like the tokens do, so they cannot refer to
+   * them: the values are repeated here and tokens.test.ts checks them.
+   * rounded-full is the pill.
+   */
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 16px;
+  --spacing-control: var(--control-h);
+}
+
+:root {
+  color-scheme: dark;
+}
+[data-theme="menta-light"] {
+  color-scheme: light;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring;
+  }
+  body {
+    @apply bg-background font-sans text-sm text-foreground antialiased;
+  }
+  /* Titles, wordmark and big numbers: the display font. */
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
+}

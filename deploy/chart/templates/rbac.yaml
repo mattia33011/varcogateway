@@ -1,0 +1,173 @@
+{{- /*
+The permissions of Varco, derived from `config` and from what the code does
+(the README lists each rule and why). Nothing is a wildcard. Writes are only in
+the namespace of the release; every other namespace gets reads.
+
+A Role named like the release in each namespace that matters:
+  - the release namespace: the resources of Varco and what the controller writes;
+  - each namespace of a configured Gateway: that Gateway, and the policies of
+    others that can prevail over those of Varco;
+  - each backend namespace: its Services and its ReferenceGrants.
+*/ -}}
+{{- $name := include "varco.fullname" . -}}
+{{- $release := .Release.Namespace -}}
+
+{{- $gateways := dict -}}
+{{- $classes := list -}}
+{{- range .Values.config.gatewayClasses -}}
+  {{- $classes = append $classes .name -}}
+  {{- range .gateways -}}
+    {{- $_ := set $gateways .namespace (append (default list (get $gateways .namespace)) .name) -}}
+  {{- end -}}
+{{- end -}}
+{{- $backends := default (list $release) .Values.config.backendNamespaces -}}
+{{- $namespaces := concat (list $release) (keys $gateways) $backends | uniq | sortAlpha -}}
+
+{{- range $namespace := $namespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "varco.labels" $ | nindent 4 }}
+rules:
+{{- if eq $namespace $release }}
+  # The panel writes Api, Consumer and Key; the controller finishes what they
+  # start. `patch` is the finalizer and the annotation of the last author, which
+  # is written before a delete. `update` on apis is the panel (create, draft,
+  # deploy, access) and the cascade of a Consumer.
+  - apiGroups: [varcogateway.dev]
+    resources: [apis]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [varcogateway.dev]
+    resources: [apis/status, keys/status]
+    verbs: [update]
+  - apiGroups: [varcogateway.dev]
+    resources: [keys]
+    verbs: [get, list, watch, create, patch, delete]
+  # `update` on consumers: the panel changes the owner and the limit of Keys.
+  - apiGroups: [varcogateway.dev]
+    resources: [consumers]
+    verbs: [get, list, watch, create, update, patch, delete]
+  # The access requests: the panel creates and decides them, the controller
+  # applies the decision, closes a request whose API is gone (`update` writes
+  # the decision) and deletes the decided ones after the retention.
+  - apiGroups: [varcogateway.dev]
+    resources: [accessrequests]
+    verbs: [get, list, watch, create, update, delete]
+  - apiGroups: [varcogateway.dev]
+    resources: [accessrequests/status]
+    verbs: [get, update]
+  # What the controller generates for an Api. Routes and ListenerSets carry no
+  # finalizer of Varco, so they are never patched.
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes, listenersets]
+    verbs: [get, list, watch, create, update, delete]
+  # What the agentgateway driver generates: a policy per route, a ConfigMap of
+  # key hashes, and a backend for each route to a host outside the cluster; all
+  # carry a finalizer. Always granted: the controller watches the kinds of every
+  # driver the cluster serves, whatever `config` selects.
+  - apiGroups: [agentgateway.dev]
+    resources: [agentgatewaypolicies, agentgatewaybackends]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, watch, create, update, patch, delete]
+{{- end }}
+{{- if has $namespace (keys $gateways) }}
+  # The Gateway, to see that it is accepted and what it lets attach.
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [gateways]
+    verbs: [get]
+    resourceNames: {{ get $gateways $namespace | sortAlpha | toJson }}
+{{- if ne $namespace $release }}
+  # Policies of others that can prevail over those of Varco on its routes. Read
+  # only, and only in the namespace of a Gateway.
+  - apiGroups: [agentgateway.dev]
+    resources: [agentgatewaypolicies]
+    verbs: [list, watch]
+{{- end }}
+{{- end }}
+{{- if has $namespace $backends }}
+  # The check before a deploy and the suggestions of the panel.
+  - apiGroups: [""]
+    resources: [services]
+    verbs: [get, list]
+{{- if ne $namespace $release }}
+  # Varco never writes a ReferenceGrant: it reads them to tell what to apply.
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [referencegrants]
+    verbs: [list]
+{{- end }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "varco.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ $release }}
+{{- end }}
+---
+# What no namespace can hold. Named after the namespace too: a ClusterRole has
+# no namespace, and two releases may share a cluster.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}-{{ $release }}
+  labels:
+    {{- include "varco.labels" . | nindent 4 }}
+rules:
+  # The permissions of people: each request of the panel asks the cluster what
+  # the person may do.
+  - apiGroups: [authorization.k8s.io]
+    resources: [subjectaccessreviews]
+    verbs: [create]
+{{- if $classes }}
+  # The GatewayClasses of `config`, to see that they are accepted.
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [gatewayclasses]
+    verbs: [get]
+    resourceNames: {{ $classes | sortAlpha | uniq | toJson }}
+{{- end }}
+  # Whether a Gateway lets this namespace attach ListenerSets.
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get]
+    resourceNames: [{{ $release | quote }}]
+  # The namespaces a Gateway admits, selected by label. A selector cannot be
+  # answered from `config`, so this one is not limited by name.
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [list]
+  # What attaches to a host that Varco is given, wherever a Gateway admits it
+  # (from: All, or a selector): list is the only verb, and not a watch.
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes, grpcroutes, listenersets]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}-{{ $release }}
+  labels:
+    {{- include "varco.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}-{{ $release }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ $release }}

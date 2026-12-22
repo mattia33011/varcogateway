@@ -1,0 +1,8 @@
+# The least a release needs.
+config:
+  publicURL: https://varco.example.com
+  oidc:
+    issuerURL: https://id.example.com
+    clientID: varco
+oidcClientSecret:
+  name: varco-oidc

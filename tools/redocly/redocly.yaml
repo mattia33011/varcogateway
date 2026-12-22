@@ -1,0 +1,7 @@
+# Copyright Mattia Iaria
+# SPDX-License-Identifier: Apache-2.0
+
+# Rules for api/openapi.yaml. Strict: what is only a warning in "recommended"
+# fails here too.
+extends:
+  - recommended-strict

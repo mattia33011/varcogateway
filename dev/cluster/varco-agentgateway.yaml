@@ -1,0 +1,27 @@
+# Configuration to run Varco on this machine against the local test cluster,
+# with the driver of agentgateway: protected and public APIs.
+#   bin/varco -config dev/cluster/varco-agentgateway.yaml
+publicURL: http://localhost:8080
+listenAddress: "127.0.0.1:8080"
+namespace: apim
+oidc:
+  issuerURL: http://localhost:5556/dex
+  clientID: varco
+  clientSecretFile: .local/oidc-client-secret
+database:
+  path: .local/varco.db
+# The Gateway of manifests.yaml. probeAddress is the name the request without a
+# key is sent to, and probePort its port: on this machine that is the port the
+# k3d load balancer publishes (18080), not the port 80 of the Service. In a
+# cluster use the name of the Service of the Gateway and drop probePort.
+gatewayClasses:
+  - name: agentgateway
+    driver: agentgateway
+    gateways:
+      - namespace: apim
+        name: varco
+        probeAddress: 127.0.0.1
+        probePort: 18080
+        hosts:
+          - name: api.example.test
+            protocol: HTTP

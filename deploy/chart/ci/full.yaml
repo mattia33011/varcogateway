@@ -1,0 +1,64 @@
+# Several Gateways in other namespaces, several backend namespaces, a claim and
+# a registry that need a pull secret.
+config:
+  publicURL: https://varco.example.com
+  listenAddress: ":9090"
+  backendNamespaces: [shop, billing]
+  oidc:
+    issuerURL: https://id.example.com
+    clientID: varco
+    usernameClaim: preferred_username
+    claimPrefix: "idp:"
+  history:
+    retentionDays: 30
+  requests:
+    maxPending: 4
+  gatewayClasses:
+    - name: agentgateway
+      driver: agentgateway
+      gateways:
+        - namespace: agentgateway-system
+          name: public
+          probeAddress: public.agentgateway-system.svc
+          hosts:
+            - name: api.example.com
+              protocol: HTTPS
+              certificateSecret: api-example-com
+        - namespace: agentgateway-system
+          name: internal
+          probeAddress: internal.agentgateway-system.svc
+          probePort: 8080
+          hosts:
+            - name: api.internal.example.com
+              protocol: HTTP
+        - namespace: shop
+          name: shop
+          probeAddress: shop.shop.svc
+          hosts:
+            - name: shop.example.com
+              protocol: HTTP
+    - name: core
+      driver: core
+      gateways:
+        - namespace: edge
+          name: edge
+          hosts:
+            - name: open.example.com
+              protocol: HTTP
+image:
+  repository: registry.example.com/team/varco
+  tag: 1.2.3
+  pullPolicy: Always
+imagePullSecrets:
+  - name: registry
+oidcClientSecret:
+  name: varco-oidc
+  key: secret
+persistence:
+  existingClaim: varco-data
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {memory: 256Mi}
+service:
+  port: 8080
+nodeSelector: {kubernetes.io/os: linux}

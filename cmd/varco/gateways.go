@@ -1,0 +1,99 @@
+// Copyright Mattia Iaria
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"context"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/go-logr/logr"
+	"k8s.io/client-go/rest"
+	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
+
+	"github.com/mattia33011/varcogateway/api/v1alpha1"
+	"github.com/mattia33011/varcogateway/internal/config"
+	"github.com/mattia33011/varcogateway/internal/controller"
+	"github.com/mattia33011/varcogateway/internal/driver"
+	"github.com/mattia33011/varcogateway/internal/driver/agentgateway"
+	"github.com/mattia33011/varcogateway/internal/driver/core"
+	"github.com/mattia33011/varcogateway/internal/gateways"
+	"github.com/mattia33011/varcogateway/internal/probe"
+)
+
+// drivers returns those compiled into the binary, by configured name.
+func drivers() map[string]driver.Driver {
+	return map[string]driver.Driver{
+		config.DriverCore:         core.New(),
+		config.DriverAgentgateway: agentgateway.New(),
+	}
+}
+
+// watching is what looks after the cluster, and what the panel asks it.
+type watching struct {
+	logger     *slog.Logger
+	restConfig *rest.Config
+	checker    *gateways.Checker
+	controller controller.Options
+}
+
+// newWatching prepares the checks of the configured Gateways and the
+// controller, without contacting the cluster.
+func newWatching(ctx context.Context, logger *slog.Logger, cfg *config.Config, restConfig *rest.Config) *watching {
+	cluster, err := gateways.Connect(rest.CopyConfig(restConfig))
+	if err != nil {
+		logger.WarnContext(ctx, "no access to a cluster", "error", err)
+	}
+	available := drivers()
+	checker := gateways.NewChecker(gateways.Options{
+		Logger: logger, Namespace: cfg.Namespace, Classes: cfg.GatewayClasses,
+		Drivers: available, Cluster: cluster,
+	})
+	// Without a prober a Protected API only waits: nothing opens by mistake.
+	var prober probe.Prober
+	if p, err := probe.New(cfg.Probe.CABundle); err != nil {
+		logger.ErrorContext(ctx, "no request without a key can be sent: Protected APIs will wait", "error", err)
+	} else {
+		prober = p
+	}
+	return &watching{
+		logger: logger, restConfig: restConfig, checker: checker,
+		controller: controller.Options{
+			Logger: logger, Namespace: cfg.Namespace, BackendNamespaces: cfg.BackendNamespaces,
+			Gateways: checker, Drivers: available, Confirmations: controller.NewConfirmations(),
+			Probe: prober, Certificates: controller.NewCertificateChecks(time.Duration(cfg.Probe.CertificateIntervalSeconds) * time.Second), Settle: controller.DefaultSettle, OrphanGrace: controller.DefaultOrphanGrace,
+			RequestRetention: time.Duration(cfg.Requests.RetentionDays) * 24 * time.Hour, Changes: controller.NewChanges(),
+		},
+	}
+}
+
+// Confirmed tells whether the controller has recently confirmed the status of
+// an Api.
+func (w *watching) Confirmed(namespace, name string) bool {
+	return w.controller.Confirmations.Confirmed(namespace, name)
+}
+
+// Refusal tells why the controller would not deploy an exposure.
+func (w *watching) Refusal(api string, e v1alpha1.Exposure) *v1alpha1.Reason {
+	return controller.Refusal(w.controller, api, e)
+}
+
+// run keeps checking the configured Gateways and keeps the controller running
+// until ctx is done. A cluster that cannot be used or reached only makes the
+// Gateways unavailable and delays the controller: the panel does not wait for
+// either, and neither needs the database.
+func (w *watching) run(ctx context.Context) {
+	ctrllog.SetLogger(logr.FromSlogHandler(w.logger.Handler()))
+	var running sync.WaitGroup
+	running.Go(func() {
+		if err := w.checker.Start(ctx); err != nil {
+			w.logger.ErrorContext(ctx, "gateway checks stopped", "error", err)
+		}
+	})
+	// It runs without any configured Gateway too: APIs deployed on one that was
+	// removed must say so, and a withdrawal needs none.
+	controller.Run(ctx, w.restConfig, w.controller, controller.DefaultRetry)
+	running.Wait()
+}

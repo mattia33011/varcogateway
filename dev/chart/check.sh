@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Checks of the Helm chart that need no cluster: lint and render with each test
+# values file of deploy/chart/ci, assertions on what is rendered, and the values
+# that must be refused. Needs helm. Run from anywhere (make lint-chart).
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+CHART=$ROOT/deploy/chart
+CI=$CHART/ci
+OUT=$(mktemp -d)
+trap 'rm -rf "$OUT"' EXIT
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+render() { helm template varco "$CHART" -n apim "$@"; }
+
+# Whatever the values, these hold.
+for values in "$CI"/*.yaml; do
+  name=$(basename "$values" .yaml)
+  echo "== $name"
+  helm lint "$CHART" -f "$values" --strict >"$OUT/lint.txt" 2>&1 || { cat "$OUT/lint.txt"; fail "helm lint $name"; }
+  render -f "$values" >"$OUT/$name.yaml"
+  r=$OUT/$name.yaml
+  grep -q '^    type: Recreate$' "$r" || fail "$name: the strategy is not Recreate"
+  grep -q '^  replicas: 1$' "$r" || fail "$name: not one replica"
+  grep -q '^  type: ClusterIP$' "$r" || fail "$name: the Service is not a ClusterIP"
+  ! grep -Eq 'kind: (Ingress|HTTPRoute)|type: (LoadBalancer|NodePort)' "$r" || fail "$name: the chart exposes the panel"
+  ! grep -Eq '(resources|verbs|apiGroups|resourceNames): .*\*' "$r" || fail "$name: a wildcard in the permissions"
+  [[ $(grep -c 'helm.sh/resource-policy: keep' "$r") -ge 4 ]] || fail "$name: the CRDs lack the keep annotation"
+  [[ $(grep -c '^kind: CustomResourceDefinition$' "$r") -eq 4 ]] || fail "$name: expected four CRDs"
+  for setting in 'runAsUser: 65532' 'fsGroup: 65532' 'readOnlyRootFilesystem: true' 'allowPrivilegeEscalation: false' \
+    'drop: \[ALL\]' 'type: RuntimeDefault' 'mountPath: /var/lib/varco' 'path: /healthz' 'path: /readyz'; do
+    grep -q "$setting" "$r" || fail "$name: missing $setting"
+  done
+  # The ServiceAccount may write the access requests, and update the Consumers.
+  grep -q 'resources: \[accessrequests\]' "$r" && grep -q 'resources: \[accessrequests/status\]' "$r" || fail "$name: no permission on accessrequests"
+  grep -A2 'resources: \[consumers\]' "$r" | grep -q 'update' || fail "$name: the Consumers cannot be updated"
+  # The Roles of people are there, and bound to nobody.
+  grep -q 'name: varco-read$' "$r" && grep -q 'name: varco-edit$' "$r" || fail "$name: the Roles of people are missing"
+  ! grep -E 'kind: (Role|Cluster)?RoleBinding' -A12 "$r" | grep -Eq 'name: varco-(read|edit)' || fail "$name: a binding for the Roles of people"
+done
+
+echo "== claims"
+grep -q 'kind: PersistentVolumeClaim' "$OUT/minimal.yaml" || fail "minimal: no claim"
+grep -q 'helm.sh/resource-policy: keep' <(grep -B3 -A12 'kind: PersistentVolumeClaim' "$OUT/minimal.yaml") || fail "the claim is not kept"
+grep -q 'storage: "1Gi"' "$OUT/minimal.yaml" || fail "the default claim is not 1Gi"
+grep -q 'storageClassName: "fast"' "$OUT/storage.yaml" || fail "storage: the class is lost"
+grep -q 'storage: "5Gi"' "$OUT/storage.yaml" || fail "storage: the size is lost"
+! grep -q 'kind: PersistentVolumeClaim' "$OUT/full.yaml" || fail "full: a claim next to an existing one"
+grep -q 'claimName: varco-data' "$OUT/full.yaml" || fail "full: the existing claim is not used"
+
+echo "== image pull secrets"
+grep -q -- '- name: registry' "$OUT/full.yaml" || fail "full: imagePullSecrets are lost"
+
+echo "== permissions"
+roles=$(grep -c '^kind: Role$' "$OUT/full.yaml")
+[[ $roles -eq 7 ]] || fail "full: expected 5 Roles of the service account and 2 of people, got $roles"
+# One Role per namespace of the release, of a Gateway and of a backend.
+for ns in apim agentgateway-system shop billing edge; do
+  grep -q "^  namespace: $ns$" "$OUT/full.yaml" || fail "full: nothing in the namespace $ns"
+done
+[[ $(grep -c '^kind: Role$' "$OUT/minimal.yaml") -eq 3 ]] || fail "minimal: expected one Role of the service account and 2 of people"
+grep -q 'resourceNames: \["internal","public"\]' "$OUT/full.yaml" || fail "full: the Gateways are not named"
+grep -q 'resourceNames: \["agentgateway","core"\]' "$OUT/full.yaml" || fail "full: the GatewayClasses are not named"
+# Nothing is written outside the release namespace.
+outside=$(awk -v RS='---' '/kind: Role\n/ && /app.kubernetes.io\/name: varco/ && !/namespace: apim\n/' "$OUT/full.yaml" | grep -E 'verbs: \[.*(create|update|patch|delete)' || true)
+[[ -z $outside ]] || fail "full: a write outside the release namespace: $outside"
+
+echo "== a change of the configuration restarts the pod"
+a=$(render -f "$CI/minimal.yaml" | grep 'checksum/config')
+b=$(render -f "$CI/minimal.yaml" --set config.history.retentionDays=10 | grep 'checksum/config')
+c=$(render -f "$CI/minimal.yaml" | grep 'checksum/config')
+[[ $a != "$b" ]] || fail "the checksum does not follow the configuration"
+[[ $a == "$c" ]] || fail "the checksum is not stable"
+
+echo "== the config is copied as it is"
+render -f "$CI/full.yaml" | grep -q 'retentionDays: 30' || fail "config lost"
+
+echo "== values that must be refused"
+refused() {
+  local why=$1 expected=$2
+  shift 2
+  if render -f "$CI/minimal.yaml" "$@" >"$OUT/refused.txt" 2>&1; then
+    fail "accepted: $why"
+  fi
+  grep -q -- "$expected" "$OUT/refused.txt" || { cat "$OUT/refused.txt"; fail "$why: the message does not say '$expected'"; }
+  echo "ok: $why"
+}
+refused "a number of replicas" "replicas" --set replicas=2
+refused "a strategy" "strategy" --set strategy.type=RollingUpdate
+refused "a LoadBalancer" "type" --set service.type=LoadBalancer
+refused "a namespace in config" "namespace" --set config.namespace=elsewhere
+refused "a misspelled field" "publicUrl" --set config.publicUrl=https://x.example.com
+refused "a missing public address" "publicURL" --set config.publicURL=null
+refused "a public address with a path" "publicURL" --set config.publicURL=https://varco.example.com/panel
+refused "a missing issuer" "issuerURL" --set config.oidc.issuerURL=null
+refused "a prefix that reaches system:" "claimPrefix" --set config.oidc.claimPrefix=system:
+refused "a missing client secret" "oidcClientSecret" --set oidcClientSecret.name=
+refused "a size that is not a size" "size" --set persistence.size=big
+refused "a driver that does not exist" "driver" --set-json 'config.gatewayClasses=[{"name":"x","driver":"nginx"}]'
+refused "an agentgateway Gateway without a probe address" "probeAddress" \
+  --set-json 'config.gatewayClasses=[{"name":"x","driver":"agentgateway","gateways":[{"namespace":"a","name":"b"}]}]'
+refused "an HTTPS host without a certificate" "certificateSecret" \
+  --set-json 'config.gatewayClasses=[{"name":"x","driver":"core","gateways":[{"namespace":"a","name":"b","hosts":[{"name":"h.example.com","protocol":"HTTPS"}]}]}]'
+refused "a protocol that does not exist" "protocol" \
+  --set-json 'config.gatewayClasses=[{"name":"x","driver":"core","gateways":[{"namespace":"a","name":"b","hosts":[{"name":"h.example.com","protocol":"FTP"}]}]}]'
+refused "a namespace that is not a name" "backendNamespaces" --set-json 'config.backendNamespaces=["Shop"]'
+refused "a list cache that is too long" "listCacheSeconds" --set config.permissions.listCacheSeconds=301
+refused "a negative list cache" "listCacheSeconds" --set config.permissions.listCacheSeconds=-1
+refused "a pull secret without a name" "name" --set-json 'imagePullSecrets=[{}]'
+echo "the chart is fine"

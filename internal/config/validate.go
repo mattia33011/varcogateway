@@ -1,0 +1,279 @@
+// Copyright Mattia Iaria
+// SPDX-License-Identifier: Apache-2.0
+
+package config
+
+import (
+	"bytes"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// isDNSName reports whether s is a lowercase DNS name, as Kubernetes requires
+// for most resource names.
+func isDNSName(s string) bool {
+	if len(s) > 253 {
+		return false
+	}
+	for label := range strings.SplitSeq(s, ".") {
+		if !dnsLabel.MatchString(label) {
+			return false
+		}
+	}
+	return true
+}
+
+// problems collects everything wrong with a configuration, so that it can be
+// fixed in one go.
+type problems []error
+
+func (p *problems) add(field, format string, args ...any) {
+	*p = append(*p, fmt.Errorf("%s: "+format, append([]any{field}, args...)...))
+}
+
+// required reports an empty value and tells whether there is one to check.
+func (p *problems) required(field, value string) bool {
+	if value == "" {
+		p.add(field, "required")
+		return false
+	}
+	return true
+}
+
+func (p *problems) namespace(field, value string) {
+	if p.required(field, value) && !dnsLabel.MatchString(value) {
+		p.add(field, "%q is not a valid namespace name", value)
+	}
+}
+
+func (p *problems) resourceName(field, value string) {
+	if p.required(field, value) && !isDNSName(value) {
+		p.add(field, "%q is not a valid resource name", value)
+	}
+}
+
+func (p *problems) caBundle(field, value string) {
+	if value == "" {
+		return
+	}
+	if err := checkPEM([]byte(value)); err != nil {
+		p.add(field, "%v", err)
+	}
+}
+
+func checkPEM(data []byte) error {
+	for n := 0; ; n++ {
+		block, rest := pem.Decode(data)
+		if block == nil {
+			if n == 0 || len(bytes.TrimSpace(data)) > 0 {
+				return errors.New("not a PEM bundle of certificates")
+			}
+			return nil
+		}
+		if block.Type != "CERTIFICATE" {
+			return fmt.Errorf("unexpected PEM block %q", block.Type)
+		}
+		if _, err := x509.ParseCertificate(block.Bytes); err != nil {
+			return fmt.Errorf("invalid certificate: %w", err)
+		}
+		data = rest
+	}
+}
+
+// parseWebURL accepts absolute http and https addresses without credentials,
+// query or fragment.
+func parseWebURL(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	switch {
+	case err != nil:
+		return nil, errors.New("not a valid URL")
+	case u.Scheme != "http" && u.Scheme != "https":
+		return nil, errors.New("must start with http:// or https://")
+	case u.Hostname() == "":
+		return nil, errors.New("must contain a host")
+	case u.User != nil:
+		return nil, errors.New("must not contain credentials")
+	case u.RawQuery != "" || u.ForceQuery || strings.Contains(raw, "#"):
+		return nil, errors.New("must not contain a query or a fragment")
+	}
+	return u, nil
+}
+
+// InsecurePublicURL reports a plain http public address that is not local: the
+// session cookie would travel unprotected.
+func (c *Config) InsecurePublicURL() bool {
+	u, err := url.Parse(c.PublicURL)
+	if err != nil || u.Scheme != "http" {
+		return false
+	}
+	host := u.Hostname()
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip == nil || !ip.IsLoopback()
+}
+
+func (c *Config) validate() error {
+	var p problems
+
+	if p.required("publicURL", c.PublicURL) {
+		u, err := parseWebURL(c.PublicURL)
+		switch {
+		case err != nil:
+			p.add("publicURL", "%v", err)
+		case u.Path != "" && u.Path != "/":
+			p.add("publicURL", "must not contain a path")
+		}
+	}
+	if p.required("listenAddress", c.ListenAddress) {
+		_, port, err := net.SplitHostPort(c.ListenAddress)
+		if err == nil {
+			_, err = strconv.ParseUint(port, 10, 16)
+		}
+		if err != nil {
+			p.add("listenAddress", "%q is not in the form [host]:port", c.ListenAddress)
+		}
+	}
+	if c.Namespace == "" {
+		p.add("namespace", "required when running outside the cluster")
+	} else {
+		p.namespace("namespace", c.Namespace)
+	}
+	seenNamespaces := map[string]bool{}
+	for i, ns := range c.BackendNamespaces {
+		field := fmt.Sprintf("backendNamespaces[%d]", i)
+		p.namespace(field, ns)
+		if seenNamespaces[ns] {
+			p.add(field, "%q is listed twice", ns)
+		}
+		seenNamespaces[ns] = true
+	}
+
+	c.validateOIDC(&p)
+	p.caBundle("probe.caBundle", c.Probe.CABundle)
+	if c.Probe.CertificateIntervalSeconds < MinCertificateIntervalSeconds {
+		p.add("probe.certificateIntervalSeconds", "must be at least %d", MinCertificateIntervalSeconds)
+	}
+	p.required("database.path", c.Database.Path)
+	if c.History.RetentionDays < 1 {
+		p.add("history.retentionDays", "must be at least 1")
+	}
+	if c.Requests.RetentionDays < MinRequestRetentionDays {
+		p.add("requests.retentionDays", "must be at least %d", MinRequestRetentionDays)
+	}
+	if c.Requests.MaxPending < MinMaxPendingRequests {
+		p.add("requests.maxPending", "must be at least %d", MinMaxPendingRequests)
+	}
+	if c.Keys.DefaultLimit < MinKeyLimit {
+		p.add("keys.defaultLimit", "must be at least %d", MinKeyLimit)
+	}
+	if c.Permissions.ListCacheSeconds < 0 || c.Permissions.ListCacheSeconds > MaxListCacheSeconds {
+		p.add("permissions.listCacheSeconds", "must be from 0 to %d", MaxListCacheSeconds)
+	}
+	c.validateGatewayClasses(&p)
+
+	return errors.Join(p...)
+}
+
+func (c *Config) validateOIDC(p *problems) {
+	o := c.OIDC
+	if p.required("oidc.issuerURL", o.IssuerURL) {
+		if _, err := parseWebURL(o.IssuerURL); err != nil {
+			p.add("oidc.issuerURL", "%v", err)
+		}
+	}
+	p.required("oidc.clientID", o.ClientID)
+	p.required("oidc.clientSecretFile", o.ClientSecretFile)
+	p.required("oidc.usernameClaim", o.UsernameClaim)
+	p.required("oidc.groupsClaim", o.GroupsClaim)
+	if p.required("oidc.claimPrefix", o.ClaimPrefix) && reachesSystemNames(o.ClaimPrefix) {
+		p.add("oidc.claimPrefix", "%q would let a claim become a name reserved by Kubernetes (%s)",
+			o.ClaimPrefix, systemPrefix)
+	}
+	p.caBundle("oidc.caBundle", o.CABundle)
+}
+
+// systemPrefix starts the user and group names Kubernetes reserves, such as
+// system:masters, which may do anything.
+const systemPrefix = "system:"
+
+// reachesSystemNames tells whether a name made of prefix and a claim could be a
+// reserved one: the prefix is already reserved, or a claim could complete it.
+func reachesSystemNames(prefix string) bool {
+	return strings.HasPrefix(prefix, systemPrefix) || strings.HasPrefix(systemPrefix, prefix)
+}
+
+func (c *Config) validateGatewayClasses(p *problems) {
+	classes := map[string]bool{}
+	gateways := map[string]bool{}
+	for i, class := range c.GatewayClasses {
+		field := fmt.Sprintf("gatewayClasses[%d]", i)
+		p.resourceName(field+".name", class.Name)
+		if classes[class.Name] {
+			p.add(field+".name", "%q is listed twice", class.Name)
+		}
+		classes[class.Name] = true
+		if p.required(field+".driver", class.Driver) && class.Driver != DriverAgentgateway && class.Driver != DriverCore {
+			p.add(field+".driver", "%q is not one of %q, %q", class.Driver, DriverAgentgateway, DriverCore)
+		}
+		for j, gw := range class.Gateways {
+			gwField := fmt.Sprintf("%s.gateways[%d]", field, j)
+			p.namespace(gwField+".namespace", gw.Namespace)
+			p.resourceName(gwField+".name", gw.Name)
+			key := gw.Namespace + "/" + gw.Name
+			if gateways[key] {
+				p.add(gwField, "Gateway %s is listed twice", key)
+			}
+			gateways[key] = true
+			validateGateway(p, gwField, class.Driver, gw)
+		}
+	}
+}
+
+func validateGateway(p *problems, field, driver string, gw Gateway) {
+	// Only drivers that offer protected APIs need to probe the Gateway.
+	switch {
+	case gw.ProbeAddress == "":
+		if driver == DriverAgentgateway {
+			p.add(field+".probeAddress", "required with driver %q", driver)
+		}
+	case !isDNSName(gw.ProbeAddress) && net.ParseIP(gw.ProbeAddress) == nil:
+		p.add(field+".probeAddress", "%q must be a host name without scheme, port or path", gw.ProbeAddress)
+	}
+
+	if gw.ProbePort < 0 || gw.ProbePort > 65535 {
+		p.add(field+".probePort", "%d is not a port", gw.ProbePort)
+	}
+
+	hosts := map[string]bool{}
+	for k, host := range gw.Hosts {
+		hostField := fmt.Sprintf("%s.hosts[%d]", field, k)
+		if p.required(hostField+".name", host.Name) && (!isDNSName(host.Name) || net.ParseIP(host.Name) != nil) {
+			p.add(hostField+".name", "%q is not an exact host name", host.Name)
+		}
+		if hosts[host.Name] {
+			p.add(hostField+".name", "%q is listed twice", host.Name)
+		}
+		hosts[host.Name] = true
+		switch host.Protocol {
+		case ProtocolHTTPS:
+			p.resourceName(hostField+".certificateSecret", host.CertificateSecret)
+		case ProtocolHTTP:
+			if host.CertificateSecret != "" {
+				p.add(hostField+".certificateSecret", "only used with protocol %s", ProtocolHTTPS)
+			}
+		default:
+			p.add(hostField+".protocol", "must be %s or %s", ProtocolHTTP, ProtocolHTTPS)
+		}
+	}
+}

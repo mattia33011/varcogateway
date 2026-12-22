@@ -1,0 +1,33 @@
+# LOCAL TEST BINDINGS ONLY: the product creates Roles and no RoleBinding. They
+# give the static users of dex.yaml what their names say; nobody@example.com is
+# bound to nothing. The Developer and the approver get the example Roles of
+# deploy/chart/examples, which permissions.sh binds to them: the approver has no
+# varco-read, as approver.yaml says.
+# Bound per user, with the prefix Varco puts in front of the names (oidc:).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: varco-edit-editor
+  namespace: apim
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: varco-edit
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: oidc:editor@example.com
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: varco-read-viewer
+  namespace: apim
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: varco-read
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: oidc:viewer@example.com

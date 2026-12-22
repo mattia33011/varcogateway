@@ -1,0 +1,11 @@
+# Read-only access to the Varco panel: the minimum needed to enter. Plain YAML,
+# without namespace: Helm puts it in the release namespace, kubectl in the one of
+# -n. Nothing is granted until somebody binds it: Varco creates no RoleBinding.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: varco-read
+rules:
+  - apiGroups: [varcogateway.dev]
+    resources: [apis, consumers, keys, accessrequests]
+    verbs: [get, list]

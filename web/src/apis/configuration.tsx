@@ -1,0 +1,798 @@
+// Copyright Mattia Iaria
+// SPDX-License-Identifier: Apache-2.0
+
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { cn } from "cn";
+import { useLocation } from "react-router";
+
+import { ApiError, type Schemas } from "@/api/client";
+import { backendServicesQuery } from "@/api/queries";
+import { capabilitiesFor, findGateway } from "@/apis/capabilities";
+import { Conflict } from "@/apis/conflict";
+import { configurationForm } from "@/apis/header-actions";
+import { formatAddress } from "@/apis/list";
+import { ReasonDetails, ReasonList } from "@/apis/reasons";
+import {
+  changedFields,
+  describeValue,
+  fieldLabels,
+  fieldOfPath,
+  fields,
+  gatewayKey,
+  toForm,
+  validate,
+  type Field,
+  type FieldErrors,
+  type FormValues,
+} from "@/apis/spec-form";
+import type { DraftForm } from "@/apis/use-draft-form";
+import { problemCode, writeFailure } from "@/apis/writes";
+import { Box, Notice } from "@/components/box";
+import { Tag } from "@/components/tag";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { ActionButton } from "@/session/action-button";
+import { useCan } from "@/session/permissions";
+
+/** What the backend said about the fields of the draft it refused. */
+function refusals(form: DraftForm) {
+  const { error, variables } = form.save;
+  const byField: FieldErrors = {};
+  const others: string[] = [];
+  const problem = error instanceof ApiError ? error.problem : undefined;
+  for (const item of problem?.errors ?? []) {
+    const field = variables && fieldOfPath(item.field, variables.values);
+    if (field) {
+      byField[field] = item.message;
+    } else {
+      others.push(`${item.field}: ${item.message}`);
+    }
+  }
+  return { byField, others };
+}
+
+interface Control {
+  id: string;
+  name: Field;
+  value: string;
+  disabled: boolean;
+  "aria-invalid": true | undefined;
+  "aria-describedby": string | undefined;
+  onBlur: () => void;
+}
+
+/** What every field of the form needs. */
+interface Fields {
+  values: FormValues;
+  deployed: FormValues | undefined;
+  errors: FieldErrors;
+  disabled: boolean;
+  prefix: string;
+  change: (patch: Partial<FormValues>) => void;
+  touch: (field: Field) => void;
+}
+
+function Labelled({
+  form,
+  name,
+  help,
+  label = fieldLabels[name],
+  children,
+}: {
+  form: Fields;
+  name: Field;
+  help?: ReactNode;
+  label?: string;
+  children: (control: Control) => ReactNode;
+}) {
+  const id = `${form.prefix}-${name}`;
+  const error = form.errors[name];
+  const active =
+    form.deployed && changedFields(form.deployed, form.values).includes(name)
+      ? describeValue(form.deployed, name)
+      : undefined;
+  const described = [
+    help && `${id}-help`,
+    error && `${id}-error`,
+    active && `${id}-active`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <label htmlFor={id} className="text-[13px] font-medium">
+        {label}
+      </label>
+      {children({
+        id,
+        name,
+        value: form.values[name],
+        disabled: form.disabled,
+        "aria-invalid": error ? true : undefined,
+        "aria-describedby": described || undefined,
+        onBlur: () => form.touch(name),
+      })}
+      {error && (
+        <p
+          id={`${id}-error`}
+          role="alert"
+          className="text-[13px] text-destructive"
+        >
+          {error}
+        </p>
+      )}
+      {help && (
+        <p id={`${id}-help`} className="text-[13px] text-muted-foreground">
+          {help}
+        </p>
+      )}
+      {active && (
+        <p id={`${id}-active`} className="text-xs break-all text-primary">
+          Deployed: {active}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function TextField({
+  form,
+  name,
+  help,
+  label,
+  ...input
+}: {
+  form: Fields;
+  name: Field;
+  help?: ReactNode;
+  label?: string;
+  placeholder?: string;
+  list?: string;
+  inputMode?: "numeric";
+}) {
+  return (
+    <Labelled form={form} name={name} help={help} {...(label && { label })}>
+      {(control) => (
+        <Input
+          {...control}
+          {...input}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          onChange={(event) => form.change({ [name]: event.target.value })}
+        />
+      )}
+    </Labelled>
+  );
+}
+
+/** A choice among options. A value that is not among them stays visible. */
+function Choice({
+  form,
+  name,
+  options,
+  stranger,
+  empty,
+  help,
+  label,
+  onChange,
+}: {
+  form: Fields;
+  name: Field;
+  options: { value: string; label: string }[];
+  /** Added to a value that is not offered. */
+  stranger?: string;
+  /** The label of no value, when that can be chosen. */
+  empty?: string;
+  help?: ReactNode;
+  label?: string;
+  onChange?: (value: string) => void;
+}) {
+  const value = form.values[name];
+  const unknown = value && !options.some((option) => option.value === value);
+  return (
+    <Labelled form={form} name={name} help={help} {...(label && { label })}>
+      {(control) => (
+        <NativeSelect
+          {...control}
+          onChange={(event) =>
+            onChange
+              ? onChange(event.target.value)
+              : form.change({ [name]: event.target.value })
+          }
+        >
+          {empty !== undefined && <option value="">{empty}</option>}
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+          {unknown && (
+            <option value={value}>
+              {value} ({stranger})
+            </option>
+          )}
+        </NativeSelect>
+      )}
+    </Labelled>
+  );
+}
+
+const Grid = ({ children }: { children: ReactNode }) => (
+  <div className="grid items-start gap-4 border-t px-5 py-4 sm:grid-cols-2">
+    {children}
+  </div>
+);
+
+/** A setting that the chosen Gateway cannot honour, and the way out. */
+function NotOffered({
+  children,
+  action,
+}: {
+  children: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div
+      role="note"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/50 bg-warning-soft px-4 py-3 text-[13px] sm:col-span-2"
+    >
+      <p className="min-w-0 text-pretty">{children}</p>
+      {action}
+    </div>
+  );
+}
+
+type Gateways = Schemas["Gateway"][];
+
+function Address({ form, gateways }: { form: Fields; gateways: Gateways }) {
+  const { values } = form;
+  const chosen = findGateway(gateways, values.gateway);
+  const hosts = chosen?.hosts ?? [];
+  const secure = hosts.find(
+    (host) => host.name === values.host && host.protocol === "HTTPS",
+  );
+
+  function chooseGateway(gateway: string) {
+    const allowed = findGateway(gateways, gateway)?.hosts ?? [];
+    const kept = allowed.some((host) => host.name === values.host);
+    const only = allowed.length === 1 ? allowed[0]!.name : "";
+    form.change({
+      gateway,
+      host: !gateway || kept ? values.host : only,
+    });
+  }
+
+  return (
+    <>
+      <Grid>
+        <Choice
+          form={form}
+          name="gateway"
+          empty="Choose a Gateway"
+          stranger="not configured"
+          onChange={chooseGateway}
+          options={gateways.map((gateway) => ({
+            value: gatewayKey(gateway),
+            label: `${gatewayKey(gateway)}${gateway.available ? "" : " (unavailable)"}`,
+          }))}
+        />
+        <Choice
+          form={form}
+          name="host"
+          empty={chosen ? "Choose a host" : "Choose a Gateway first"}
+          stranger="not allowed here"
+          options={hosts.map((host) => ({
+            value: host.name,
+            label: `${host.name} (${host.protocol})`,
+          }))}
+        />
+        {secure && (
+          <div
+            data-testid="https-host"
+            className="rounded-md border bg-muted/40 px-4 py-3 text-[13px] sm:col-span-2"
+          >
+            <p className="text-pretty">
+              This host is served with HTTPS.
+              {secure.certificateSecret && (
+                <>
+                  {" "}
+                  Its certificate is in the Secret{" "}
+                  <code className="font-mono">
+                    {secure.certificateSecret}
+                  </code>{" "}
+                  of the namespace of Varco.
+                </>
+              )}{" "}
+              Whoever runs Varco creates and renews it; Varco checks what the
+              Gateway serves about once a minute, and every API of the host goes
+              to Error if the certificate is expired, for another name or from
+              an authority it does not trust.
+            </p>
+          </div>
+        )}
+        <TextField
+          form={form}
+          name="pathPrefix"
+          placeholder="/bookings"
+          help="Requests under this path go to the backend."
+        />
+        {gateways.length === 0 && (
+          <NotOffered>No Gateway is configured in Varco.</NotOffered>
+        )}
+        {chosen && !chosen.available && (
+          <div
+            role="note"
+            className="rounded-lg border border-warning/50 bg-warning-soft px-4 py-3 text-[13px] sm:col-span-2"
+          >
+            <p className="font-medium">This Gateway is not available.</p>
+            {chosen.unavailableReason && (
+              <ReasonDetails reason={chosen.unavailableReason} />
+            )}
+          </div>
+        )}
+      </Grid>
+    </>
+  );
+}
+
+function Suggestions({ id, values }: { id: string; values: string[] }) {
+  return (
+    <datalist id={id}>
+      {[...new Set(values)].map((value) => (
+        <option key={value} value={value} />
+      ))}
+    </datalist>
+  );
+}
+
+function ServiceFields({ form }: { form: Fields }) {
+  const services = useQuery({
+    ...backendServicesQuery,
+    refetchInterval: 30_000,
+  });
+  const items = services.data ?? [];
+  const { serviceNamespace, serviceName } = form.values;
+  const inNamespace = items.filter(
+    (item) => !serviceNamespace || item.namespace === serviceNamespace,
+  );
+  const ports = inNamespace
+    .filter((item) => item.name === serviceName)
+    .flatMap((item) => item.ports.map(({ port }) => String(port)));
+  const list = (name: string) => `${form.prefix}-${name}-suggestions`;
+  return (
+    <>
+      <TextField
+        form={form}
+        name="serviceNamespace"
+        placeholder="shop"
+        list={list("namespace")}
+        help={
+          services.isError && !services.data
+            ? "Suggestions could not be read: type the names. Empty means the namespace of Varco."
+            : "Empty means the namespace of Varco."
+        }
+      />
+      <TextField
+        form={form}
+        name="serviceName"
+        placeholder="bookings"
+        list={list("name")}
+      />
+      <TextField
+        form={form}
+        name="servicePort"
+        placeholder="8080"
+        inputMode="numeric"
+        list={list("port")}
+      />
+      <Suggestions
+        id={list("namespace")}
+        values={items.map((item) => item.namespace)}
+      />
+      <Suggestions
+        id={list("name")}
+        values={inNamespace.map((item) => item.name)}
+      />
+      <Suggestions id={list("port")} values={ports} />
+    </>
+  );
+}
+
+function Backend({
+  form,
+  offered,
+}: {
+  form: Fields;
+  offered: Schemas["Capabilities"];
+}) {
+  const external = form.values.backendType === "external";
+  return (
+    <Grid>
+      {(offered.externalBackends || external) && (
+        <Choice
+          form={form}
+          name="backendType"
+          options={[
+            { value: "service", label: "Service in the cluster" },
+            {
+              value: "external",
+              label: offered.externalBackends
+                ? "External host"
+                : "External host (not offered here)",
+            },
+          ]}
+        />
+      )}
+      {external && !offered.externalBackends && (
+        <NotOffered>
+          This Gateway cannot reach external hosts. Choose a service in the
+          cluster, or another Gateway.
+        </NotOffered>
+      )}
+      {external ? (
+        <>
+          <TextField
+            form={form}
+            name="externalHost"
+            placeholder="partner.example.com"
+            help="A host name or an IPv4 address, without scheme, path or port. Varco keeps no credentials for it and sends none: the host receives the request as the caller made it, with its own name as Host."
+          />
+          <TextField
+            form={form}
+            name="externalPort"
+            placeholder="443"
+            inputMode="numeric"
+          />
+          <Choice
+            form={form}
+            name="externalTls"
+            help="When on, the Gateway checks the certificate of the host against the system authorities."
+            options={[
+              { value: "true", label: "On" },
+              { value: "false", label: "Off" },
+            ]}
+          />
+        </>
+      ) : (
+        <ServiceFields form={form} />
+      )}
+      <TextField
+        form={form}
+        name="rewritePrefix"
+        placeholder="No rewrite"
+        help="Optional. Replaces the path prefix before forwarding."
+      />
+      <TextField
+        form={form}
+        name="timeoutSeconds"
+        placeholder="Not set"
+        inputMode="numeric"
+        help="Optional. When empty, the Gateway decides."
+      />
+    </Grid>
+  );
+}
+
+function RateLimit({
+  form,
+  offered,
+}: {
+  form: Fields;
+  offered: Schemas["Capabilities"];
+}) {
+  const { limitRequests, limitUnit } = form.values;
+  const units = offered.rateLimitUnits;
+  if (units.length === 0) {
+    // Nothing to offer, but a limit already in the draft has to be removable.
+    return limitRequests ? (
+      <NotOffered
+        action={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={form.disabled}
+            onClick={() => form.change({ limitRequests: "" })}
+          >
+            Remove the limit
+          </Button>
+        }
+      >
+        This Gateway has no rate limits, but the draft has one of{" "}
+        {limitRequests} per {limitUnit}. It cannot be deployed with it.
+      </NotOffered>
+    ) : null;
+  }
+  return (
+    <>
+      <Labelled
+        form={form}
+        name="limitRequests"
+        label="Rate limit, requests"
+        help={`Empty means no limit. It covers the whole API.${offered.rateLimitPerReplica ? " Each proxy replica counts on its own: with several replicas, more requests than this get through in total." : ""} Requests over the limit are refused with 429.`}
+      >
+        {(control) => (
+          <Input
+            {...control}
+            inputMode="numeric"
+            autoComplete="off"
+            placeholder="No limit"
+            onChange={(event) => {
+              const first = !limitRequests && !units.includes(limitUnit);
+              form.change({
+                limitRequests: event.target.value,
+                ...(first && { limitUnit: units[0]! }),
+              });
+            }}
+          />
+        )}
+      </Labelled>
+      <Choice
+        form={form}
+        name="limitUnit"
+        stranger="not offered here"
+        options={units.map((unit) => ({ value: unit, label: `per ${unit}` }))}
+      />
+    </>
+  );
+}
+
+function Protection({
+  form,
+  offered,
+}: {
+  form: Fields;
+  offered: Schemas["Capabilities"];
+}) {
+  const open = form.values.protection === "public";
+  return (
+    <Grid>
+      {offered.protectedApis ? (
+        <Choice
+          form={form}
+          name="protection"
+          options={[
+            { value: "protected", label: "Protected: a key is required" },
+            { value: "public", label: "Public: anyone can call it" },
+          ]}
+          help={open ? "It will answer without a key." : undefined}
+        />
+      ) : open ? (
+        <p className="text-[13px] sm:col-span-2">
+          Public: it answers anyone, without a key.
+        </p>
+      ) : (
+        // Public is a choice of the operator: it is never made for them.
+        <NotOffered
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={form.disabled}
+              onClick={() => form.change({ protection: "public" })}
+            >
+              Make it Public
+            </Button>
+          }
+        >
+          This Gateway cannot require a key, and the draft is Protected: it
+          cannot be deployed here. Choose another Gateway, or make the API
+          Public so that it answers anyone.
+        </NotOffered>
+      )}
+      <RateLimit form={form} offered={offered} />
+    </Grid>
+  );
+}
+
+const groups: Record<"address" | "backend" | "protection", Field[]> = {
+  address: ["gateway", "host", "pathPrefix"],
+  backend: [
+    "backendType",
+    "serviceNamespace",
+    "serviceName",
+    "servicePort",
+    "externalHost",
+    "externalPort",
+    "externalTls",
+    "rewritePrefix",
+    "timeoutSeconds",
+  ],
+  protection: ["protection", "limitRequests", "limitUnit"],
+};
+
+export function Configuration({
+  api,
+  form,
+  values,
+  gateways,
+}: {
+  api: Schemas["Api"];
+  form: DraftForm;
+  values: FormValues;
+  gateways: Gateways;
+}) {
+  const prefix = useId();
+  const element = useRef<HTMLFormElement>(null);
+  const allowed = useCan("apis.update");
+  const deleting = api.status === "deleting";
+  const [touched, setTouched] = useState<ReadonlySet<Field>>(new Set());
+  const [attempted, setAttempted] = useState(false);
+
+  const invalid = validate(values);
+  const refused = refusals(form);
+  const errors: FieldErrors = {};
+  for (const field of fields) {
+    // Not before the person is done with a field, or asks to save.
+    const local = attempted || touched.has(field) ? invalid[field] : undefined;
+    const message = local ?? (form.edit ? refused.byField[field] : undefined);
+    if (message) {
+      errors[field] = message;
+    }
+  }
+
+  const deployed = api.deployedSpec && toForm(api.deployedSpec);
+  const shared: Fields = {
+    values,
+    deployed: api.deployed ? deployed : undefined,
+    errors,
+    disabled: !allowed || deleting || form.save.isPending,
+    prefix,
+    change: form.change,
+    touch: (field) => setTouched((before) => new Set(before).add(field)),
+  };
+  const offered = capabilitiesFor(gateways, values.gateway);
+  const awaiting = (group: Field[]) =>
+    api.deployed &&
+    deployed &&
+    changedFields(deployed, toForm(api.draft)).some((field) =>
+      group.includes(field),
+    ) ? (
+      <Tag tone="pending">Awaits deploy</Tag>
+    ) : undefined;
+
+  const focus = (field: Field) =>
+    element.current?.querySelector<HTMLElement>(`[name="${field}"]`)?.focus();
+
+  // A link from Overview names the field it is about.
+  const { state } = useLocation() as { state: { field?: Field } | null };
+  const wanted = state?.field;
+  useEffect(() => {
+    if (wanted) {
+      focus(wanted);
+    }
+  }, [wanted]);
+
+  const saveError = form.edit ? form.save.error : null;
+  const code = problemCode(saveError);
+  const fieldErrors = Object.keys(refused.byField).length > 0;
+
+  return (
+    <form
+      ref={element}
+      id={configurationForm}
+      noValidate
+      aria-label="Configuration"
+      // Keeps a focused field clear of the bar stuck to the bottom.
+      className="flex flex-col gap-6 [&_input]:scroll-mb-24 [&_select]:scroll-mb-24"
+      onSubmit={(event) => {
+        event.preventDefault();
+        setAttempted(true);
+        const first = fields.find((field) => invalid[field]);
+        if (first) {
+          focus(first);
+        } else if (allowed && !deleting) {
+          form.submit();
+        }
+      }}
+    >
+      {!allowed && form.edit && (
+        <Notice tone="warning" role="status">
+          <p>
+            You can no longer change this API. Your unsaved edits are still
+            shown and kept in this tab.
+          </p>
+        </Notice>
+      )}
+      {deleting && (
+        <Notice tone="warning" role="status">
+          <p>This API is being deleted: it cannot be changed any more.</p>
+        </Notice>
+      )}
+      <Conflict api={api} form={form} />
+      {api.warnings.length > 0 && (
+        <Box title="Warnings" description="About the saved draft.">
+          <ReasonList label="Warnings" reasons={api.warnings} />
+        </Box>
+      )}
+      <Box
+        title="Address"
+        description={`Where the API answers.${api.deployed ? ` Deployed: ${formatAddress(api.deployedSpec?.address) ?? "no address"}.` : ""}`}
+        aside={awaiting(groups.address)}
+      >
+        <Address form={shared} gateways={gateways} />
+      </Box>
+      <Box
+        title="Backend"
+        description="Where requests are forwarded."
+        aside={awaiting(groups.backend)}
+      >
+        <Backend form={shared} offered={offered} />
+      </Box>
+      <Box
+        title="Protection"
+        description={
+          offered.rateLimitUnits.length > 0
+            ? "Who can call the API, and how often."
+            : "Who can call the API."
+        }
+        aside={awaiting(groups.protection)}
+      >
+        <Protection form={shared} offered={offered} />
+      </Box>
+      {saveError && !(code === "revisionMismatch" && form.conflict) && (
+        <Notice tone="error" role="alert" title="The draft was not saved">
+          <p>
+            {code === "revisionMismatch"
+              ? "The draft changed elsewhere, and it could not be read again yet."
+              : code === "validationFailed" && fieldErrors
+                ? "Correct the fields marked above."
+                : writeFailure(saveError)}{" "}
+            Your edits are still here.
+          </p>
+          {refused.others.map((message) => (
+            <p key={message}>{message}</p>
+          ))}
+        </Notice>
+      )}
+      <div
+        className={cn(
+          "flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-5 py-3",
+          // Within reach while there is something to save.
+          form.edit && "sticky bottom-2 z-10 shadow-md",
+        )}
+      >
+        <p role="status" className="min-w-0 text-[13px] text-muted-foreground">
+          {form.edit
+            ? "Unsaved edits."
+            : form.save.data?.draftRevision === api.draftRevision
+              ? "Draft saved."
+              : api.deployed
+                ? "Changes are saved to the draft and wait for a deploy."
+                : "Nothing is exposed until you deploy."}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {form.edit && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={form.save.isPending}
+              onClick={() => {
+                form.undo();
+                setAttempted(false);
+                setTouched(new Set());
+              }}
+            >
+              Undo edits
+            </Button>
+          )}
+          <ActionButton
+            action="apis.update"
+            type="submit"
+            size="sm"
+            disabled={
+              !form.edit || form.conflict || deleting || form.save.isPending
+            }
+          >
+            {form.save.isPending ? "Saving…" : "Save draft"}
+          </ActionButton>
+        </div>
+      </div>
+    </form>
+  );
+}

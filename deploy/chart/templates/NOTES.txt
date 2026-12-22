@@ -1,0 +1,43 @@
+Varco {{ .Chart.AppVersion }} is installed as {{ include "varco.fullname" . }} in the namespace {{ .Release.Namespace }}.
+
+Next steps
+
+1. Wait for the pod:
+
+     kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "varco.fullname" . }}
+
+2. Expose the panel. The chart made a ClusterIP Service only; the address you
+   expose it on must be the one in config.publicURL ({{ .Values.config.publicURL }}).
+   To try it from your machine, with publicURL set to http://localhost:8080:
+
+     kubectl -n {{ .Release.Namespace }} port-forward service/{{ include "varco.fullname" . }} 8080:{{ .Values.service.port }}
+
+3. Give people access. The chart made two Roles and bound them to nobody:
+
+     varco-read  read the panel
+     varco-edit  read and change
+
+   Bind them to the users or groups the provider gives, with the prefix of
+   config.oidc.claimPrefix ({{ .Values.config.oidc.claimPrefix | quote }}):
+
+     kubectl -n {{ .Release.Namespace }} create rolebinding varco-edit-alice --role=varco-edit --user={{ .Values.config.oidc.claimPrefix }}alice@example.com
+
+   Somebody with no binding sees "no access" after logging in.
+
+   Those Roles are for Operators, who see every API: never bind them to a
+   Developer. A Developer sees only the APIs a Role of yours names, and an
+   approver can also update them: the chart cannot know your APIs, so copy and
+   adapt the examples in deploy/chart/examples (see "People" in the README).
+
+4. Prerequisites that the chart does not install: Gateway API (standard channel,
+   1.5 or later) and, for protected APIs, agentgateway. Every Gateway in
+   config.gatewayClasses must let the namespace {{ .Release.Namespace }} attach
+   ListenerSets (spec.allowedListeners).
+
+5. Before uninstalling, delete every Api while Varco runs: the CRDs, the PVC and
+   what Varco generated stay, and without Varco nothing is revoked or changed.
+   See the README of the chart.
+{{- if not .Values.config.gatewayClasses }}
+
+Warning: config.gatewayClasses is empty, so no API can be exposed yet.
+{{- end }}

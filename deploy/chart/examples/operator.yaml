@@ -1,0 +1,20 @@
+# Example: Operators. Copy it, change the names and apply it with
+#   kubectl apply -f operator.yaml
+#
+# An Operator sees every API: the entry minimum is `get` and `list` on `apis`,
+# `consumers` and `keys`, with no names. The chart already makes the two Roles
+# (varco-read to read, varco-edit to read and change), so there is only to bind
+# them. Use them for Operators only: bound to a Developer they show everything.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: varco-edit-ops
+  namespace: apim
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: varco-edit
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: "oidc:ops"
