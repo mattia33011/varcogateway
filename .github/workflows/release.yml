@@ -236,41 +236,41 @@ jobs:
           sudo install -m 0755 helm /usr/local/bin/helm
           rm -f helm helm.tgz
           helm version --short
-      - name: The branch release
-        env:
-          TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          auth="Authorization: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
-          echo "::add-mask::$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
-          git config --global http.https://github.com/.extraheader "$auth"
-          if git ls-remote --exit-code --heads "https://github.com/$REPOSITORY" release >/dev/null; then
-            git clone --quiet --depth 1 --branch release "https://github.com/$REPOSITORY" site
-          else
-            # The first release: the branch holds the packages and the index, no history of the code.
-            git init --quiet --initial-branch release site
-            git -C site remote add origin "https://github.com/$REPOSITORY"
-          fi
-      - name: Add the chart
+      - name: Add the chart to the branch release
         env:
           TOKEN: ${{ github.token }}
           ACTOR: ${{ github.actor }}
           REPOSITORY: ${{ github.repository }}
         run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git config --global http.https://github.com/.extraheader "Authorization: basic $auth"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           printf '%s' "$TOKEN" | helm registry login ghcr.io --username "$ACTOR" --password-stdin
-          mkdir pulled
-          helm pull "$CHART/varco" --version "$VERSION" --destination pulled
+          # The package that was pushed, pulled back. The folder must exist: helm pull does not make it.
+          pulled=$(mktemp -d)
+          helm pull "$CHART/varco" --version "$VERSION" --destination "$pulled"
           owner=${REPOSITORY%%/*}
-          dev/release/repo-index.sh site "https://${owner,,}.github.io/${REPOSITORY#*/}" "pulled/varco-$VERSION.tgz"
-      - name: Push
-        run: |
-          cd site
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if git diff --cached --quiet; then echo "Nothing changed in the branch release."; exit 0; fi
-          git commit --quiet -m "Varco $VERSION"
-          git push origin release
+          url="https://${owner,,}.github.io/${REPOSITORY#*/}"
+          # The website (site.yml) pushes to the same branch: on a refused push, start again from what it left.
+          for attempt in 1 2 3; do
+            branch=$(mktemp -d)
+            if git ls-remote --exit-code --heads "https://github.com/$REPOSITORY" release >/dev/null; then
+              git clone --quiet --depth 1 --branch release "https://github.com/$REPOSITORY" "$branch"
+            else
+              # The first release: the branch holds the packages, the index and the website, no code.
+              git init --quiet --initial-branch release "$branch"
+              git -C "$branch" remote add origin "https://github.com/$REPOSITORY"
+            fi
+            dev/release/repo-index.sh "$branch" "$url" "$pulled/varco-$VERSION.tgz"
+            git -C "$branch" add -A
+            if git -C "$branch" diff --cached --quiet; then echo "Nothing changed in the branch release."; exit 0; fi
+            git -C "$branch" commit --quiet -m "Varco $VERSION"
+            if git -C "$branch" push origin release; then exit 0; fi
+            sleep $((attempt * 5))
+          done
+          echo "::error::The branch release could not be pushed"; exit 1
 
   # Writes what was published to the summary of the run.
   summary:
