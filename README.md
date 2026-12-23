@@ -18,6 +18,7 @@ the history.
 - [Install](#install)
 - [Open the panel](#open-the-panel)
 - [A first API](#a-first-api)
+- [Manage it from an AI assistant](#manage-it-from-an-ai-assistant)
 - [Upgrade, data and backup](#upgrade-data-and-backup)
 - [Uninstall](#uninstall)
 - [Security and limits](#security-and-limits)
@@ -308,6 +309,17 @@ Choose **Manage** beside `shop`, then **Revoke**, and the same call gets a 401. 
 
 **Remove access** stops one Consumer calling this API. Deleting a Consumer revokes all its Keys. **History** shows
 who did what in the panel.
+
+## Manage it from an AI assistant
+
+A skill teaches Claude Code, and other assistants that read skills, to inspect and manage Varco with your `kubectl`:
+
+```sh
+npx skills add mattia33011/varcogateway
+```
+
+Add `-g` to have it in every project. Then ask, for example, "why is the API `orders` in error?" or "give `shop` access
+to `orders`". [What it does and what it needs](docs/using-varco.md#from-an-ai-assistant).
 
 ## Upgrade, data and backup
 

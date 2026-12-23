@@ -146,10 +146,24 @@ Leave `deployed` out to keep the API a draft. The panel shows the YAML of each A
 ### Keep one owner
 
 If a GitOps tool applies an API, change it in Git: the tool may undo what you change in the panel. Create Keys in the
-panel, because a `Key` resource holds only a hash and the value is never stored. Do not edit the routes and policies
+panel, or with the [skill](#from-an-ai-assistant), because a `Key` resource holds only a hash and the value is never
+stored. Do not edit the routes and policies
 that Varco generates: it puts them back.
 
 The history lists what was done in the panel, not changes made with `kubectl` or Git.
+
+## From an AI assistant
+
+The skill in [`skills/varco`](../skills/varco) lets an assistant such as Claude Code read the state of Varco and change
+it with `kubectl`. Install it with `npx skills add mattia33011/varcogateway`.
+
+- It needs `kubectl` and `jq` on your computer, and works with the permissions of your kubeconfig: `varco-read` is
+  enough to read, `varco-edit` to change. A binding made for the panel names you as `oidc:` and your email, so your
+  kubeconfig may need one of its own.
+- It is told to ask for the context, never to take the current one, and to show each change and wait for your yes. These
+  are instructions to the assistant: what really limits it are your permissions.
+- A new Key is written to a file that only you can read, and is not shown to the assistant.
+- What it does is not in the history of the panel. Access requests are still decided in the panel.
 
 ## Troubleshooting
 
