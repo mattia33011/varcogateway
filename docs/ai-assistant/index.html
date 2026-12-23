@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manage Varco from Claude Code and AI assistants · Varco</title>
+<meta name="description" content="Add the Varco skill with npx skills add and let Claude Code inspect and change your APIs with kubectl, within your own Kubernetes permissions.">
+<link rel="canonical" href="https://mattia33011.github.io/varcogateway/docs/ai-assistant/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Varco">
+<meta property="og:title" content="Manage Varco from Claude Code and AI assistants">
+<meta property="og:description" content="Add the Varco skill with npx skills add and let Claude Code inspect and change your APIs with kubectl, within your own Kubernetes permissions.">
+<meta property="og:url" content="https://mattia33011.github.io/varcogateway/docs/ai-assistant/">
+<meta property="og:image" content="https://mattia33011.github.io/varcogateway/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Varco: API keys for the Kubernetes Gateway API">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Varco","item":"https://mattia33011.github.io/varcogateway/"},{"@type":"ListItem","position":2,"name":"Documentation","item":"https://mattia33011.github.io/varcogateway/docs/introduction/"},{"@type":"ListItem","position":3,"name":"From an AI assistant","item":"https://mattia33011.github.io/varcogateway/docs/ai-assistant/"}]}</script>
+<link rel="icon" href="../../assets/favicon.svg">
+<link rel="stylesheet" href="../../assets/style.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
+<div class="bar-top">
+<header class="top mint">
+<a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
+<form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.3.0</span></nav>
+</header>
+</div>
+<div class="layout">
+<details class="sidebar" data-narrow="860" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../ai-assistant/" aria-current="page">From an AI assistant</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li><li><a href="../limits/">Limits in detail</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
+
+<main id="content">
+<h1>From an AI assistant</h1>
+<div class="prose"><p>The skill in <a href="https://github.com/mattia33011/varcogateway/blob/v0.3.0/skills/varco"><code>skills/varco</code></a> lets an assistant such as Claude Code read the state of Varco and change
+it with <code>kubectl</code>. Install it with <code>npx skills add mattia33011/varcogateway</code>.</p>
+<ul>
+<li>It needs <code>kubectl</code> and <code>jq</code> on your computer, and works with the permissions of your kubeconfig: <code>varco-read</code> is
+enough to read, <code>varco-edit</code> to change. A binding made for the panel names you as <code>oidc:</code> and your email, so your
+kubeconfig may need one of its own.</li>
+<li>It is told to ask for the context, never to take the current one, and to show each change and wait for your yes. These
+are instructions to the assistant: what really limits it are your permissions.</li>
+<li>A new Key is written to a file that only you can read, and is not shown to the assistant.</li>
+<li>What it does is not in the history of the panel. Access requests are still decided in the panel.</li>
+</ul>
+</div>
+<nav class="steps" aria-label="Previous and next page"><a class="previous" href="../gitops/"><span>Previous</span><b>kubectl and GitOps</b></a><a class="next" href="../troubleshooting/"><span>Next</span><b>Troubleshooting</b></a></nav>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.3.0/docs/using-varco.md">View this page on GitHub</a></p>
+</main>
+</div>
+</body>
+</html>

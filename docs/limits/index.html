@@ -27,11 +27,11 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.2.0</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.3.0</span></nav>
 </header>
 </div>
 <div class="layout">
-<details class="sidebar" data-narrow="860" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li><li><a href="../limits/" aria-current="page">Limits in detail</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
+<details class="sidebar" data-narrow="860" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../ai-assistant/">From an AI assistant</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li><li><a href="../limits/" aria-current="page">Limits in detail</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
 <details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#permissions">Permissions</a></li><li><a href="#people">People</a></li><li><a href="#keys">Keys</a></li><li><a href="#history">History</a></li><li><a href="#changing-the-address">Changing the address</a></li><li><a href="#policies-of-others">Policies of others</a></li><li><a href="#rate-limit">Rate limit</a></li><li><a href="#external-backends">External Backends</a></li><li><a href="#https">HTTPS</a></li><li><a href="#what-was-checked">What was checked</a></li></ul></nav></details>
 <main id="content">
 <h1>Limits in detail</h1>
@@ -70,7 +70,7 @@ moves between an HTTP and an HTTPS host is a change of host like any other, with
 <p>A policy that Varco does not own can open a protected API, and Varco never edits or
 deletes it: it takes its own route away and puts the API in error (<code>foreignPolicy</code>, naming the policy) until
 the policy is gone. Tried on k3d with agentgateway 1.8.1 (74 cases, requests every 5 ms, see
-<a href="https://github.com/mattia33011/varcogateway/blob/v0.2.0/docs/research/agentgateway.md">the research</a>): only <code>apiKeyAuthentication</code> that does not refuse (for example
+<a href="https://github.com/mattia33011/varcogateway/blob/v0.3.0/docs/research/agentgateway.md">the research</a>): only <code>apiKeyAuthentication</code> that does not refuse (for example
 <code>Permissive</code>) opens a route, on the route itself, on the <code>ListenerSet</code> or on the <code>Gateway</code> with
 <code>strategy.inheritance: Override</code>; a <code>PreRouting</code> <code>transformation</code> on the Gateway or the <code>ListenerSet</code> that sets
 the <code>Authorization</code> header opens it too. Basic, JWT, <code>extAuth</code>, <code>directResponse</code>, <code>authorization</code>, CORS, headers,
@@ -167,7 +167,7 @@ provider (only Dex), Gateway implementations other than agentgateway, other Kube
 several Gateways, HTTPS beyond what the list above says.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../security-and-limits/"><span>Previous</span><b>Security and limits</b></a><a class="next" href="../helm-chart/"><span>Next</span><b>Helm chart</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.2.0/docs/limits.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.3.0/docs/limits.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>
