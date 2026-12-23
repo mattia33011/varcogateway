@@ -40,6 +40,11 @@ for values in "$CI"/*.yaml; do
   ! grep -E 'kind: (Role|Cluster)?RoleBinding' -A12 "$r" | grep -Eq 'name: varco-(read|edit)' || fail "$name: a binding for the Roles of people"
 done
 
+echo "== the CRDs listed for Artifact Hub"
+listed=$(sed -nE 's/^      name: ([a-z]+\.varcogateway\.dev)$/\1/p' "$CHART/Chart.yaml" | sort)
+rendered=$(sed -nE 's/^  name: ([a-z]+\.varcogateway\.dev)$/\1/p' "$OUT/minimal.yaml" | sort)
+[[ -n $listed && $listed == "$rendered" ]] || fail "Chart.yaml lists other CRDs than the chart has: $listed / $rendered"
+
 echo "== claims"
 grep -q 'kind: PersistentVolumeClaim' "$OUT/minimal.yaml" || fail "minimal: no claim"
 grep -q 'helm.sh/resource-policy: keep' <(grep -B3 -A12 'kind: PersistentVolumeClaim' "$OUT/minimal.yaml") || fail "the claim is not kept"

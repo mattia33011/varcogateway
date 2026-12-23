@@ -1,6 +1,6 @@
 apiVersion: v2
 name: varco
-description: Varco, a panel and controller that publish and protect APIs on Gateway API.
+description: Panel and controller that publish APIs on the Kubernetes Gateway API and protect them with API keys.
 type: application
 # Chart and image share one version, from 0.1.0: the release sets
 # both with `helm package --version X --app-version X`. appVersion is the
@@ -8,6 +8,73 @@ type: application
 version: 0.1.0
 appVersion: "0.1.0"
 kubeVersion: ">=1.30.0-0"
-home: https://github.com/mattia33011/varcogateway
+home: https://mattia33011.github.io/varcogateway/
+# Published by the branch `website`.
+icon: https://mattia33011.github.io/varcogateway/assets/icon.svg
+keywords:
+  - gateway-api
+  - api-gateway
+  - api-keys
+  - api-management
+  - agentgateway
+  - authentication
+  - rate-limiting
 sources:
   - https://github.com/mattia33011/varcogateway
+# What Artifact Hub shows beside the README. `crds` lists every CRD of the chart:
+# dev/chart/check.sh compares them.
+annotations:
+  artifacthub.io/category: networking
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/operator: "true"
+  artifacthub.io/links: |
+    - name: Documentation
+      url: https://mattia33011.github.io/varcogateway/docs/introduction/
+    - name: support
+      url: https://github.com/mattia33011/varcogateway/issues
+  artifacthub.io/crds: |
+    - kind: Api
+      version: v1alpha1
+      name: apis.varcogateway.dev
+      displayName: API
+      description: A host and a path prefix exposed on a Gateway, forwarding to a single backend.
+    - kind: Consumer
+      version: v1alpha1
+      name: consumers.varcogateway.dev
+      displayName: Consumer
+      description: An application that calls the protected APIs with its Keys.
+    - kind: Key
+      version: v1alpha1
+      name: keys.varcogateway.dev
+      displayName: Key
+      description: A credential of a Consumer, stored as a hash. It can be revoked, not changed.
+    - kind: AccessRequest
+      version: v1alpha1
+      name: accessrequests.varcogateway.dev
+      displayName: Access request
+      description: The request of a Developer to call an API with an application.
+  artifacthub.io/crdsExamples: |
+    - apiVersion: varcogateway.dev/v1alpha1
+      kind: Consumer
+      metadata:
+        name: shop
+        namespace: varco
+    - apiVersion: varcogateway.dev/v1alpha1
+      kind: Api
+      metadata:
+        name: orders
+        namespace: varco
+      spec:
+        draft: &exposure
+          address:
+            gateway: {namespace: gateway, name: public}
+            host: api.example.test
+            pathPrefix: /orders
+          backend:
+            type: service
+            service: {name: echo, port: 80}
+          protection: protected
+          rateLimit: {requests: 100, unit: second}
+        deployed: *exposure
+        access:
+          - consumerName: shop

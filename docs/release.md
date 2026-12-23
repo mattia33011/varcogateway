@@ -112,6 +112,22 @@ first release creates. Pages is set by hand, after that release:
 If the repository has a custom domain or is renamed, the address in `index.yaml` is
 written again by the next release, from the name of the repository.
 
+## List the chart on Artifact Hub (once)
+
+[Artifact Hub](https://artifacthub.io) reads the Helm repository by itself: a release
+needs no step for it. What it shows beside the README of the chart comes from
+`deploy/chart/Chart.yaml` (icon, keywords, links, CRDs), so a change there appears
+with the next release. To register the repository, once:
+
+1. Sign in to Artifact Hub. **Control Panel**, **Repositories**, **Add**: kind *Helm charts*,
+   name `varcogateway`, URL `https://mattia33011.github.io/varcogateway`.
+2. Copy the **ID** from the card of the repository into `src/artifacthub-repo.yml` of the
+   branch `website`, and push it. The file is served beside `index.yaml` and gives the
+   badge *Verified publisher*. Artifact Hub looks at it when `index.yaml` changes, so
+   the badge may appear only after the next release.
+
+To check `Chart.yaml` as Artifact Hub reads it: `ah lint -k helm -p deploy/chart`.
+
 ## Cutting a release
 
 1. Merge everything into `main` and wait for the CI of the merge commit to pass.
