@@ -11,7 +11,7 @@ the Backend.
 
 ### Draft and deploy
 
-**New API** creates a draft. Nothing is exposed until you deploy it. In **Edit** you set:
+**New** creates a draft. Nothing is exposed until you deploy it. In **Edit** you set:
 
 | Setting | What it does |
 |---|---|
@@ -54,8 +54,8 @@ A Consumer is an application that calls your APIs. It has one or more Keys, and 
 
 ### Add a Key
 
-- For a new Consumer: open the API, go to **Access** and choose **Add key**. It creates the Consumer, its first Key
-  and the Access together.
+- For a new Consumer: open the API and, under **Who has a Key**, choose **Add key**. It creates the Consumer, its
+  first Key and the Access together.
 - For a Consumer that exists: choose **Grant access** in the same place. Its Keys start working on this API too.
 
 The Key is shown **once**. Copy it before you close the window: Varco keeps only its hash and cannot show it again.
