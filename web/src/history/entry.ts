@@ -6,29 +6,6 @@ import type { Schemas } from "@/api/client";
 export type Entry = Schemas["HistoryEntry"];
 export type ResourceType = Schemas["ResourceType"];
 
-/** What each action of the contract says, in words for who reads the history. */
-export const actionLabels: Record<Entry["action"], string> = {
-  "session.login": "Signed in",
-  "session.logout": "Signed out",
-  "api.create": "Created an API",
-  "api.saveDraft": "Saved a draft",
-  "api.deploy": "Deployed an API",
-  "api.withdraw": "Withdrew an API",
-  "api.discardChanges": "Discarded the changes of an API",
-  "api.delete": "Deleted an API",
-  "access.grant": "Granted an Access",
-  "access.remove": "Removed an Access",
-  "consumer.create": "Created a Consumer",
-  "consumer.update": "Changed the owner or Key limit of a Consumer",
-  "consumer.delete": "Deleted a Consumer",
-  "request.create": "Asked for access",
-  "request.approve": "Approved a request",
-  "request.reject": "Rejected a request",
-  "request.withdraw": "Withdrew a request",
-  "key.create": "Issued a key",
-  "key.revoke": "Revoked a key",
-};
-
 export const resourceTypeLabels: Record<ResourceType, string> = {
   api: "API",
   consumer: "Consumer",

@@ -9,7 +9,12 @@ import type { Schemas } from "@/api/client";
 import { capabilitiesFor } from "@/apis/capabilities";
 import { useHeldBack } from "@/apis/held-back";
 import { Differences } from "@/apis/differences";
-import { formatAddress } from "@/apis/list";
+import { AccessSection } from "@/apis/access";
+import { AddressChangePanel } from "@/apis/address-change-panel";
+import { callExample } from "@/apis/call-example";
+import { DeployButton } from "@/apis/deploy-actions";
+import { isStopped, shownSpec } from "@/apis/list";
+import { ApiPath } from "@/apis/path";
 import { ReasonDetails, ReasonList } from "@/apis/reasons";
 import { changedFields, gatewayKey, toForm } from "@/apis/spec-form";
 import type { Deploy } from "@/apis/use-deploy";
@@ -17,6 +22,7 @@ import type { DraftForm } from "@/apis/use-draft-form";
 import { problemCode, writeFailure } from "@/apis/writes";
 import { ApiError } from "@/api/client";
 import { Box, Notice } from "@/components/box";
+import { CodeBlock } from "@/components/code-block";
 import { Button } from "@/components/ui/button";
 import { useRestoreFocus } from "@/components/use-restore-focus";
 import {
@@ -56,7 +62,7 @@ function Unsaved({ form }: Props) {
           to={{ search: "?tab=configuration" }}
           className={cn(link, "underline")}
         >
-          Review in Configuration
+          Review them
         </Link>
       </p>
     </Notice>
@@ -94,7 +100,7 @@ export function DeployFailure({ api, deploy }: Pick<Props, "api" | "deploy">) {
       <div
         role="alert"
         aria-label={title}
-        className="overflow-hidden rounded-lg border border-danger-border bg-card"
+        className="overflow-hidden rounded-lg border border-danger-border bg-card [--row-x:1.25rem]"
       >
         <div className="bg-danger-soft px-5 py-4">
           <h2 className="font-medium">{title}</h2>
@@ -117,16 +123,48 @@ const statusTitles: Record<Schemas["ApiStatus"], string> = {
   ready: "Ready, with a remark",
   waiting: "Waiting for the cluster",
   error: "This API is in error",
-  withdrawing: "Being withdrawn",
-  deleting: "Being deleted",
+  withdrawing: "Waiting for the cluster",
+  deleting: "Waiting for the cluster",
 };
 
 const withoutReason: Partial<Record<Schemas["ApiStatus"], string>> = {
   waiting: "The cluster has not caught up yet. Nothing to do for now.",
   error: "The cluster gave no cause.",
-  withdrawing: "The API may still answer until the cluster has caught up.",
-  deleting: "It stays listed until route and protection are gone.",
 };
+
+const section = "text-xl font-semibold tracking-[-0.015em]";
+
+/** The way back for an API whose route was taken away: two steps, in order. */
+function OpenAgain({ api, form, deploy }: Props) {
+  return (
+    <section aria-labelledby="open-again" className="flex flex-col gap-4">
+      <h2 id="open-again" className={section}>
+        Open it again
+      </h2>
+      <ol className="flex flex-col">
+        <li className="flex flex-col gap-2 border-t py-4">
+          <strong className="font-semibold">1. Remove the cause</strong>
+          <div className="max-w-[70ch] text-text-2">
+            {api.reason && <ReasonDetails reason={api.reason} />}
+          </div>
+        </li>
+        <li className="flex flex-wrap items-center justify-between gap-4 border-t py-4">
+          <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-1">
+            <strong className="font-semibold">
+              2. Deploy {api.name} again
+            </strong>
+            {api.pendingChanges && (
+              <span className="text-text-2">
+                This also deploys the saved changes listed below.
+              </span>
+            )}
+          </div>
+          <DeployButton api={api} form={form} deploy={deploy} />
+        </li>
+      </ol>
+    </section>
+  );
+}
 
 function Status(props: Props) {
   const { api, outdated } = props;
@@ -134,18 +172,27 @@ function Status(props: Props) {
   if (!status || (status === "ready" && !reason)) {
     return null;
   }
+  if (isStopped(api)) {
+    return <OpenAgain {...props} />;
+  }
+  // The sentence of the page already says it.
+  if (!reason && (status === "withdrawing" || status === "deleting")) {
+    return null;
+  }
   const title = statusTitles[status];
   return (
-    <Notice
-      tone={status === "error" ? "error" : "warning"}
-      title={outdated ? `At the last read: ${title.toLowerCase()}` : title}
-    >
-      {reason ? (
-        <ReasonDetails reason={reason} />
-      ) : (
-        <p>{withoutReason[status]}</p>
-      )}
-    </Notice>
+    <section aria-labelledby="cause" className="flex flex-col gap-2">
+      <h2 id="cause" className={section}>
+        {outdated ? `At the last read: ${title.toLowerCase()}` : title}
+      </h2>
+      <div className="max-w-[70ch] text-text-2">
+        {reason ? (
+          <ReasonDetails reason={reason} />
+        ) : (
+          <p>{withoutReason[status]}</p>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -171,9 +218,6 @@ function Warnings({ api }: Props) {
 function Blockers({ api }: Props) {
   return (
     <>
-      <p className="border-t px-5 py-3 text-[13px] font-medium">
-        What is missing or prevents a deploy
-      </p>
       <ReasonList
         label="Deploy blockers"
         reasons={api.deployBlockers}
@@ -265,7 +309,7 @@ function Pending(props: Props) {
           ]}
         />
       ) : (
-        <p className="border-t px-5 py-3 text-[13px]">
+        <p className="border-t px-(--row-x,0px) py-3 text-[13px]">
           The draft differs from the deployed version.
         </p>
       )}
@@ -287,7 +331,7 @@ function Draft(props: Props) {
   const complete = api.deployBlockers.length === 0;
   return (
     <Box
-      title={api.status ? "Draft" : "Draft, not exposed"}
+      title={complete ? "Before you deploy" : "What prevents a deploy"}
       description={
         complete
           ? outdated
@@ -301,162 +345,103 @@ function Draft(props: Props) {
   );
 }
 
-function Hop({ label, children }: { label: string; children: ReactNode }) {
+function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="min-w-0 border-t px-5 py-4 md:border-l md:first:border-l-0">
-      <dt className="text-[13px] text-muted-foreground">{label}</dt>
-      <dd className="mt-1 break-words">{children}</dd>
+    <div className="flex min-w-0 max-w-[40ch] flex-col gap-0.5">
+      <dt className="text-sm text-text-3">{label}</dt>
+      <dd className="font-medium wrap-anywhere">{children}</dd>
     </div>
   );
 }
 
-const mono = "block font-mono text-[13px] break-all";
-const note = "block text-[13px] text-muted-foreground";
+const note = "block text-[13px] font-normal text-text-3";
 
-/** Address, protection and backend, of what is deployed or else drafted. */
-function Route({ api, outdated, gateways }: Props) {
-  const spec = (api.deployed && api.deployedSpec) || api.draft;
+/** What the path does not draw: who may pass, how often, and the rest. */
+function Facts({ api, gateways }: Props) {
+  const spec = shownSpec(api);
   const { address, backend, protection, rateLimit } = spec;
   const gateway = gatewayKey(address?.gateway);
   const offered = gateways && capabilitiesFor(gateways, gateway);
   const limits = rateLimit || (offered && offered.rateLimitUnits.length > 0);
-  const external = backend?.type === "external";
-  const target = external ? backend?.external : backend?.service;
-  const host =
-    backend?.type === "external"
-      ? backend.external?.host
-      : backend?.service?.name &&
-        [backend.service.name, backend.service.namespace]
-          .filter(Boolean)
-          .join(".");
   return (
-    <Box
-      title="Route"
-      description={
-        api.deployed
-          ? "As of the deployed version."
-          : "As it would be after a deploy."
-      }
-      footer={
-        <span className="mr-auto">
-          {gateway ? `Gateway ${gateway}` : "No Gateway chosen"}
-        </span>
-      }
-    >
-      <dl className="grid md:grid-cols-3">
-        <Hop label="Address">
-          <span className={mono}>{formatAddress(address) ?? "Not set"}</span>
-          {api.url && (
-            <span className={note}>
-              {outdated
-                ? "Address to call at the last read"
-                : "Address to call"}
-              <span className="block font-mono break-all">{api.url}</span>
-            </span>
+    <dl aria-label="Settings" className="flex flex-wrap gap-x-12 gap-y-4">
+      <Fact label="At the gate">
+        {protection === "public"
+          ? "Public, no Key is asked for"
+          : "A Key is required"}
+      </Fact>
+      {limits && (
+        <Fact label="Limit">
+          {rateLimit
+            ? `${rateLimit.requests} requests per ${rateLimit.unit}`
+            : "No rate limit"}
+          {rateLimit && offered?.rateLimitPerReplica && (
+            <span className={note}>Counted by each proxy replica.</span>
           )}
-        </Hop>
-        <Hop label="Protection">
-          <span className="block">
-            {protection === "public" ? "Public" : "Protected"}
-          </span>
+        </Fact>
+      )}
+      <Fact label="Gateway">{gateway || "None chosen"}</Fact>
+      {backend?.type === "external" && backend.external && (
+        <Fact label="To the Backend">
+          {backend.external.tls === false ? "Without TLS" : "With TLS"}
           <span className={note}>
-            {protection === "public"
-              ? "Answers without a key."
-              : "Only Consumers with an Access."}
+            No credentials are sent. Varco does not check that the host answers.
           </span>
-          {limits && (
-            <span className={note}>
-              {rateLimit
-                ? `${rateLimit.requests} requests per ${rateLimit.unit}`
-                : "No rate limit"}
-              {rateLimit && offered?.rateLimitPerReplica && (
-                <span className="block">Counted by each proxy replica.</span>
-              )}
-            </span>
-          )}
-        </Hop>
-        <Hop label={external ? "External backend" : "Backend"}>
-          <span className={mono}>
-            {host
-              ? `${host}${target?.port ? `:${target.port}` : ""}`
-              : "Not set"}
-          </span>
-          {external && backend?.external && (
-            <span className={note}>
-              {backend.external.tls === false ? "Without TLS" : "With TLS"}
-              <span className="block">
-                No credentials are sent. Varco does not check that the host
-                answers.
-              </span>
-            </span>
-          )}
-          {spec.rewritePrefix && (
-            <span className={note}>
-              Prefix rewritten to {spec.rewritePrefix}
-            </span>
-          )}
-          {spec.timeoutSeconds && (
-            <span className={note}>Timeout {spec.timeoutSeconds} s</span>
-          )}
-        </Hop>
-      </dl>
-    </Box>
+        </Fact>
+      )}
+      {spec.rewritePrefix && (
+        <Fact label="Prefix rewritten to">{spec.rewritePrefix}</Fact>
+      )}
+      {spec.timeoutSeconds && (
+        <Fact label="Timeout">{spec.timeoutSeconds} s</Fact>
+      )}
+    </dl>
   );
 }
 
-function Callers({ api }: Props) {
-  const protection = ((api.deployed && api.deployedSpec) || api.draft)
-    .protection;
-  const row = "border-t px-5 py-3 text-[13px]";
+/** The command that calls the API, once there is something to call. */
+function CallIt({ api, outdated }: Props) {
+  if (!api.url || !api.deployed || isStopped(api)) {
+    return null;
+  }
+  const open = shownSpec(api).protection === "public";
   return (
-    <Box
-      title="Who can call it"
-      footer={
-        <>
-          <Link to={{ search: "?tab=access" }} className={cn(link, "py-1")}>
-            Accesses
-          </Link>
-          <Link to="/consumers" className={cn(link, "py-1")}>
-            Consumers
-          </Link>
-        </>
-      }
-    >
-      {protection === "public" ? (
-        <p className={row}>Anyone, without a key.</p>
-      ) : api.access.length === 0 ? (
-        <p className={row}>No Consumer has an Access.</p>
-      ) : (
-        <ul aria-label="Consumers with an Access">
-          {api.access.map((access) => (
-            <li
-              key={access.consumerName}
-              className={cn(row, "flex flex-wrap justify-between gap-2")}
-            >
-              <span className="min-w-0 break-words">{access.consumerName}</span>
-              <span className="text-muted-foreground">
-                {access.keys.length === 1
-                  ? "1 key"
-                  : `${access.keys.length} keys`}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Box>
+    <section aria-labelledby="call-it" className="flex flex-col gap-3">
+      <h2 id="call-it" className={section}>
+        Call it
+      </h2>
+      <CodeBlock
+        label={outdated ? "Shell, address at the last read" : "Shell"}
+        text={open ? `curl "${api.url}"` : callExample(api.url, "$VARCO_KEY")}
+      />
+    </section>
   );
 }
 
 export function Overview(props: Props) {
+  const { api, outdated, gateways } = props;
   return (
     <>
       <Unsaved {...props} />
+      <div className="flex flex-col gap-5">
+        {api.previousAddress ? (
+          <AddressChangePanel
+            api={api}
+            outdated={outdated}
+            gateways={gateways}
+            withCause={false}
+          />
+        ) : (
+          <ApiPath api={api} outdated={outdated} />
+        )}
+        <Facts {...props} />
+      </div>
       <Status {...props} />
       <Pending {...props} />
       <Draft {...props} />
       <Warnings {...props} />
-      <Route {...props} />
-      <Callers {...props} />
+      <AccessSection api={api} />
+      <CallIt {...props} />
     </>
   );
 }

@@ -46,6 +46,12 @@ cannot be told from the page (WCAG 1.4.11 asks 3:1). Dark `#6B7789` (3.9:1 to
 4.4:1), light `#6F8076` (3.5:1 to 4.2:1). `--border` stays for cards and
 hairlines. The Tailwind color `input` is this token.
 
+`--rail`, `--rail-hover`, `--on-rail`: the navigation of the panel is a mint
+rail, `#4ADE9B` in both modes, with dark text (11:1). The mark sits on it in a
+dark tile: its left bar is white, and white on mint is 1.7:1.
+
+`--row-current`: the open row of a list. Dark `#1C2430`, light `#D8EFE2`.
+
 ## What was not changed in the dark tokens
 
 No dark token of the design had to be corrected: text, accent, warning, danger

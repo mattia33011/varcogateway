@@ -42,6 +42,12 @@
      and outlined buttons, 3:1 against every surface (WCAG 1.4.11). --border stays
      for cards and hairlines. */
   --control-border: #6B7789;
+  /* The rail of the panel: the same mint in both modes, with dark text. */
+  --rail: #4ADE9B;
+  --rail-hover: #86EFC0;
+  --on-rail: #06140D;
+  /* The row of the list that is open. */
+  --row-current: #1C2430;
 }
 
 [data-theme="notte"] {
@@ -195,6 +201,12 @@
   --badge-public-bg: #E2EAE5;
   --code-strong: #000000;
   --control-border: #6F8076;
+  /* The rail of the panel: the same mint in both modes, with dark text. */
+  --rail: #4ADE9B;
+  --rail-hover: #86EFC0;
+  --on-rail: #06140D;
+  /* The row of the list that is open. */
+  --row-current: #D8EFE2;
 }
 
 :root {

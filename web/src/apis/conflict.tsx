@@ -28,7 +28,7 @@ export function Conflict({
     <section
       role="alert"
       aria-label="The draft changed elsewhere"
-      className="overflow-hidden rounded-lg border border-warning/50 bg-card"
+      className="overflow-hidden rounded-lg border [--row-x:1.25rem] border-warning/50 bg-card"
     >
       <div className="bg-warning-soft px-5 py-4">
         <h2 className="font-medium">The draft changed elsewhere</h2>

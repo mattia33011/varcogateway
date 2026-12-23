@@ -5,13 +5,12 @@ import { Link } from "react-router";
 
 import type { Schemas } from "@/api/client";
 import { KeyRow, Status } from "@/apis/access";
-import { IssueKey } from "@/apis/issue-key";
 import { ReasonDetails } from "@/apis/reasons";
 import { useRevokeKey } from "@/apis/use-access";
 import { accessFailure } from "@/apis/writes";
 import { Box, Notice } from "@/components/box";
-import { EditConsumer } from "@/consumers/edit-consumer";
-import { KeyLimitText, OwnerText } from "@/consumers/ownership";
+import { countedKeys } from "@/consumers/counted-keys";
+import { limitReached } from "@/consumers/look";
 
 const link = "text-primary underline-offset-4 hover:underline";
 
@@ -23,19 +22,14 @@ export function KeysBox({ consumer }: { consumer: Schemas["Consumer"] }) {
     <>
       <Box
         title="Keys"
-        description="A key is accepted by every protected API this Consumer has access to. The value is shown once, when the key is created."
-        aside={
-          <IssueKey
-            consumerName={name}
-            apiNames={consumer.apis.map(({ apiName }) => apiName)}
-            disabled={consumer.deleting}
-          >
-            Create Key
-          </IssueKey>
+        description={
+          limitReached(consumer)
+            ? `Limit reached: ${countedKeys(consumer)} of ${consumer.maxKeys} Keys.`
+            : undefined
         }
       >
         {consumer.keys.length === 0 ? (
-          <p className="border-t px-5 py-3 text-[13px] text-muted-foreground">
+          <p className="border-t px-(--row-x,0px) py-3 text-[13px] text-muted-foreground">
             This Consumer has no key. Without one it cannot call an API.
           </p>
         ) : (
@@ -55,6 +49,13 @@ export function KeysBox({ consumer }: { consumer: Schemas["Consumer"] }) {
             ))}
           </ul>
         )}
+        <div className="border-t pt-4">
+          <p className="max-w-[70ch] text-sm text-pretty text-text-2">
+            To replace a Key: create the new one, move the application to it,
+            then revoke the old one. A Key is checked at the Gateway: the
+            Backend does not see it.
+          </p>
+        </div>
       </Box>
       {revoke.isError && (
         <Notice tone="error" role="alert" title="The key was not revoked">
@@ -70,10 +71,10 @@ export function ApisBox({ consumer }: { consumer: Schemas["Consumer"] }) {
   return (
     <Box
       title="APIs"
-      description="The APIs this Consumer may call. Accesses are granted and removed on the Access tab of each API."
+      description="The APIs this Consumer may call. Accesses are granted and removed on the page of each API."
     >
       {consumer.apis.length === 0 ? (
-        <p className="border-t px-5 py-3 text-[13px] text-muted-foreground">
+        <p className="border-t px-(--row-x,0px) py-3 text-[13px] text-muted-foreground">
           No API has an Access for this Consumer yet.
         </p>
       ) : (
@@ -81,11 +82,11 @@ export function ApisBox({ consumer }: { consumer: Schemas["Consumer"] }) {
           {consumer.apis.map((item) => (
             <li
               key={item.apiName}
-              className="flex flex-wrap items-start justify-between gap-3 border-t px-5 py-3 text-[13px]"
+              className="flex flex-wrap items-start justify-between gap-3 border-t px-(--row-x,0px) py-3 text-[13px]"
             >
               <div className="flex min-w-0 flex-col gap-1">
                 <Link
-                  to={`/apis/${item.apiName}?tab=access`}
+                  to={`/apis/${item.apiName}`}
                   className={`${link} py-1 font-medium break-all`}
                 >
                   {item.apiName}
@@ -99,32 +100,6 @@ export function ApisBox({ consumer }: { consumer: Schemas["Consumer"] }) {
           ))}
         </ul>
       )}
-    </Box>
-  );
-}
-
-/** Who owns a Consumer and how many Keys it may hold. */
-export function OwnerBox({ consumer }: { consumer: Schemas["Consumer"] }) {
-  return (
-    <Box
-      title="Owner and Key limit"
-      description="A Consumer made by an Operator has no owner and no Key limit. The limit applies only once it has an owner."
-      aside={<EditConsumer consumer={consumer} />}
-    >
-      <dl className="border-t text-[13px]">
-        <div className="flex flex-wrap items-start justify-between gap-3 px-5 py-3">
-          <dt className="font-medium">Owner</dt>
-          <dd className="min-w-0">
-            <OwnerText consumer={consumer} />
-          </dd>
-        </div>
-        <div className="flex flex-wrap items-start justify-between gap-3 border-t px-5 py-3">
-          <dt className="font-medium">Key limit</dt>
-          <dd>
-            <KeyLimitText consumer={consumer} />
-          </dd>
-        </div>
-      </dl>
     </Box>
   );
 }

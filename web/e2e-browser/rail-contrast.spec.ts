@@ -3,17 +3,15 @@
 
 import { expect } from "@playwright/test";
 
-import { chooseTheme, open, settle, sizeOf, test, themes } from "./support";
+import { chooseTheme, open, settle, test, themes } from "./support";
 
 /**
- * axe cannot decide the colors of the items of the sidebar: the count of each
- * one is drawn over its link, and it answers "incomplete" for the label of the
- * active page. The WCAG formula is applied here to what the browser computed.
+ * axe cannot decide the colors of the items of the rail where a count is drawn
+ * over the link: it answers "incomplete". The WCAG formula is applied here to what the browser computed.
  */
 test.describe("contrast of the navigation, measured here", () => {
   for (const theme of themes) {
     test(`${theme} theme`, async ({ page }) => {
-      test.skip(sizeOf(page) !== "1280", "the sidebar is a drawer on a phone");
       await chooseTheme(page, theme);
       await open(page, "/consumers");
       await expect(
@@ -59,17 +57,17 @@ test.describe("contrast of the navigation, measured here", () => {
         return [...document.querySelectorAll("nav[aria-label='Main'] li")].map(
           (item) => {
             const link = item.querySelector("a")!;
-            const badge = item.querySelector("[data-sidebar='menu-badge']");
+            const badge = item.querySelector("[data-count]");
             return {
               label: link.textContent,
-              active: link.getAttribute("data-active"),
+              active: link.getAttribute("aria-current"),
               label_ratio: ratio(link.querySelector("span")!, link),
-              badge_ratio: badge ? ratio(badge, link) : null,
+              badge_ratio: badge ? ratio(badge, badge) : null,
             };
           },
         );
       });
-      // APIs, Consumers, History and Requests (which an approver has).
+      // APIs, Requests, Consumers and History (Requests is what an approver has).
       expect(ratios.length).toBe(4);
       for (const item of ratios) {
         expect(item.label_ratio, `${item.label} label`).toBeGreaterThanOrEqual(

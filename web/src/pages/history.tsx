@@ -1,8 +1,9 @@
 // Copyright Mattia Iaria
 // SPDX-License-Identifier: Apache-2.0
 
-import { InfoIcon, RefreshCwIcon } from "lucide-react";
+import { RefreshCwIcon } from "lucide-react";
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 
 import { ApiError } from "@/api/client";
 import { explain } from "@/api/explain";
@@ -10,8 +11,9 @@ import type { HistoryFilter } from "@/api/queries";
 import { EmptyState, Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { resourceTypeLabels, type ResourceType } from "@/history/entry";
 import { HistoryFilterForm } from "@/history/history-filter";
-import { HistoryTable } from "@/history/history-table";
+import { HistoryList } from "@/history/history-list";
 import { useHistory } from "@/history/use-history";
 
 function Loading() {
@@ -76,21 +78,19 @@ function Outdated({
   );
 }
 
-/** What the history does not hold, always in sight. */
-function Notice() {
-  return (
-    <p className="flex items-start gap-2 rounded-lg border bg-card px-5 py-3 text-[13px] text-muted-foreground">
-      <InfoIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
-      <span>
-        Only what is done through this panel is recorded. Changes made with{" "}
-        <code>kubectl</code> or git are not.
-      </span>
-    </p>
-  );
+/** The resource named in the address, as the page of an API links to it. */
+function named(params: URLSearchParams): HistoryFilter {
+  const type = params.get("resourceType");
+  return {
+    resourceType:
+      type && type in resourceTypeLabels ? (type as ResourceType) : undefined,
+    resourceName: params.get("resourceName") ?? undefined,
+  };
 }
 
 export function HistoryPage() {
-  const [filter, setFilter] = useState<HistoryFilter>({});
+  const [params] = useSearchParams();
+  const [filter, setFilter] = useState(() => named(params));
   const history = useHistory(filter);
   const { entries } = history;
   const filtered = Boolean(filter.resourceType || filter.resourceName);
@@ -122,9 +122,9 @@ export function HistoryPage() {
               : "Actions done through the panel, and logins, appear here."}
           </EmptyState>
         ) : (
-          <HistoryTable entries={entries} />
+          <HistoryList entries={entries} />
         )}
-        <div aria-live="polite" className="flex justify-center">
+        <div aria-live="polite" className="flex">
           {history.hasMore ? (
             <Button
               variant="outline"
@@ -148,11 +148,15 @@ export function HistoryPage() {
   return (
     <Page
       title="History"
-      description="Actions done through the panel, and logins. Newest first."
+      description={
+        <>
+          What was done in this panel, and who signed in. Changes made with{" "}
+          <code>kubectl</code> or git are not here.
+        </>
+      }
       actions={
         <Button
           variant="outline"
-          size="sm"
           disabled={history.refreshing}
           onClick={history.refetch}
         >
@@ -161,7 +165,6 @@ export function HistoryPage() {
         </Button>
       }
     >
-      <Notice />
       <HistoryFilterForm applied={filter} onApply={setFilter} />
       {content()}
     </Page>

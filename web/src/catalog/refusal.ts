@@ -20,7 +20,7 @@ export function refusalOfRequest(error: Error): {
   if (!problem) {
     return {
       field: undefined,
-      message: `${explain(error)} The request may have been sent: look at the Your access column before trying again.`,
+      message: `${explain(error)} The request may have been sent: look at Your applications before trying again.`,
     };
   }
   switch (problem.code) {
@@ -46,13 +46,13 @@ export function refusalOfRequest(error: Error): {
       return {
         field: undefined,
         message:
-          "This API no longer takes requests for a Key: it may be public, or being retired. Close this window; the list shows why.",
+          "This API no longer takes requests for a Key: it may be public, or being retired. This page shows why.",
       };
     case "notFound":
       return {
         field: undefined,
         message:
-          "This API is no longer in your catalog. Close this window; the list is read again.",
+          "This API is no longer in your catalog. The list is read again.",
       };
     case "validationFailed": {
       const found = problem.errors?.find(

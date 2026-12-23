@@ -1,7 +1,7 @@
 // Copyright Mattia Iaria
 // SPDX-License-Identifier: Apache-2.0
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { http, HttpResponse } from "msw";
@@ -48,8 +48,7 @@ const screens = [
   ["an API overview", "/apis/orders", "orders"],
   ["an API in error", "/apis/payments", "payments"],
   ["the configuration", "/apis/orders?tab=configuration", "orders"],
-  ["the access tab", "/apis/orders?tab=access", "orders"],
-  ["the advanced tab", "/apis/orders?tab=advanced", "orders"],
+  ["the YAML", "/apis/orders?tab=advanced", "orders"],
   ["the Consumer list", "/consumers", "Consumers"],
   ["a Consumer", "/consumers/web-shop", "web-shop"],
   ["the History", "/history", "History"],
@@ -83,7 +82,7 @@ describe.each(["dark", "light"] as const)(
         weather.status = "error";
         weather.reason = { code: "foreignPolicy", message: "Open policy." };
       });
-      await screen.findByRole("table", { name: "APIs" });
+      await screen.findByRole("region", { name: "List of APIs" });
       await screen.findByText("Counted by each proxy replica");
       expect(screen.getAllByRole("listitem").length).toBeGreaterThan(1);
       expect(await violations()).toEqual([]);
@@ -105,7 +104,7 @@ describe.each(["dark", "light"] as const)(
         await screen.findByRole("heading", {
           name: `Address change ${what}`,
         });
-        await screen.findByRole("group", { name: "Actions" });
+        await screen.findByRole("link", { name: /Edit|Close/ });
         expect(await violations()).toEqual([]);
       },
     );
@@ -120,13 +119,13 @@ describe.each(["dark", "light"] as const)(
       open("/apis", "editor", (state) => {
         state.apis = [];
       });
-      await screen.findByRole("heading", { name: "No APIs yet" });
+      await screen.findByRole("heading", { name: "No APIs yet." });
       expect(await violations()).toEqual([]);
     });
 
     it("has no automatic violations in the list for a person who can only look", async () => {
       open("/apis", "read-only");
-      await screen.findByRole("table", { name: "APIs" });
+      await screen.findByRole("region", { name: "List of APIs" });
       expect(await violations()).toEqual([]);
     });
 
@@ -145,9 +144,7 @@ describe.each(["dark", "light"] as const)(
       );
       const router = createMemoryRouter(routes, { initialEntries: ["/apis"] });
       render(<App router={router} />);
-      await screen.findByRole("heading", {
-        name: "The APIs could not be read",
-      });
+      await screen.findByText("The APIs could not be read.");
       expect(await violations()).toEqual([]);
     });
 
@@ -160,9 +157,9 @@ describe.each(["dark", "light"] as const)(
       expect(await violations()).toEqual([]);
     });
 
-    it("has no automatic violations in the Consumer table with Keys in every state", async () => {
-      open("/consumers", "key-states");
-      await screen.findByRole("link", { name: "partner-acme" });
+    it("has no automatic violations in a Consumer with Keys in every state", async () => {
+      open("/consumers/partner-acme", "key-states");
+      await screen.findByRole("list", { name: "Keys of partner-acme" });
       expect(await violations()).toEqual([]);
     });
 
@@ -171,13 +168,13 @@ describe.each(["dark", "light"] as const)(
         state.consumers.length = 0;
         state.apis.forEach((api) => (api.access = []));
       });
-      await screen.findByRole("heading", { name: "No Consumers yet" });
+      await screen.findByRole("heading", { name: "No Consumers yet." });
       expect(await violations()).toEqual([]);
     });
 
-    it("has no automatic violations when the Consumer table is read only", async () => {
+    it("has no automatic violations when the Consumer list is read only", async () => {
       open("/consumers", "read-only");
-      await screen.findByRole("link", { name: "web-shop" });
+      await screen.findByRole("link", { name: /^web-shop orders/ });
       expect(await violations()).toEqual([]);
     });
 
@@ -197,11 +194,11 @@ describe.each(["dark", "light"] as const)(
     });
 
     it("has no automatic violations with owners and limits, and in their dialog", async () => {
-      open("/consumers", "editor", (state) => {
+      open("/consumers/web-shop", "editor", (state) => {
         state.consumers[0]!.owner = "oidc:dana@example.com";
         state.consumers[0]!.maxKeys = 1;
       });
-      await screen.findByText("1 of 1 Keys");
+      await screen.findByText("Limit reached: 1 of 1 Keys.");
       expect(await violations()).toEqual([]);
       const user = userEvent.setup();
       await user.click(
@@ -220,16 +217,16 @@ describe.each(["dark", "light"] as const)(
       open("/consumers/web-shop", "editor", (state) => {
         state.consumers[0]!.owner = "oidc:dana@example.com";
       });
-      await screen.findByText("oidc:dana@example.com");
+      await screen.findByText(/Owned by oidc:dana@example.com/);
       expect(await violations()).toEqual([]);
     });
 
     it("has no automatic violations with the dialogs of the Consumer screens", async () => {
-      open("/consumers", "key-states");
+      open("/consumers/partner-acme", "key-states");
       const user = userEvent.setup();
       for (const name of [
         "New Consumer",
-        "Create Key for reporting-job",
+        "Create Key",
         "Revoke key vk_3pQx of partner-acme",
       ]) {
         await user.click(await screen.findByRole("button", { name }));
@@ -249,28 +246,32 @@ describe.each(["dark", "light"] as const)(
     });
 
     it("has no automatic violations in the catalog of a Developer", async () => {
-      open("/apis", "developer");
-      await screen.findByRole("table", { name: /^APIs you can see/ });
-      // Granted, pending and rejected applications, and an API being retired.
-      await screen.findByText(/Shipping is internal for now/);
+      const router = open("/apis", "developer");
+      await screen.findByRole("list", { name: "You can call" });
       expect(await violations()).toEqual([]);
+      // Granted and pending, rejected, Public, and not asked for yet.
+      for (const name of ["orders", "shipping", "catalog", "payments"]) {
+        await act(() => router.navigate(`/apis/${name}`));
+        await screen.findByRole("heading", { level: 1, name });
+        expect(await violations()).toEqual([]);
+      }
     });
 
     it("has no automatic violations in the catalog with an API that takes no request", async () => {
-      open("/apis", "developer", (state) => {
+      open("/apis/legacy", "developer", (state) => {
         const legacy = state.apis.find(({ name }) => name === "legacy")!;
         legacy.deployedSpec = {
           ...(legacy.deployedSpec ?? legacy.draft),
           protection: "protected",
         };
       });
-      await screen.findByText(/being retired/, { selector: "p" });
+      await screen.findByText(/being retired/);
       expect(await violations()).toEqual([]);
     });
 
     it("has no automatic violations in the empty and filtered catalog", async () => {
       open("/apis?q=nothing-like-this", "developer");
-      await screen.findByRole("heading", { name: "No APIs match" });
+      await screen.findByText(/^No API matches/);
       expect(await violations()).toEqual([]);
     });
 
@@ -278,7 +279,7 @@ describe.each(["dark", "light"] as const)(
       open("/apis", "developer", (state) => {
         state.visibleApis = ["no-such-api"];
       });
-      await screen.findByRole("heading", { name: "No APIs to show yet" });
+      await screen.findByRole("heading", { name: "No APIs to show yet." });
       expect(await violations()).toEqual([]);
     });
 
@@ -297,21 +298,19 @@ describe.each(["dark", "light"] as const)(
       );
       const router = createMemoryRouter(routes, { initialEntries: ["/apis"] });
       render(<App router={router} />);
-      await screen.findByRole("heading", {
-        name: "The APIs could not be read",
-      });
+      await screen.findByText("The APIs could not be read.");
       expect(await violations()).toEqual([]);
     });
 
     it("has no automatic violations in My applications, with its Keys open", async () => {
-      open("/applications", "developer");
-      const user = userEvent.setup();
-      await screen.findByRole("table", { name: /^Your access requests/ });
-      for (const name of ["checkout-web", "mobile-app", "partner-sync"]) {
-        await user.click(await screen.findByRole("button", { name }));
-      }
-      await screen.findByRole("list", { name: "Keys of checkout-web" });
+      const router = open("/applications", "developer");
+      await screen.findByRole("list", { name: "Rejected" });
       expect(await violations()).toEqual([]);
+      for (const name of ["checkout-web", "mobile-app", "partner-sync"]) {
+        await act(() => router.navigate(`/applications/${name}`));
+        await screen.findByRole("heading", { level: 1, name });
+        expect(await violations()).toEqual([]);
+      }
     });
 
     it("has no automatic violations in My applications when it is empty", async () => {
@@ -321,7 +320,7 @@ describe.each(["dark", "light"] as const)(
         );
         state.requests = [];
       });
-      await screen.findByRole("heading", { name: "No applications yet" });
+      await screen.findByRole("heading", { name: "No applications yet." });
       expect(await violations()).toEqual([]);
     });
 
@@ -342,18 +341,13 @@ describe.each(["dark", "light"] as const)(
         initialEntries: ["/applications"],
       });
       render(<App router={router} />);
-      await screen.findByRole("heading", {
-        name: "Your applications could not be read",
-      });
+      await screen.findByText("The applications could not be read.");
       expect(await violations()).toEqual([]);
     });
 
     it("has no automatic violations in My applications with its dialogs and the Key shown once", async () => {
-      open("/applications", "developer");
+      open("/applications/checkout-web", "developer");
       const user = userEvent.setup();
-      await user.click(
-        await screen.findByRole("button", { name: "checkout-web" }),
-      );
       for (const name of [
         "Revoke key vk_8f3aQ of checkout-web",
         "Withdraw request of checkout-web for orders",
@@ -379,32 +373,63 @@ describe.each(["dark", "light"] as const)(
     });
 
     it("has no automatic violations in the requests of an approver", async () => {
-      open("/requests", "approver");
-      await screen.findByRole("table", { name: /^Requests for access/ });
-      // The note on what cannot be decided, a previous outcome, the pills.
+      open("/requests", "approver", (state) => {
+        // The oldest is the one that is shown: with a previous outcome.
+        state.requests = state.requests.filter(
+          ({ application, state }) =>
+            application !== "billing-portal" || state !== "pending",
+        );
+      });
       await screen.findByText(/you cannot decide/);
       await screen.findByText("Asked before:");
       expect(await violations()).toEqual([]);
     });
 
     it("has no automatic violations in the requests, decided and applying", async () => {
-      open("/requests?filter=all", "approver", (state) => {
-        const stuck = state.requests.find(
-          ({ application }) => application === "ops-dashboard",
-        )!;
-        stuck.statusReason = {
-          code: "nameInUse",
-          message: "The application name is taken.",
-        };
+      const state = createState("approver");
+      const stuck = state.requests.find(
+        ({ application }) => application === "ops-dashboard",
+      )!;
+      stuck.statusReason = {
+        code: "nameInUse",
+        message: "The application name is taken.",
+      };
+      server.use(...createHandlers(state, { settleAfter: 60_000 }));
+      const router = createMemoryRouter(routes, {
+        initialEntries: [`/requests/${stuck.id}`],
       });
-      await screen.findByRole("table", { name: /^Requests for access/ });
+      render(<App router={router} />);
+      const user = userEvent.setup();
       await screen.findByText("The application name is taken.");
+      await user.click(
+        screen.getByRole("button", { name: /^Show \d+ answer/ }),
+      );
+      expect(await violations()).toEqual([]);
+      // An answered one, then one whose answer is being applied.
+      await user.click(
+        screen.getByRole("link", { name: /^partner-sync .* for shipping/ }),
+      );
+      await screen.findByText(/^“Shipping is internal/);
+      expect(await violations()).toEqual([]);
+      await user.click(screen.getByRole("link", { name: /^stock-sync/ }));
+      await user.click(
+        await screen.findByRole("button", { name: /^Approve stock-sync/ }),
+      );
+      await user.click(
+        within(await screen.findByRole("dialog")).getByRole("button", {
+          name: "Approve",
+        }),
+      );
+      await screen.findByText("Applying approval…");
       expect(await violations()).toEqual([]);
     });
 
     it("has no automatic violations in the decision window, empty and with an error", async () => {
       open("/requests", "approver");
       const user = userEvent.setup();
+      await user.click(
+        await screen.findByRole("link", { name: /^stock-sync/ }),
+      );
       await user.click(
         await screen.findByRole("button", { name: /^Reject stock-sync/ }),
       );
@@ -434,7 +459,7 @@ describe.each(["dark", "light"] as const)(
 
     it("has no automatic violations in the empty and filtered requests", async () => {
       open("/requests?q=nothing-like-this", "approver");
-      await screen.findByRole("heading", { name: "No requests match" });
+      await screen.findByText(/^No request matches/);
       expect(await violations()).toEqual([]);
     });
 
@@ -442,7 +467,7 @@ describe.each(["dark", "light"] as const)(
       open("/requests", "approver", (state) => {
         state.requests = [];
       });
-      await screen.findByRole("heading", { name: "No requests yet" });
+      await screen.findByRole("heading", { name: "No requests yet." });
       expect(await violations()).toEqual([]);
     });
 
@@ -463,40 +488,30 @@ describe.each(["dark", "light"] as const)(
         initialEntries: ["/requests"],
       });
       render(<App router={router} />);
-      await screen.findByRole("heading", {
-        name: "The requests could not be read",
-      });
+      await screen.findByText("The requests could not be read.");
       expect(await violations()).toEqual([]);
     });
 
-    it("has no automatic violations in the request window, empty and with errors", async () => {
-      open("/apis", "developer");
+    it("has no automatic violations in the form that asks for access, with errors and once sent", async () => {
+      open("/apis/inventory", "developer");
       const user = userEvent.setup();
-      await user.click(
-        await screen.findByRole("button", {
-          name: "Request for another application on inventory",
+      const form = within(
+        await screen.findByRole("form", {
+          name: "Ask for access to inventory",
         }),
       );
-      const dialog = await screen.findByRole("dialog", {
-        name: "Request access to inventory",
-      });
+      const name = form.getByLabelText("Application name");
+      // A name that is not valid, then one that is in use, then a free one.
+      await user.type(name, "Bad_");
+      await form.findByRole("alert");
       expect(await violations()).toEqual([]);
-      // A name that is not valid, then one that is in use.
-      await user.type(
-        within(dialog).getByLabelText("Application name"),
-        "Bad_",
-      );
-      await within(dialog).findByRole("alert");
+      await user.clear(name);
+      await user.type(name, "billing-portal{Enter}");
+      await form.findByText(/already in use/);
       expect(await violations()).toEqual([]);
-      await user.clear(within(dialog).getByLabelText("Application name"));
-      await user.type(
-        within(dialog).getByLabelText("Application name"),
-        "billing-portal",
-      );
-      await user.click(
-        within(dialog).getByRole("button", { name: "Send request" }),
-      );
-      await within(dialog).findByText(/already in use/);
+      await user.clear(name);
+      await user.type(name, "stock-board{Enter}");
+      await screen.findByRole("status", { name: "Request sent" });
       expect(await violations()).toEqual([]);
     });
   },
@@ -519,12 +534,12 @@ describe("accessibility", () => {
     expect(screen.getByRole("main")).toHaveFocus();
   });
 
-  it("moves focus to the new page after a navigation, not after a tab change", async () => {
+  it("moves focus to the new page after a navigation, not when the settings open", async () => {
     open("/apis/orders");
     const user = userEvent.setup();
     await screen.findByRole("heading", { level: 1, name: "orders" });
-    await user.click(await screen.findByRole("link", { name: "Access" }));
-    await screen.findByRole("region", { name: "Access" });
+    await user.click(await screen.findByRole("link", { name: "Edit" }));
+    await screen.findByRole("form", { name: "Edit orders" });
     expect(screen.getByRole("heading", { level: 1 })).not.toHaveFocus();
     await user.click(screen.getByRole("link", { name: "Consumers" }));
     const title = await screen.findByRole("heading", {
@@ -556,7 +571,7 @@ describe.each(["dark", "light"] as const)(
     it("has no automatic violations on the No access screen", async () => {
       open("/apis", "no-access");
       await screen.findByRole("heading", { level: 1, name: "No access" });
-      expect(screen.getByRole("list", { name: "Groups" })).toBeInTheDocument();
+      expect(screen.getByLabelText("Your identity")).toBeInTheDocument();
       expect(await violations()).toEqual([]);
     });
 
@@ -639,7 +654,6 @@ describe.each(["dark", "light"] as const)(
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
       );
 
-      await user.click(screen.getByRole("link", { name: "Advanced" }));
       await user.click(
         await screen.findByRole("button", { name: "Delete API" }),
       );

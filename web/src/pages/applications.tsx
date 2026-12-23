@@ -1,251 +1,300 @@
 // Copyright Mattia Iaria
 // SPDX-License-Identifier: Apache-2.0
 
-import { useId, useState } from "react";
-import { Link } from "react-router";
+import { useState } from "react";
+import { Link, useParams } from "react-router";
 
 import type { Schemas } from "@/api/client";
 import { explain } from "@/api/explain";
 import { useRevokeKey } from "@/apis/use-access";
-import { ApplicationsTable } from "@/applications/applications-table";
+import { ApplicationDetail } from "@/applications/application-detail";
+import {
+  lookOf,
+  needsYou,
+  selectApplications,
+  selectRequests,
+} from "@/applications/look";
 import { revokeFailure, withdrawFailure } from "@/applications/refusal";
-import { RequestsTable } from "@/applications/requests-table";
 import {
   useApplications,
   useMyRequests,
   useWithdrawRequest,
 } from "@/applications/use-applications";
+import { BackTo } from "@/components/back-to";
 import { Notice } from "@/components/box";
+import {
+  ListAndDetail,
+  ListGroup,
+  ListHome,
+  ListMessage,
+  ListOutdated,
+  ListPending,
+  ListRow,
+  ListSearch,
+  Need,
+  Needs,
+  NoMatch,
+} from "@/components/list-pane";
 import { EmptyState, Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { useListSearch } from "@/hooks/use-list-search";
 
-const link = "text-primary underline-offset-4 hover:underline";
-
-function Loading() {
-  return (
-    <div role="status" className="flex flex-col gap-3">
-      <span className="sr-only">Loading your applications…</span>
-      {[0, 1, 2].map((row) => (
-        <Skeleton key={row} className="h-16 rounded-lg" />
-      ))}
-    </div>
-  );
-}
-
-function Retry({ onRetry }: { onRetry: () => void }) {
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      className="text-foreground"
-      onClick={onRetry}
-    >
-      Try again
-    </Button>
-  );
-}
-
-function Failure({ error, onRetry }: { error: Error; onRetry: () => void }) {
-  return (
-    <div role="alert">
-      <EmptyState title="Your applications could not be read">
-        <p className="mb-4 break-words">{explain(error)}</p>
-        <Retry onRetry={onRetry} />
-      </EmptyState>
-    </div>
-  );
-}
-
-function Outdated({
-  error,
-  onRetry,
-}: {
-  error: Error | null;
-  onRetry: () => void;
-}) {
-  return (
-    <div
-      role="status"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/50 bg-warning-soft px-5 py-3"
-    >
-      <p className="min-w-0 break-words">
-        {error
-          ? `The list could not be read again: ${explain(error)} What is shown may be out of date.`
-          : "What is shown may be out of date."}
-      </p>
-      <Retry onRetry={onRetry} />
-    </div>
-  );
-}
+type Application = Schemas["Application"];
+type Request = Schemas["AccessRequest"];
 
 /** What to do when there is nothing yet, and why an application may be missing. */
-function NothingYet() {
+const NothingYet = () => (
+  <>
+    <p>
+      Ask for access to an API in{" "}
+      <Link
+        to="/apis"
+        className="font-medium text-primary underline underline-offset-4"
+      >
+        the catalog
+      </Link>
+      . When a request is approved, its application is here: create your first
+      Key then.
+    </p>
+    <p>
+      Applications are tied to the email of your login. If your email changed,
+      they are not listed: ask an Operator to assign them to your new email.
+    </p>
+  </>
+);
+
+function Home({ applications }: { applications: Application[] }) {
+  const count = applications.length;
+  const waiting = applications.filter(needsYou);
+  if (count === 0) {
+    return (
+      <ListHome title="No applications yet.">
+        <div className="-mt-5 flex max-w-[60ch] flex-col gap-3 text-lg text-pretty text-text-2">
+          <NothingYet />
+        </div>
+      </ListHome>
+    );
+  }
   return (
-    <EmptyState title="No applications yet">
-      <p>
-        Ask for access to an API in the{" "}
-        <Link to="/apis" className={link}>
-          catalog
-        </Link>
-        . When a request is approved, its application is here: create your first
-        Key then.
+    <ListHome
+      title={
+        count === 1
+          ? "You have 1 application."
+          : `You have ${count} applications.`
+      }
+    >
+      <p className="-mt-5 max-w-[60ch] text-lg text-pretty text-text-2">
+        Open one to see the APIs it can call and its Keys. A Key is shown once,
+        when you create it.
       </p>
-      <p className="mt-2">
-        Applications are tied to the email of your login. If your email changed,
-        they are not listed: ask an Operator to assign them to your new email.
-      </p>
-    </EmptyState>
+      {waiting.length > 0 && (
+        <Needs outdated={false}>
+          {waiting.map((application) => {
+            const { gate } = lookOf(application);
+            const { name, accesses, keys } = application;
+            return (
+              <Need
+                key={name}
+                to={`/applications/${name}`}
+                gate={gate}
+                name={name}
+                word={gate === "error" ? "in error" : "no Key yet"}
+              >
+                {keys.length === 0
+                  ? `It has access to ${accesses.map(({ apiName }) => apiName).join(", ")}: create your first Key.`
+                  : "A Key or an access is not accepted yet. If it does not recover, ask an Operator."}
+              </Need>
+            );
+          })}
+        </Needs>
+      )}
+    </ListHome>
   );
 }
 
-function Section({
-  title,
-  children,
-}: {
-  title: string;
-  children: React.ReactNode;
-}) {
-  const id = useId();
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-3">
-      <h2 id={id} className="text-base font-semibold tracking-tight">
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
-}
-
+/** The applications of the person and, next to them, the one that is open. */
 export function ApplicationsPage() {
+  const { applicationName } = useParams();
+  const onList = applicationName === undefined;
   const { applications, error, failed, outdated, refetch } = useApplications();
   const mine = useMyRequests();
   const revoke = useRevokeKey();
   const withdraw = useWithdrawRequest();
+  const [search, setSearch] = useListSearch(onList);
   // Withdrawals accepted by the server and not applied yet: they still read as
   // pending until the controller confirms them.
   const [withdrawn, setWithdrawn] = useState<ReadonlySet<string>>(new Set());
 
-  const requests: Schemas["AccessRequest"][] | undefined = mine.requests;
-  const pendingApis = (application: string) =>
-    (requests ?? [])
-      .filter(
-        (item) =>
-          item.state === "pending" &&
-          item.application === application &&
-          !withdrawn.has(item.id) &&
-          !applications
-            ?.find(({ name }) => name === application)
-            ?.accesses.some(({ apiName }) => apiName === item.apiName),
-      )
-      .map(({ apiName }) => apiName);
+  const requests: Request[] = mine.requests ?? [];
+  const known = (name: string) =>
+    applications?.some((application) => application.name === name);
 
-  function content() {
+  function list() {
     if (!applications) {
-      return error ? <Failure error={error} onRetry={refetch} /> : <Loading />;
+      return (
+        <ListPending what="applications" error={error} onRetry={refetch} />
+      );
     }
-    const nothing =
-      applications.length === 0 &&
-      requests !== undefined &&
-      requests.length === 0;
+    const yours = selectApplications(applications, search);
+    const found = selectRequests(requests, search);
+    const groups = [
+      {
+        title: "Waiting for an answer",
+        word: "Pending",
+        gate: "waiting" as const,
+        items: found.filter(({ state }) => state === "pending"),
+      },
+      {
+        title: "Rejected",
+        word: "Rejected",
+        gate: "error" as const,
+        items: found.filter(({ state }) => state === "rejected"),
+      },
+    ].filter(({ items }) => items.length > 0);
+    const some = applications.length + requests.length > 0;
     return (
       <>
         {outdated && (
-          <Outdated error={failed ? error : null} onRetry={refetch} />
+          <ListOutdated error={failed ? error : null} onRetry={refetch} />
         )}
-        {revoke.isError && (
-          <Notice tone="error" role="alert" title="The Key was not revoked">
-            <p>{revokeFailure(revoke.error)}</p>
-          </Notice>
+        {some && (
+          <ListSearch
+            label="Find an application"
+            value={search}
+            onChange={setSearch}
+          />
         )}
-        {withdraw.isError && (
-          <Notice
-            tone="error"
-            role="alert"
-            title="The request was not withdrawn"
-          >
-            <p>{withdrawFailure(withdraw.error)}</p>
-          </Notice>
+        {applications.length === 0 && !search.trim() && (
+          <ListMessage role="status">
+            <p className="font-medium">No applications yet.</p>
+            <NothingYet />
+          </ListMessage>
         )}
-        {nothing ? (
-          <NothingYet />
-        ) : (
-          <>
-            <Section title="Applications">
-              {applications.length === 0 ? (
-                <EmptyState title="No application yet">
-                  Create your first Key once a request is approved. Applications
-                  are tied to the email of your login: if it changed, ask an
-                  Operator to assign them to your new email.
-                </EmptyState>
-              ) : (
-                <ApplicationsTable
-                  applications={applications}
-                  pendingApis={pendingApis}
-                  revoking={
-                    revoke.isPending
-                      ? {
-                          application: revoke.variables.consumerName,
-                          keyId: revoke.variables.keyId,
-                        }
-                      : undefined
-                  }
-                  onRevoke={(application, keyId) => {
-                    revoke.reset();
-                    revoke.mutate({ consumerName: application, keyId });
-                  }}
-                />
-              )}
-            </Section>
-            <Section title="My requests">
-              {!requests ? (
-                mine.error ? (
-                  <Notice
-                    tone="error"
-                    role="alert"
-                    title="Your requests could not be read"
-                  >
-                    <p>{explain(mine.error)}</p>
-                    <div>
-                      <Retry onRetry={mine.refetch} />
-                    </div>
-                  </Notice>
-                ) : (
-                  <Skeleton className="h-16 rounded-lg" />
-                )
-              ) : requests.length === 0 ? (
-                <p className="text-[13px] text-muted-foreground">
-                  No request is waiting for a decision or was rejected.
-                </p>
-              ) : (
-                <RequestsTable
-                  requests={requests}
-                  withdrawing={withdrawn}
-                  onWithdraw={(requestId) => {
-                    withdraw.reset();
-                    withdraw.mutate(requestId, {
-                      onSuccess: () =>
-                        setWithdrawn((now) => new Set(now).add(requestId)),
-                    });
-                  }}
-                />
-              )}
-            </Section>
-          </>
+        {yours.length > 0 && (
+          <ListGroup title="Yours">
+            {yours.map((application) => (
+              <ListRow
+                key={application.name}
+                to={`/applications/${application.name}`}
+                current={application.name === applicationName}
+                name={application.name}
+                {...lookOf(application)}
+              >
+                {application.accesses
+                  .map(({ apiName }) => apiName)
+                  .join(", ") || "No API yet"}
+              </ListRow>
+            ))}
+          </ListGroup>
+        )}
+        {groups.map(({ title, word, gate, items }) => (
+          <ListGroup key={title} title={title}>
+            {items.map((request) => (
+              <ListRow
+                key={request.id}
+                to={`/applications/${request.application}`}
+                // Its application, once it exists, is the one that is open.
+                current={
+                  request.application === applicationName &&
+                  !known(request.application)
+                }
+                name={request.apiName}
+                gate={gate}
+                word={withdrawn.has(request.id) ? "Withdrawing" : word}
+              >
+                For {request.application}
+              </ListRow>
+            ))}
+          </ListGroup>
+        ))}
+        {mine.error && !mine.requests && (
+          <ListMessage role="alert">
+            <p>
+              <strong className="font-semibold">
+                Your requests could not be read.
+              </strong>{" "}
+              {explain(mine.error)}
+            </p>
+            <Button variant="outline" onClick={mine.refetch}>
+              Try again
+            </Button>
+          </ListMessage>
+        )}
+        {some && yours.length + found.length === 0 && (
+          <NoMatch
+            what="application"
+            search={search}
+            onClear={() => setSearch("")}
+          />
         )}
       </>
     );
   }
 
+  function detail(name: string) {
+    const application = applications?.find((item) => item.name === name);
+    const asked = requests.filter((item) => item.application === name);
+    const above = <BackTo to="/applications">My applications</BackTo>;
+    if (!application && asked.length === 0) {
+      return (
+        <Page title={name} above={above}>
+          {applications && (mine.requests ?? mine.error) && (
+            <EmptyState title="You have no application with this name">
+              <NothingYet />
+            </EmptyState>
+          )}
+        </Page>
+      );
+    }
+    return (
+      <ApplicationDetail
+        key={name}
+        name={name}
+        application={application}
+        requests={asked}
+        above={above}
+        withdrawing={withdrawn}
+        onWithdraw={(requestId) => {
+          withdraw.reset();
+          withdraw.mutate(requestId, {
+            onSuccess: () => setWithdrawn((now) => new Set(now).add(requestId)),
+          });
+        }}
+        revoking={revoke.isPending ? revoke.variables.keyId : undefined}
+        onRevoke={(keyId) => {
+          revoke.reset();
+          revoke.mutate({ consumerName: name, keyId });
+        }}
+      >
+        {revoke.isError && revoke.variables.consumerName === name && (
+          <Notice tone="error" role="alert" title="The Key was not revoked">
+            <p>{revokeFailure(revoke.error)}</p>
+          </Notice>
+        )}
+        {withdraw.isError &&
+          asked.some(({ id }) => id === withdraw.variables) && (
+            <Notice
+              tone="error"
+              role="alert"
+              title="The request was not withdrawn"
+            >
+              <p>{withdrawFailure(withdraw.error)}</p>
+            </Notice>
+          )}
+      </ApplicationDetail>
+    );
+  }
+
   return (
-    <Page
+    <ListAndDetail
       title="My applications"
-      description={
-        applications &&
-        "The applications you own, the APIs they can call and their Keys. A Key is shown once, when you create it."
-      }
+      label="List of your applications"
+      onList={onList}
+      list={list()}
     >
-      {content()}
-    </Page>
+      {onList
+        ? applications && <Home applications={applications} />
+        : detail(applicationName)}
+    </ListAndDetail>
   );
 }

@@ -30,25 +30,16 @@ interface Screen {
 const dialog = (page: Page) => page.getByRole("dialog");
 
 const screens: Screen[] = [
-  // The list, with the banner of a policy of others.
+  // The list, and next to it what needs a person.
   { name: "list", path: "/apis", heading: "APIs" },
-  {
-    name: "list filtered to needs attention",
-    path: "/apis",
-    heading: "APIs",
-    prepare: async (page) => {
-      await page
-        .getByRole("group", { name: "Filter" })
-        .getByRole("button", { name: /Needs attention/ })
-        .click();
-    },
-  },
   {
     name: "list search without a match",
     path: "/apis",
     heading: "APIs",
     prepare: async (page) => {
-      await page.getByLabel("Search APIs").fill("nothing-like-this");
+      await page
+        .getByRole("searchbox", { name: "Find an API" })
+        .fill("nothing-like-this");
     },
   },
   {
@@ -73,18 +64,29 @@ const screens: Screen[] = [
     heading: "orders-next",
   },
   {
-    name: "api configuration",
+    name: "api edit",
     path: "/apis/orders?tab=configuration",
     heading: "orders",
   },
   {
-    name: "api configuration pending changes",
+    name: "api edit pending changes",
     path: "/apis/payments?tab=configuration",
     heading: "payments",
   },
-  { name: "api access", path: "/apis/orders?tab=access", heading: "orders" },
   {
-    name: "api advanced",
+    name: "api keys of a consumer",
+    path: "/apis/orders",
+    heading: "orders",
+    prepare: async (page) => {
+      await page.getByRole("button", { name: "Manage web-shop" }).click();
+      await expect(
+        page.getByRole("list", { name: "Keys of web-shop" }),
+      ).toBeVisible();
+    },
+  },
+  { name: "api public", path: "/apis/catalog", heading: "catalog" },
+  {
+    name: "api yaml",
     path: "/apis/orders?tab=advanced",
     heading: "orders",
   },
@@ -252,7 +254,7 @@ const screens: Screen[] = [
   },
   {
     name: "dialog grant access",
-    path: "/apis/orders?tab=access",
+    path: "/apis/orders",
     heading: "orders",
     prepare: async (page) => {
       await page.getByRole("button", { name: "Grant access" }).first().click();
@@ -261,7 +263,7 @@ const screens: Screen[] = [
   },
   {
     name: "dialog add key to an api",
-    path: "/apis/orders?tab=access",
+    path: "/apis/orders",
     heading: "orders",
     prepare: async (page) => {
       await page.getByRole("button", { name: "Add key" }).first().click();
@@ -270,7 +272,7 @@ const screens: Screen[] = [
   },
   {
     name: "dialog delete api",
-    path: "/apis/orders?tab=advanced",
+    path: "/apis/orders",
     heading: "orders",
     prepare: async (page) => {
       await page.getByRole("button", { name: "Delete API" }).click();
@@ -279,7 +281,7 @@ const screens: Screen[] = [
   },
   {
     name: "dialog withdraw api",
-    path: "/apis/orders?tab=advanced",
+    path: "/apis/orders",
     heading: "orders",
     prepare: async (page) => {
       await page.getByRole("button", { name: "Withdraw" }).click();

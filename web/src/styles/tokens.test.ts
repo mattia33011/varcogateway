@@ -188,6 +188,24 @@ const pairs: Pair[] = [
     min: 4.5,
     use: "Protected badge, avatar",
   },
+  {
+    fg: "on-rail",
+    bg: ["rail", "rail-hover"],
+    min: 4.5,
+    use: "navigation on the rail",
+  },
+  {
+    fg: "rail",
+    bg: ["on-rail"],
+    min: 4.5,
+    use: "the current page on the rail",
+  },
+  ...["text", "text-3", "accent", "warning", "danger-text"].map((fg) => ({
+    fg,
+    bg: ["row-current"],
+    min: 4.5,
+    use: "the open row of a list",
+  })),
   // UI components and marks (3:1).
   {
     fg: "control-border",

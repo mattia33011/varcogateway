@@ -10,8 +10,8 @@ import { ApiError, type Schemas } from "@/api/client";
 import { backendServicesQuery } from "@/api/queries";
 import { capabilitiesFor, findGateway } from "@/apis/capabilities";
 import { Conflict } from "@/apis/conflict";
-import { configurationForm } from "@/apis/header-actions";
-import { formatAddress } from "@/apis/list";
+import { DeployButton } from "@/apis/deploy-actions";
+import { formatAddress, formatBackend } from "@/apis/list";
 import { ReasonDetails, ReasonList } from "@/apis/reasons";
 import {
   changedFields,
@@ -21,14 +21,17 @@ import {
   fields,
   gatewayKey,
   toForm,
+  toSpec,
   validate,
   type Field,
   type FieldErrors,
   type FormValues,
 } from "@/apis/spec-form";
+import type { Deploy } from "@/apis/use-deploy";
 import type { DraftForm } from "@/apis/use-draft-form";
 import { problemCode, writeFailure } from "@/apis/writes";
 import { Box, Notice } from "@/components/box";
+import { End, Gate, Stage, Wire } from "@/components/gate";
 import { Tag } from "@/components/tag";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -221,7 +224,7 @@ function Choice({
 }
 
 const Grid = ({ children }: { children: ReactNode }) => (
-  <div className="grid items-start gap-4 border-t px-5 py-4 sm:grid-cols-2">
+  <div className="grid items-start gap-4 border-t px-(--row-x,0px) py-4 sm:grid-cols-2">
     {children}
   </div>
 );
@@ -589,6 +592,68 @@ function Protection({
   );
 }
 
+/** What is being changed, in a line: the values when there is only one. */
+function unsaved({ base, values }: NonNullable<DraftForm["edit"]>) {
+  const changed = changedFields(base, values);
+  const [field] = changed;
+  return changed.length === 1 && field
+    ? `Unsaved edits. ${fieldLabels[field]}: ${describeValue(base, field)} becomes ${describeValue(values, field)}.`
+    : `Unsaved edits. ${changed.length} changes.`;
+}
+
+/** The path as it would be with what is typed; what is not live is marked. */
+function PathPreview({
+  values,
+  deployed,
+}: {
+  values: FormValues;
+  deployed: FormValues | undefined;
+}) {
+  const spec = toSpec(values);
+  const live = deployed && toSpec(deployed);
+  const address = formatAddress(spec.address);
+  const backend = formatBackend(spec.backend);
+  const end = (label: string, now?: string, before?: string) => {
+    const changed = live !== undefined && now !== before;
+    return (
+      <End
+        label={label}
+        value={
+          now && <span className={cn(changed && "text-warning")}>{now}</span>
+        }
+      >
+        {!now && <span className="text-[13px] text-text-3">Not set</span>}
+        {changed && (
+          <span className="text-[13px] wrap-anywhere text-text-3">
+            Live now: {before ?? "none"}
+          </span>
+        )}
+      </End>
+    );
+  };
+  const wire = (now?: string, before?: string) => (
+    <Wire kind={!now || !live ? "off" : now === before ? "still" : "waiting"} />
+  );
+  const liveAddress = live && formatAddress(live.address);
+  const liveBackend = live && formatBackend(live.backend);
+  return (
+    <Stage>
+      <div className="stage-path">
+        {end("Address", address, liveAddress)}
+        {wire(address, liveAddress)}
+        <Gate
+          kind={
+            !live ? "draft" : spec.protection === "public" ? "public" : "ready"
+          }
+          className="size-20 md:size-24"
+        />
+        {wire(backend, liveBackend)}
+        {end("Backend", backend, liveBackend)}
+      </div>
+    </Stage>
+  );
+}
+
 const groups: Record<"address" | "backend" | "protection", Field[]> = {
   address: ["gateway", "host", "pathPrefix"],
   backend: [
@@ -608,11 +673,13 @@ const groups: Record<"address" | "backend" | "protection", Field[]> = {
 export function Configuration({
   api,
   form,
+  deploy,
   values,
   gateways,
 }: {
   api: Schemas["Api"];
   form: DraftForm;
+  deploy: Deploy;
   values: FormValues;
   gateways: Gateways;
 }) {
@@ -674,11 +741,10 @@ export function Configuration({
   return (
     <form
       ref={element}
-      id={configurationForm}
       noValidate
-      aria-label="Configuration"
+      aria-label={`Edit ${api.name}`}
       // Keeps a focused field clear of the bar stuck to the bottom.
-      className="flex flex-col gap-6 [&_input]:scroll-mb-24 [&_select]:scroll-mb-24"
+      className="flex flex-col gap-9 [&_input]:scroll-mb-24 [&_select]:scroll-mb-24"
       onSubmit={(event) => {
         event.preventDefault();
         setAttempted(true);
@@ -698,6 +764,7 @@ export function Configuration({
           </p>
         </Notice>
       )}
+      <PathPreview values={values} deployed={shared.deployed} />
       {deleting && (
         <Notice tone="warning" role="status">
           <p>This API is being deleted: it cannot be changed any more.</p>
@@ -717,14 +784,7 @@ export function Configuration({
         <Address form={shared} gateways={gateways} />
       </Box>
       <Box
-        title="Backend"
-        description="Where requests are forwarded."
-        aside={awaiting(groups.backend)}
-      >
-        <Backend form={shared} offered={offered} />
-      </Box>
-      <Box
-        title="Protection"
+        title="At the gate"
         description={
           offered.rateLimitUnits.length > 0
             ? "Who can call the API, and how often."
@@ -733,6 +793,13 @@ export function Configuration({
         aside={awaiting(groups.protection)}
       >
         <Protection form={shared} offered={offered} />
+      </Box>
+      <Box
+        title="Backend"
+        description="Where requests are forwarded."
+        aside={awaiting(groups.backend)}
+      >
+        <Backend form={shared} offered={offered} />
       </Box>
       {saveError && !(code === "revisionMismatch" && form.conflict) && (
         <Notice tone="error" role="alert" title="The draft was not saved">
@@ -751,14 +818,14 @@ export function Configuration({
       )}
       <div
         className={cn(
-          "flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-5 py-3",
+          "flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-raised px-5 py-3",
           // Within reach while there is something to save.
           form.edit && "sticky bottom-2 z-10 shadow-md",
         )}
       >
         <p role="status" className="min-w-0 text-[13px] text-muted-foreground">
           {form.edit
-            ? "Unsaved edits."
+            ? unsaved(form.edit)
             : form.save.data?.draftRevision === api.draftRevision
               ? "Draft saved."
               : api.deployed
@@ -769,8 +836,7 @@ export function Configuration({
           {form.edit && (
             <Button
               type="button"
-              variant="outline"
-              size="sm"
+              variant="ghost"
               disabled={form.save.isPending}
               onClick={() => {
                 form.undo();
@@ -784,13 +850,14 @@ export function Configuration({
           <ActionButton
             action="apis.update"
             type="submit"
-            size="sm"
+            variant="outline"
             disabled={
               !form.edit || form.conflict || deleting || form.save.isPending
             }
           >
             {form.save.isPending ? "Saving…" : "Save draft"}
           </ActionButton>
+          <DeployButton api={api} form={form} deploy={deploy} />
         </div>
       </div>
     </form>

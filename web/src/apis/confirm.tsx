@@ -28,6 +28,7 @@ export function Confirm({
   confirm,
   label,
   disabled,
+  quiet = false,
   onConfirm,
   children,
 }: {
@@ -39,6 +40,8 @@ export function Confirm({
   /** Names the button that opens the question, for who cannot see around it. */
   label: string;
   disabled?: boolean;
+  /** At the foot of a page: words in the danger color, without a frame. */
+  quiet?: boolean;
   onConfirm: () => void;
   children: ReactNode;
 }) {
@@ -48,8 +51,13 @@ export function Confirm({
       <DialogTrigger asChild>
         <ActionButton
           action={action}
-          variant="outline"
-          size="xs"
+          {...(quiet
+            ? {
+                variant: "ghost",
+                className:
+                  "-mr-4 md:-mr-[18px] text-destructive hover:bg-danger-soft hover:text-destructive",
+              }
+            : { variant: "outline", size: "xs" })}
           aria-label={label}
           disabled={disabled ?? false}
         >

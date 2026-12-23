@@ -56,11 +56,20 @@ function open(path: string) {
 }
 
 const dialog = () => screen.findByRole("dialog");
-/** The row of a Consumer in the table. */
-const row = async (name: string) =>
-  within(
-    (await screen.findByRole("link", { name })).closest("tr") as HTMLElement,
-  );
+const pane = () => screen.findByRole("region", { name: "List of Consumers" });
+/** The row of a Consumer in the list, which is one link. */
+const row = async (name: string) => {
+  await within(await pane()).findAllByRole("listitem");
+  const link = (await pane()).querySelector(`a[href="/consumers/${name}"]`);
+  if (!(link instanceof HTMLElement)) {
+    throw new Error(`There is no row for ${name}.`);
+  }
+  return link;
+};
+const names = async (group: string) =>
+  within(await within(await pane()).findByRole("list", { name: group }))
+    .getAllByRole("link")
+    .map((link) => link.getAttribute("href")?.slice("/consumers/".length));
 
 /** Everything a key value could be found in, outside the dialog that shows it. */
 function wheres(value: string) {
@@ -94,26 +103,82 @@ function wheres(value: string) {
 }
 
 describe("the Consumer list", () => {
-  it("shows each Consumer with its keys, its APIs and its state", async () => {
+  it("puts first what needs a person, with the word of its state", async () => {
     mock();
     open("/consumers");
-    const webShop = await row("web-shop");
-    expect(webShop.getByText("vk_3fa9…")).toBeInTheDocument();
-    expect(webShop.getByRole("link", { name: "orders" })).toHaveAttribute(
-      "href",
-      "/apis/orders?tab=access",
-    );
-    expect(webShop.getByRole("link", { name: "payments" })).toBeInTheDocument();
     // `payments` fails: the Consumer says so.
-    expect(webShop.getAllByText("Error").length).toBeGreaterThan(0);
-    const backOffice = await row("back-office");
-    expect(backOffice.getByText("orders")).toBeInTheDocument();
-    expect(backOffice.getAllByText("Active").length).toBeGreaterThan(0);
-    expect(screen.getByRole("link", { name: "web-shop" })).toHaveAttribute(
+    expect(await row("web-shop")).toHaveTextContent(
+      /^web-shop orders, payments payments in error$/,
+    );
+    expect(await row("back-office")).toHaveTextContent(
+      /^back-office orders Active$/,
+    );
+    expect(await names("Needs you")).toEqual(["web-shop"]);
+    expect(await names("Working, and new")).toEqual(["back-office"]);
+    expect(
+      screen.getByRole("heading", { name: "1 of 2 Consumers are working." }),
+    ).toBeInTheDocument();
+    const needs = within(
+      screen.getByRole("region", { name: "What needs you" }),
+    );
+    expect(needs.getByRole("link", { name: "web-shop" })).toHaveAttribute(
       "href",
       "/consumers/web-shop",
     );
-    expect(screen.getByText(/2 Consumers/)).toBeInTheDocument();
+  });
+
+  it("tells apart Keys in error, Keys that change and none", async () => {
+    mock("key-states");
+    open("/consumers");
+    expect(await row("mobile-app")).toHaveTextContent(/1 Key in error$/);
+    expect(await row("partner-acme")).toHaveTextContent(/Key changing$/);
+    expect(await row("reporting-job")).toHaveTextContent(/No Key yet$/);
+    for (const [name, gate] of [
+      ["mobile-app", "error"],
+      ["partner-acme", "waiting"],
+      ["reporting-job", "draft"],
+      ["back-office", "ready"],
+    ] as const) {
+      expect((await row(name)).querySelector("svg")).toHaveAttribute(
+        "data-gate",
+        gate,
+      );
+    }
+  });
+
+  it("searches names, owners, APIs and states, and keeps it in the address", async () => {
+    mock().consumers[1]!.owner = "oidc:lena@example.com";
+    const user = userEvent.setup();
+    const { router } = open("/consumers");
+    await row("web-shop");
+    const search = screen.getByRole("searchbox", {
+      name: "Find by name, owner or API",
+    });
+    for (const [text, group, found] of [
+      ["lena", "Working, and new", "back-office"],
+      ["payments", "Needs you", "web-shop"],
+      ["in error", "Needs you", "web-shop"],
+    ] as const) {
+      await user.clear(search);
+      await user.type(search, text);
+      expect(await names(group)).toEqual([found]);
+      expect(within(await pane()).getAllByRole("listitem")).toHaveLength(1);
+    }
+    await user.clear(search);
+    await user.type(search, "nobody");
+    expect(router.state.location.search).toBe("?q=nobody");
+    await screen.findByText("No Consumer matches “nobody”.");
+    await user.click(screen.getByRole("button", { name: "Clear the search" }));
+    expect(await names("Needs you")).toEqual(["web-shop"]);
+  });
+
+  it("keeps the list next to the Consumer that is open", async () => {
+    mock();
+    open("/consumers");
+    await userEvent.click(await row("back-office"));
+    await screen.findByRole("heading", { level: 1, name: "back-office" });
+    expect(await row("back-office")).toHaveAttribute("aria-current", "page");
+    expect(await row("web-shop")).not.toHaveAttribute("aria-current");
   });
 
   it("explains an empty list", async () => {
@@ -124,7 +189,7 @@ describe("the Consumer list", () => {
     }
     open("/consumers");
     expect(
-      await screen.findByRole("heading", { name: "No Consumers yet" }),
+      await screen.findByRole("heading", { name: "No Consumers yet." }),
     ).toBeInTheDocument();
   });
 
@@ -147,9 +212,7 @@ describe("the Consumer list", () => {
     const user = userEvent.setup();
     open("/consumers");
     expect(
-      await screen.findByRole("heading", {
-        name: "The Consumers could not be read",
-      }),
+      await screen.findByText("The Consumers could not be read."),
     ).toBeInTheDocument();
     broken = false;
     await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -203,6 +266,13 @@ describe("creating a Consumer", () => {
       await screen.findByRole("heading", { level: 1, name: "mobile-app" }),
     ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/consumers/mobile-app");
+    // The dialog is gone, though the list with its button is still there, and
+    // the new page has the focus.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { level: 1 })).toHaveFocus(),
+    );
+    expect(await row("mobile-app")).toHaveAttribute("aria-current", "page");
     expect(
       await screen.findByText(/This Consumer has no key/),
     ).toBeInTheDocument();
@@ -285,7 +355,7 @@ describe("the Consumer page", () => {
     const apis = within(screen.getByRole("list", { name: "APIs of web-shop" }));
     expect(apis.getByRole("link", { name: "orders" })).toHaveAttribute(
       "href",
-      "/apis/orders?tab=access",
+      "/apis/orders",
     );
     expect(apis.getByRole("link", { name: "payments" })).toBeInTheDocument();
     expect(apis.getByText("Error")).toBeInTheDocument();
@@ -394,7 +464,7 @@ describe("deleting a Consumer", () => {
     expect(
       await screen.findByText("This Consumer is being deleted"),
     ).toBeInTheDocument();
-    expect(await screen.findByText("Deleting")).toBeInTheDocument();
+    expect(await row("web-shop")).toHaveTextContent(/Deleting$/);
     expect(
       screen.getByRole("button", { name: "Delete the Consumer web-shop" }),
     ).toBeDisabled();
@@ -406,7 +476,7 @@ describe("deleting a Consumer", () => {
         { name: "Consumers" },
       ),
     );
-    expect((await row("web-shop")).getByText("Deleting")).toBeInTheDocument();
+    expect(await row("web-shop")).toHaveTextContent(/Deleting$/);
   });
 
   it("says the Consumer is gone once the server has removed it", async () => {
@@ -594,33 +664,14 @@ const keyChips = (list: HTMLElement) =>
     chip.getAttribute("data-key-status"),
   ]);
 
-describe("the Consumers table", () => {
-  it("shows the columns that the data has, and no last change", async () => {
-    mock();
-    open("/consumers");
-    await row("web-shop");
-    const table = within(await screen.findByRole("table"));
-    expect(
-      table.getAllByRole("columnheader").map((header) => header.textContent),
-    ).toEqual([
-      "Consumer",
-      "Owner",
-      "Key limit",
-      "Keys",
-      "APIs with access",
-      "Actions",
-    ]);
-    expect(table.getByRole("link", { name: "web-shop" })).toHaveAttribute(
-      "href",
-      "/consumers/web-shop",
-    );
-  });
-
+describe("the Keys and the APIs of a Consumer", () => {
   it("shows Keys in each real state, one with none, and the Accesses", async () => {
     mock("key-states");
     open("/consumers");
-    const acme = await row("partner-acme");
-    const list = acme.getByRole("list", { name: "Keys of partner-acme" });
+    await userEvent.click(await row("partner-acme"));
+    let list = await screen.findByRole("list", {
+      name: "Keys of partner-acme",
+    });
     const keys = within(list);
     expect(keyChips(list)).toEqual([
       ["vk_3pQx…", "active"],
@@ -642,9 +693,9 @@ describe("the Consumers table", () => {
     expect(
       keys.getByRole("button", { name: "Revoke key vk_3pQx of partner-acme" }),
     ).toBeEnabled();
-    // Its Accesses, each with its own state when it is not active.
+    // Its Accesses, each with its own state.
     const apis = within(
-      acme.getByRole("list", { name: "APIs of partner-acme" }),
+      screen.getByRole("list", { name: "APIs of partner-acme" }),
     );
     expect(apis.getAllByRole("link").map((link) => link.textContent)).toEqual([
       "orders",
@@ -653,40 +704,29 @@ describe("the Consumers table", () => {
     ]);
     expect(apis.getByText("Waiting")).toBeInTheDocument();
 
-    const mobile = await row("mobile-app");
-    expect(
-      keyChips(mobile.getByRole("list", { name: "Keys of mobile-app" })),
-    ).toEqual([
+    await userEvent.click(await row("mobile-app"));
+    list = await screen.findByRole("list", { name: "Keys of mobile-app" });
+    expect(keyChips(list)).toEqual([
       ["vk_c2Wq…", "active"],
       ["vk_Lp0d…", "error"],
     ]);
-    expect(mobile.getAllByText("Error").length).toBeGreaterThan(1);
+    expect(within(list).getByText("Error")).toBeInTheDocument();
 
-    const job = await row("reporting-job");
-    expect(job.getByText("No Key")).toBeInTheDocument();
+    await userEvent.click(await row("reporting-job"));
+    expect(await screen.findByText(/This Consumer has no key/)).toBeVisible();
     expect(
-      job.queryByRole("list", { name: "Keys of reporting-job" }),
+      screen.queryByRole("list", { name: "Keys of reporting-job" }),
     ).toBeNull();
-    expect(
-      job.getByRole("button", { name: "Create Key for reporting-job" }),
-    ).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Create Key" })).toBeEnabled();
   });
 
-  it("tells what is true of revocation, the Backend and deleting", async () => {
+  it("tells what is true of replacing a Key and of the Backend", async () => {
     mock();
-    open("/consumers");
-    await row("web-shop");
-    const notes = within(screen.getByRole("list", { name: "How Keys work" }));
+    open("/consumers/web-shop");
     expect(
-      notes.getByText(/stops working when the Gateway refuses it/),
-    ).toHaveTextContent("about 12 seconds");
-    expect(
-      notes.getByText(/header that carries the Key is not forwarded/),
-    ).toBeVisible();
-    expect(
-      notes.getByText(/revokes all the Keys of the Consumer/),
-    ).toBeVisible();
-    // The mockup said that a revoked Key gets 401 at once: it does not.
+      await screen.findByText(/To replace a Key: create the new one/),
+    ).toHaveTextContent(/the Backend does not see it/);
+    // A revoked Key does not get 401 at once: nothing says that it does.
     expect(document.body).not.toHaveTextContent("401");
     expect(document.body).not.toHaveTextContent(/immediate/i);
   });
@@ -694,7 +734,7 @@ describe("the Consumers table", () => {
   it("asks before revoking a Key, and shows it revoking until the Gateway has refused it", async () => {
     const state = mock("key-states");
     const user = userEvent.setup();
-    open("/consumers");
+    open("/consumers/mobile-app");
     const name = "Revoke key vk_c2Wq of mobile-app";
     await user.click(await screen.findByRole("button", { name }));
     const asking = within(await dialog());
@@ -711,77 +751,30 @@ describe("the Consumers table", () => {
     await user.click(
       within(await dialog()).getByRole("button", { name: "Revoke key" }),
     );
-    const mobile = await row("mobile-app");
+    const keys = within(
+      screen.getByRole("list", { name: "Keys of mobile-app" }),
+    );
     expect(
-      await mobile.findByText(/confirmed once the Gateway refuses/),
+      await keys.findByText(/confirmed once the Gateway refuses/),
     ).toBeVisible();
-    expect(mobile.getAllByText("Revoking").length).toBeGreaterThan(0);
+    expect(keys.getAllByText("Revoking").length).toBeGreaterThan(0);
     expect(state.consumers[3]!.keys[0]!.status).toBe("revoking");
   });
 
   it("changes nothing for a reader, and says why on focus", async () => {
     mock("read-only");
     const user = userEvent.setup();
-    open("/consumers");
-    await row("web-shop");
+    open("/consumers/web-shop");
+    await screen.findByRole("list", { name: "Keys of web-shop" });
     for (const name of [
       "Revoke key vk_3fa9 of web-shop",
-      "Create Key for web-shop",
+      "Create Key",
       "New Consumer",
     ]) {
       expectUnavailable(screen.getByRole("button", { name }));
     }
-    await user.click(
-      screen.getByRole("button", { name: "Create Key for web-shop" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Create Key" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("scrolls inside its container, which the keyboard reaches", async () => {
-    mock();
-    const user = userEvent.setup();
-    open("/consumers");
-    await row("web-shop");
-    const region = screen.getByRole("region", { name: "Consumers table" });
-    expect(region).toHaveClass("overflow-x-auto");
-    expect(region).toHaveAttribute("tabindex", "0");
-    await user.click(screen.getByRole("button", { name: "New Consumer" }));
-    await user.keyboard("{Escape}");
-    await user.tab();
-    // The next stops, in order: the container, then the first link inside it.
-    const stops: (string | null)[] = [];
-    for (let i = 0; i < 3; i++) {
-      stops.push(
-        document.activeElement?.getAttribute("aria-label") ??
-          document.activeElement?.textContent ??
-          null,
-      );
-      await user.tab();
-    }
-    expect(stops).toContain("Consumers table");
-  });
-
-  it("starts a Key from a row, and shows its value once", async () => {
-    mock();
-    const user = userEvent.setup();
-    open("/consumers");
-    await user.click(
-      await screen.findByRole("button", { name: "Create Key for back-office" }),
-    );
-    const form = within(await dialog());
-    expect(await dialog()).toHaveAccessibleName("New key for back-office");
-    await user.click(form.getByRole("button", { name: "Create key" }));
-    const value = (await within(await dialog()).findByLabelText("Key value"))
-      .textContent;
-    expect(value).toMatch(/^vk_[A-Z0-9]{64}$/);
-    await waitFor(() => expect(wheres(value)).toEqual([]));
-    await user.click(screen.getByRole("button", { name: "Done" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(document.body).not.toHaveTextContent(value);
-    expect(wheres(value)).toEqual([]);
-    expect(
-      await (await row("back-office")).findByText(`${value.slice(0, 8)}…`),
-    ).toBeInTheDocument();
   });
 });
 
@@ -807,37 +800,21 @@ describe("the Consumers states", () => {
     }
     const user = userEvent.setup();
     open("/consumers");
+    await screen.findByRole("heading", { name: "No Consumers yet." });
     expect(
-      await screen.findByRole("heading", { name: "No Consumers yet" }),
-    ).toBeInTheDocument();
-    const first = screen.getByRole("button", {
-      name: "Create the first Consumer",
-    });
+      within(await pane()).getByText(/Create one here, or add a Key to an API/),
+    ).toBeVisible();
+    const first = screen.getByRole("button", { name: "New Consumer" });
     await user.click(first);
     expect(await dialog()).toHaveAccessibleName("New Consumer");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(first).toHaveFocus());
   });
-
-  it("keeps the call to create the first Consumer unavailable for a reader", async () => {
-    const state = mock("read-only");
-    state.consumers.length = 0;
-    for (const api of state.apis) {
-      api.access = [];
-    }
-    open("/consumers");
-    await screen.findByRole("heading", { name: "No Consumers yet" });
-    expectUnavailable(
-      screen.getByRole("button", { name: "Create the first Consumer" }),
-    );
-  });
 });
 
 describe("the one-time Key panel", () => {
   async function shown(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(
-      await screen.findByRole("button", { name: "Create Key for back-office" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Create Key" }));
     await user.click(
       within(await dialog()).getByRole("button", { name: "Create key" }),
     );
@@ -852,10 +829,10 @@ describe("the one-time Key panel", () => {
   it("says that it is shown once and that only the hash is kept", async () => {
     mock();
     const { panel, value } = await (async () => {
-      open("/consumers");
+      open("/consumers/back-office");
       return shown(userEvent.setup());
     })();
-    expect(panel.getByText("Shown once")).toBeVisible();
+    expect(panel.getByText("Shown once.")).toBeVisible();
     expect(panel.getByRole("alert")).toHaveTextContent(
       /only time you see it.*keeps only the hash/,
     );
@@ -866,7 +843,7 @@ describe("the one-time Key panel", () => {
   it("copies the value, announces it, and the button says it was done", async () => {
     mock();
     const user = userEvent.setup();
-    open("/consumers");
+    open("/consumers/back-office");
     const { panel, value } = await shown(user);
     const status = panel.getByRole("status");
     expect(status).toBeEmptyDOMElement();
@@ -883,7 +860,7 @@ describe("the one-time Key panel", () => {
   ])("copies with %s on the focused button", async (_, keys) => {
     mock();
     const user = userEvent.setup();
-    open("/consumers");
+    open("/consumers/back-office");
     const { panel, value } = await shown(user);
     const button = panel.getByRole("button", { name: "Copy key" });
     button.focus();
@@ -895,7 +872,7 @@ describe("the one-time Key panel", () => {
   it("says when the browser refuses to copy", async () => {
     mock();
     const user = userEvent.setup();
-    open("/consumers");
+    open("/consumers/back-office");
     const { panel } = await shown(user);
     vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(
       new Error("denied"),
@@ -910,9 +887,9 @@ describe("the one-time Key panel", () => {
   it("keeps the focus in the dialog, and gives it back to the button", async () => {
     mock();
     const user = userEvent.setup();
-    open("/consumers");
+    open("/consumers/back-office");
     const trigger = await screen.findByRole("button", {
-      name: "Create Key for back-office",
+      name: "Create Key",
     });
     await shown(user);
     for (let i = 0; i < 8; i++) {
@@ -928,7 +905,7 @@ describe("the one-time Key panel", () => {
   it("is gone from the page, the caches and the history when the person leaves", async () => {
     mock();
     const user = userEvent.setup();
-    const { router } = open("/consumers");
+    const { router } = open("/consumers/back-office");
     const { value } = await shown(user);
     await act(() => router.navigate("/history"));
     await screen.findByRole("heading", { level: 1, name: "History" });
@@ -955,66 +932,50 @@ describe("the owner and the Key limit", () => {
       name: `Edit owner and Key limit of ${name}`,
     });
 
-  it("shows the owner and the limit in the table, and plainly that there is none", async () => {
+  const about = (text: RegExp) => screen.findByText(text, { selector: "p" });
+
+  it("says whose a Consumer is, and that its limit is reached", async () => {
     owned();
-    open("/consumers");
-    const shop = await row("web-shop");
-    expect(shop.getByText("oidc:dana@example.com")).toBeInTheDocument();
-    expect(shop.getByText("1 of 1 Keys")).toBeInTheDocument();
-    expect(shop.getByText("Limit reached")).toBeInTheDocument();
-    const office = await row("back-office");
-    expect(office.getByText("No owner")).toBeInTheDocument();
-    expect(office.getByText("No limit: it has no owner")).toBeInTheDocument();
+    open("/consumers/web-shop");
+    expect(await about(/Owned by oidc:dana@example.com/)).toHaveTextContent(
+      "Has access to 2 APIs. Owned by oidc:dana@example.com, who can have up to 1 Key.",
+    );
+    expect(screen.getByText("Limit reached: 1 of 1 Keys.")).toBeVisible();
   });
 
-  it("says that an owned Consumer on the default limit has the default, with its count", async () => {
-    const state = owned();
-    delete state.consumers[0]!.maxKeys;
-    open("/consumers");
-    const shop = await row("web-shop");
-    expect(shop.getByText("1 Key")).toBeInTheDocument();
-    expect(shop.getByText("Default limit")).toBeInTheDocument();
+  it("says that an owned Consumer on the default limit has the default", async () => {
+    delete owned().consumers[0]!.maxKeys;
+    open("/consumers/web-shop");
+    expect(await about(/with the default Key limit/)).toBeVisible();
+    expect(screen.queryByText(/Limit reached/)).toBeNull();
   });
 
   it("does not count a Key that is being revoked", async () => {
     const state = owned();
-    state.consumers[0]!.maxKeys = 5;
+    state.consumers[0]!.maxKeys = 2;
     state.consumers[0]!.keys.push({
       ...state.consumers[0]!.keys[0]!,
       id: "gone",
       prefix: "vk_gone",
       status: "revoking",
     });
-    open("/consumers");
-    expect(
-      (await row("web-shop")).getByText("1 of 5 Keys"),
-    ).toBeInTheDocument();
-  });
-
-  it("shows them on the page of the Consumer", async () => {
-    owned();
     open("/consumers/web-shop");
-    const box = within(
-      await screen.findByRole("region", { name: "Owner and Key limit" }),
-    );
-    expect(box.getByText("oidc:dana@example.com")).toBeInTheDocument();
-    expect(box.getByText("1 of 1 Keys")).toBeInTheDocument();
+    expect(await about(/up to 2 Keys/)).toBeVisible();
+    expect(screen.queryByText(/Limit reached/)).toBeNull();
   });
 
-  it("says there is no owner on the page of a Consumer made by an Operator", async () => {
+  it("says plainly that a Consumer made by an Operator has no owner and no limit", async () => {
     mock();
     open("/consumers/back-office");
-    const box = within(
-      await screen.findByRole("region", { name: "Owner and Key limit" }),
-    );
-    expect(box.getByText("No owner")).toBeInTheDocument();
-    expect(box.getByText("No limit: it has no owner")).toBeInTheDocument();
+    expect(
+      await about(/It has no owner, so no Key limit\./),
+    ).toBeInTheDocument();
   });
 
   it("sets the owner and the limit, and shows them at once", async () => {
     const state = mock();
     const user = userEvent.setup();
-    open("/consumers");
+    open("/consumers/back-office");
     await user.click(await edit("back-office"));
     const form = within(await dialog());
     expect(await dialog()).toHaveAccessibleName("Edit back-office");
@@ -1022,11 +983,9 @@ describe("the owner and the Key limit", () => {
     await user.type(form.getByLabelText("Key limit"), "8");
     await user.click(form.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    const office = await row("back-office");
     expect(
-      await office.findByText("oidc:lena@example.com"),
+      await about(/Owned by oidc:lena@example.com, who can have up to 8 Keys/),
     ).toBeInTheDocument();
-    expect(office.getByText("1 of 8 Keys")).toBeInTheDocument();
     expect(state.consumers[1]).toMatchObject({
       owner: "oidc:lena@example.com",
       maxKeys: 8,
@@ -1069,7 +1028,7 @@ describe("the owner and the Key limit", () => {
     await user.click(form.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(state.consumers[0]!.owner).toBeUndefined();
-    expect(await screen.findByText("No owner")).toBeInTheDocument();
+    expect(await about(/It has no owner/)).toBeInTheDocument();
   });
 
   it("sends nothing when nothing changed", async () => {
@@ -1202,8 +1161,7 @@ describe("the owner and the Key limit", () => {
   it("is unavailable for a reader, who reaches it and is told why", async () => {
     mock("read-only");
     const user = userEvent.setup();
-    open("/consumers");
-    await row("web-shop");
+    open("/consumers/web-shop");
     const button = await edit("web-shop");
     expectUnavailable(button);
     await user.click(button);
@@ -1223,10 +1181,11 @@ describe("the owner and the Key limit", () => {
   it("leaves the Key list and the revoke flow as they were", async () => {
     owned();
     const user = userEvent.setup();
-    open("/consumers");
-    await row("web-shop");
+    open("/consumers/web-shop");
     await user.click(
-      screen.getByRole("button", { name: "Revoke key vk_3fa9 of web-shop" }),
+      await screen.findByRole("button", {
+        name: "Revoke key vk_3fa9 of web-shop",
+      }),
     );
     expect(await dialog()).toHaveAccessibleName("Revoke key vk_3fa9…?");
   });

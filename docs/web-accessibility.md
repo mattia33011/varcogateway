@@ -12,8 +12,8 @@ keyboard, screen reader and contrast.
 - **In a real browser, in CI and locally** (`make test-browser`, see "Browser
   checks" below): axe-core with the contrast rule on, every screen and dialog,
   both themes, 1280 and 390 px.
-- **By hand, keyboard only**: Tab and Shift+Tab through the sidebar, the tabs
-  of an API, the forms and every dialog; Enter and Space on buttons; arrows and
+- **By hand, keyboard only**: Tab and Shift+Tab through the rail, the list
+  of the APIs, the forms and every dialog; Enter and Space on buttons; arrows and
   Enter in the theme menu; Escape in dialogs. A focus ring has to be visible
   everywhere, dialogs keep the focus inside and give it back, and the
   one-time key window stays open on Escape and says so.
@@ -61,33 +61,35 @@ light theme, at 1280 and 390 px (`screens.spec.ts`; 164 runs):
   rule on**, over the whole page, dialogs included. Any violation fails.
 - no `console.error`, warning or uncaught error, and no request to another
   origin than the preview (no CDN font or script).
-- the screen is the one asked for: the list with the banner of a policy of
-  others and its filters; an API ready, in error, waiting, deleting, a draft and
-  a draft in conflict; the Overview, Configuration, Access and Advanced tabs;
+- the screen is the one asked for: the list with what needs a person
+  next to it; an API ready, Public, stopped, waiting, deleting, a draft and a
+  draft in conflict; its settings, its YAML and the Keys of a Consumer;
   the address change preparing, verifying and failed; the Consumers with Keys in
   every state; History; No access; Signed out; Sign-in required; Varco not
   available; not found; read-only views; and the dialogs (new API, refused
   name, new Consumer, create Key, a new Key shown once, revoke, grant access,
   add key, delete, withdraw).
 - the access request screens (`access-requests.spec.ts`), as Dana, a Developer,
-  and Omar, an approver: the catalog and its request dialog (refused name, name
-  in use, request sent), My applications (Keys in every state, the limit
-  reached, approved without a Key, create Key, new Key shown once, revoke,
-  withdraw), Requests (filters, search, approve and reject dialogs) and the
+  and Omar, an approver: the catalog and its APIs (granted, pending, rejected,
+  Public, to ask for) with the form that asks for access (refused name, name in
+  use, request sent), My applications (Keys in every state, the limit reached,
+  approved without a Key, create Key, new Key shown once, revoke, withdraw),
+  Requests (to decide, asked before, answered, search, approve and reject
+  dialogs) and the
   owner and Key limit of the Consumers with the Edit dialog. These also check
   that the page does not scroll sideways, and on a phone that Approve and
   Reject are inside the screen and at least 24 px.
 
 The keyboard flows (`keyboard.spec.ts`) use no pointer after the first
-address: create an API, fill its Configuration, save, deploy, add a Key (shown
+address: create an API, fill its settings, save, deploy, add a Key (shown
 once), close the window and revoke the Key, each control reached with Tab and
 activated with Enter or typed into; ask for access in the catalog, approve in
 Requests, create a Key in My applications (shown once) and revoke it (the mock
 starts from its example data on every scenario, so each person acts on the
 example requests and applications, and an approval is the mock's `decide`: the
 controller does not run); and the choice of the theme in its menu,
-kept after a reload. `sidebar-contrast.spec.ts` applies the WCAG formula to
-the items of the sidebar, which axe answers "incomplete" for (the count is
+kept after a reload. `rail-contrast.spec.ts` applies the WCAG formula to
+the items of the rail, which axe answers "incomplete" for (the count is
 drawn over the link).
 
 Known limits of the browser checks:
@@ -100,7 +102,7 @@ Known limits of the browser checks:
   measured; the focus ring is checked by `tokens.test.ts`.
 - axe cannot decide the contrast of decorative glyphs (`aria-hidden`, no text)
   nor of text drawn over another element: those are "incomplete", not
-  violations, and only the sidebar items are measured by hand.
+  violations, and only the items of the rail are measured by hand.
 - Screenshots are saved, never compared: a comparison needs a fixed machine.
 - 320 px, 200% zoom and the text spacing of WCAG 1.4.12 are still manual.
 - The tests of `vitest` pick only `src/**/*.test.*`: the `e2e-browser` files
@@ -112,16 +114,20 @@ Known limits of the browser checks:
   (Tailwind `border-input`), darker than the decorative `--border` so that they
   reach 3:1. Focus rings are solid, in the accent color.
 - The skip link and a focus on the new page's title after a navigation (not
-  after a change of tab or filter) replace the loss of focus of a single-page
+  after a search or when the settings of an API open) replace the loss of focus of a single-page
   app.
-- The tabs of an API are a navigation with `aria-current`, not ARIA tabs: each
-  one is a link with its own address.
+- An API has no tabs: its page, its settings (Edit) and its YAML are links with
+  their own addresses.
+- The gate drawn for each state is a decoration (`aria-hidden`): the word of the
+  state is always written next to it, so neither its shape nor its color is
+  needed to know it. Its dot runs twice when an API opens, and not at all with
+  `prefers-reduced-motion`.
 
 ## Known limits
 
 - An action the person may not do is a disabled button with a `title`. A
   disabled button is not reached by Tab, so the reason is seen with the mouse
-  or in the reading mode of a screen reader; the sidebar says "Read-only
+  or in the reading mode of a screen reader; the rail says "Read-only
   access" in text.
 - Menu items (theme) show the focus with a ring and a background, as Radix
   moves the focus there.

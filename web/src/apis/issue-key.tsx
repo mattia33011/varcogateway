@@ -269,6 +269,7 @@ export function IssueKey({
   consumerName,
   children,
   variant,
+  size = "sm",
   disabled,
   reason,
   label,
@@ -280,6 +281,7 @@ export function IssueKey({
   consumerName?: string;
   children: ReactNode;
   variant?: "default" | "outline";
+  size?: "sm" | "default";
   disabled?: boolean;
   /** Why it is unavailable, readable and focusable, with `disabled`. */
   reason?: string;
@@ -339,7 +341,7 @@ export function IssueKey({
           action={action}
           {...(reason && { reason })}
           variant={variant ?? "default"}
-          size="sm"
+          size={size}
           disabled={disabled ?? false}
           aria-label={label}
         >

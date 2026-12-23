@@ -91,7 +91,7 @@ export function ReasonList({
 }: {
   label: string;
   reasons: Reason[];
-  /** When given, each reason about a field leads to Configuration. */
+  /** When given, each reason about a field leads to its settings. */
   values?: FormValues;
 }) {
   return (
@@ -99,7 +99,10 @@ export function ReasonList({
       {reasons.map((reason, index) => {
         const field = values && fieldOfPath(reason.field, values);
         return (
-          <li key={index} className="border-t px-5 py-3 text-[13px]">
+          <li
+            key={index}
+            className="border-t px-(--row-x,0px) py-3 text-[13px]"
+          >
             <ReasonDetails reason={reason} />
             {field && (
               <Link

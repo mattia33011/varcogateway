@@ -40,7 +40,11 @@ export function SessionGate({ children }: { children: ReactNode }) {
   }
   // A failure to read again leaves what is already known.
   if (me.data) {
-    return me.data.canEnter ? children : <NoAccessScreen me={me.data} />;
+    return me.data.canEnter ? (
+      children
+    ) : (
+      <NoAccessScreen me={me.data} onRetry={() => void me.refetch()} />
+    );
   }
   if (me.error) {
     return (

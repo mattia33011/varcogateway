@@ -7,7 +7,7 @@ import { useNavigate } from "react-router";
 import type { Schemas } from "@/api/client";
 import { useDeleteApi } from "@/apis/use-delete-api";
 import { writeFailure } from "@/apis/writes";
-import { Box, Notice } from "@/components/box";
+import { Notice } from "@/components/box";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -71,48 +71,38 @@ export function DeleteApi({
 
   return (
     <>
-      <Box
-        title="Delete"
-        description={
-          deleting
-            ? "The API is being deleted. It stays in the list until the route, the protection and the Accesses are gone."
-            : "Removes the API, its draft and its Accesses. Keys and Consumers stay."
+      <ActionButton
+        ref={opener}
+        action="apis.delete"
+        variant="ghost"
+        className="-mr-4 md:-mr-[18px] text-destructive hover:bg-danger-soft hover:text-destructive"
+        disabled={deleting || remove.isPending}
+        reason={
+          deleting || remove.isPending ? "The API is being deleted." : undefined
         }
-        footer={
-          <ActionButton
-            ref={opener}
-            action="apis.delete"
-            variant="destructive"
-            size="sm"
-            disabled={deleting || remove.isPending}
-            reason={
-              deleting || remove.isPending
-                ? "The API is being deleted."
-                : undefined
-            }
-            onClick={() => {
-              remove.reset();
-              setAsking(true);
-            }}
-          >
-            {deleting || remove.isPending ? "Deleting…" : "Delete API"}
-          </ActionButton>
-        }
-      />
-      {(deleting || remove.isPending) && (
-        <Notice tone="info" role="status">
-          <p>
-            {remove.isPending
-              ? "Asking to delete the API…"
-              : "Deleting the API: this page leaves for the list when it is gone."}
-          </p>
-        </Notice>
-      )}
-      {remove.isError && (
-        <Notice tone="error" role="alert" title="Delete failed">
-          <p>{writeFailure(remove.error)}</p>
-        </Notice>
-      )}
+        onClick={() => {
+          remove.reset();
+          setAsking(true);
+        }}
+      >
+        {deleting || remove.isPending ? "Deleting…" : "Delete API"}
+      </ActionButton>
+      <div className="order-last basis-full empty:hidden">
+        {(deleting || remove.isPending) && (
+          <Notice tone="info" role="status">
+            <p>
+              {remove.isPending
+                ? "Asking to delete the API…"
+                : "Deleting the API: this page leaves for the list when it is gone."}
+            </p>
+          </Notice>
+        )}
+        {remove.isError && (
+          <Notice tone="error" role="alert" title="Delete failed">
+            <p>{writeFailure(remove.error)}</p>
+          </Notice>
+        )}
+      </div>
       <Dialog open={asking} onOpenChange={close}>
         <DialogContent
           onCloseAutoFocus={(event) => {

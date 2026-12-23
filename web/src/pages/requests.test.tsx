@@ -1,17 +1,19 @@
 // Copyright Mattia Iaria
 // SPDX-License-Identifier: Apache-2.0
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { createMemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "@/app";
 import { createHandlers } from "@/mocks/handlers";
 import { createState, type MockScenario } from "@/mocks/state";
 import { routes } from "@/routes";
 import { server } from "@/test/server";
+
+afterEach(() => vi.useRealTimers());
 
 function open(
   path = "/requests",
@@ -27,14 +29,38 @@ function open(
   return { state, router };
 }
 
-const table = () =>
-  screen.findByRole("table", { name: /^Requests for access/ });
-const rowOf = async (application: string) => {
-  const row = within(await table())
-    .getByText(application, { selector: "td span" })
-    .closest("tr");
-  return within(row!);
+const pane = () => screen.findByRole("region", { name: "List of requests" });
+/** The applications of a group of the list, in order. */
+const group = async (name: string) =>
+  within(await within(await pane()).findByRole("list", { name }))
+    .getAllByRole("link")
+    .map((link) => link.querySelector("strong")?.textContent);
+const waiting = () => group("Waiting for you, oldest first");
+/** The row of a request in the list, which is one link. */
+const rowOf = async (application: string, api: string) => {
+  const rows = await within(await pane()).findAllByRole("link");
+  const row = rows.find((link) =>
+    new RegExp(`^${application} .*, for ${api} `).test(link.textContent ?? ""),
+  );
+  if (!row) {
+    throw new Error(`There is no row for ${application} on ${api}.`);
+  }
+  return row;
 };
+/** What stands next to the list. */
+const detail = async () =>
+  within((await pane()).nextElementSibling as HTMLElement);
+const question = (application: string, api: string) =>
+  screen.findByRole("heading", { name: `Let ${application} call ${api}?` });
+/** Opens a request from the list. */
+async function show(application: string, api: string) {
+  await userEvent.click(await rowOf(application, api));
+  await screen.findByRole("heading", {
+    level: 1,
+    name: new RegExp(`${application}.* call ${api}`),
+  });
+  return detail();
+}
 
 const problem = (status: number, code: string, title: string) =>
   HttpResponse.json(
@@ -42,11 +68,18 @@ const problem = (status: number, code: string, title: string) =>
     { status, headers: { "Content-Type": "application/problem+json" } },
   );
 
+const apiOf: Record<string, string> = {
+  "stock-sync": "inventory",
+  "ops-dashboard": "orders",
+};
+
 async function start(application: string, verb: "Approve" | "Reject") {
   const user = userEvent.setup();
-  const row = await rowOf(application);
+  const view = await show(application, apiOf[application]!);
   await user.click(
-    row.getByRole("button", { name: new RegExp(`^${verb} ${application} on`) }),
+    view.getByRole("button", {
+      name: new RegExp(`^${verb} ${application} on`),
+    }),
   );
   const dialog = await screen.findByRole("dialog", {
     name: new RegExp(`^${verb} ${application} on`),
@@ -94,140 +127,186 @@ describe("navigation by action", () => {
 });
 
 describe("the list", () => {
-  it("opens on the pending requests, with the person as the server gives it", async () => {
+  it("opens on the oldest request to decide, as a question", async () => {
     open();
-    const rows = within(await table())
-      .getAllByRole("row")
-      .slice(1);
-    expect(rows).toHaveLength(5);
-    const stock = await rowOf("stock-sync");
-    expect(stock.getByText("oidc:sara@example.com")).toBeInTheDocument();
-    expect(stock.getByText("inventory")).toBeInTheDocument();
-    expect(stock.getByText("40 min")).toBeInTheDocument();
-    expect(stock.getByText("Pending")).toBeInTheDocument();
-    expect(stock.getByText("No reason given")).toBeInTheDocument();
-    const orders = await rowOf("ops-dashboard");
-    expect(orders.getByText(/Read-only dashboard/)).toBeInTheDocument();
+    await question("billing-portal", "payments");
+    expect(await waiting()).toEqual([
+      "billing-portal",
+      "label-printer",
+      "ops-dashboard",
+      "checkout-web",
+      "stock-sync",
+    ]);
+    expect(await rowOf("billing-portal", "payments")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    const stock = await rowOf("stock-sync", "inventory");
+    expect(stock).toHaveTextContent(
+      /^stock-sync sara@example.com, for inventory 40 min$/,
+    );
+    expect(stock).not.toHaveAttribute("aria-current");
   });
 
-  it("counts the requests in each state, pending first", async () => {
-    open();
-    await table();
-    const pills = within(screen.getByRole("group", { name: "Filter" }));
-    expect(
-      pills.getAllByRole("button").map((pill) => pill.textContent),
-    ).toEqual([
-      "Pending 5",
-      "Approved 5",
-      "Rejected 2",
-      "Withdrawn 1",
-      "All 13",
-    ]);
-    expect(pills.getByRole("button", { name: /^Pending/ })).toHaveAttribute(
-      "aria-pressed",
-      "true",
+  it("shows one request at a time, with the person as the server gives it", async () => {
+    const { router } = open();
+    let view = await show("stock-sync", "inventory");
+    expect(router.state.location.pathname).toMatch(/^\/requests\/./);
+    expect(view.getByText(/^oidc:sara@example.com asked/)).toHaveTextContent(
+      "oidc:sara@example.com asked 40 min ago.",
     );
+    expect(view.getByText("No reason given")).toBeInTheDocument();
+    expect(
+      await view.findByRole("link", { name: /have access$|has access$/ }),
+    ).toHaveAttribute("href", "/apis/inventory");
+
+    view = await show("ops-dashboard", "orders");
+    expect(view.getByText(/Read-only dashboard/)).toBeInTheDocument();
+  });
+
+  it("keeps the question while the list changes under it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { state } = open();
+    await question("billing-portal", "payments");
+    // Someone else answers it, and the list is read again.
+    state.requests.find(
+      ({ application, state }) =>
+        application === "billing-portal" && state === "pending",
+    )!.state = "rejected";
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(
+      await screen.findByRole("heading", {
+        name: "billing-portal asked to call payments",
+      }),
+    ).toBeInTheDocument();
+    expect(await waiting()).toHaveLength(4);
   });
 
   it("says how many requests are for APIs the person cannot decide", async () => {
     open();
-    await table();
+    await waiting();
     expect(
       screen.getByText(/^2 requests are for APIs you cannot decide\./),
     ).toBeInTheDocument();
     // Nothing about them: not its API, not its person.
-    expect(screen.queryByText("alerts-bot")).not.toBeInTheDocument();
-    expect(screen.queryByText("notifications")).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show 8 answered" }),
+    );
+    expect(document.body).not.toHaveTextContent("alerts-bot");
+    expect(document.body).not.toHaveTextContent("notifications");
   });
 
   it("has no note when every request can be decided", async () => {
     open("/requests", "approver", (state) => {
       delete state.decidableApis;
     });
-    await table();
+    await waiting();
     expect(screen.queryByText(/you cannot decide/)).not.toBeInTheDocument();
   });
 
   it("shows the previous outcome of the same person, API and application", async () => {
     open();
-    const printer = await rowOf("label-printer");
-    expect(printer.getByText("Asked before:")).toBeInTheDocument();
+    let view = await show("label-printer", "shipping");
+    expect(view.getByText("Asked before:")).toBeInTheDocument();
     expect(
-      printer.getByText(/Use the warehouse application instead/),
+      view.getByText(/Use the warehouse application instead/),
     ).toBeInTheDocument();
-    expect(
-      (await rowOf("stock-sync")).queryByText("Asked before:"),
-    ).not.toBeInTheDocument();
+    view = await show("stock-sync", "inventory");
+    expect(view.queryByText("Asked before:")).not.toBeInTheDocument();
   });
 
-  it("shows decided requests with who decided and why, and never a Key", async () => {
-    const { router } = open("/requests?filter=rejected");
-    const closed = await rowOf("partner-sync");
-    expect(closed.getAllByText(/oidc:omar@example.com/).length).toBeGreaterThan(
-      0,
+  it("shows the answered requests on demand, with who decided and why, and never a Key", async () => {
+    open();
+    await waiting();
+    expect(screen.queryByRole("list", { name: "Answered" })).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show 8 answered" }),
     );
-    expect(
-      closed.getByText(/Shipping is internal for now/),
-    ).toBeInTheDocument();
-    expect(closed.queryByRole("button")).not.toBeInTheDocument();
-    expect(router.state.location.search).toBe("?filter=rejected");
+    expect(await group("Answered")).toHaveLength(8);
+    expect(await rowOf("partner-sync", "shipping")).toHaveTextContent(
+      /Rejected$/,
+    );
+    const view = await show("partner-sync", "shipping");
+    expect(view.getByText(/Rejected by oidc:omar@example.com/)).toBeVisible();
+    expect(view.getByText(/Shipping is internal for now/)).toBeInTheDocument();
+    expect(view.queryByRole("button")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/vk_/);
   });
 
   it("shows the reason the controller closed a request with, and the remedy", async () => {
-    open("/requests?filter=rejected", "approver", (state) => {
+    const { state, router } = open("/requests", "approver", (state) => {
       const closed = state.requests.find(
-        ({ application, state }) =>
-          application === "partner-sync" && state === "rejected",
+        ({ application, apiName, state }) =>
+          application === "partner-sync" &&
+          apiName === "shipping" &&
+          state === "rejected",
       )!;
       closed.statusReason = {
         code: "apiUnavailable",
         message: "The API was withdrawn: the request was closed.",
       };
     });
-    const closed = await rowOf("partner-sync");
-    expect(closed.getByText(/The API was withdrawn/)).toBeInTheDocument();
-    expect(closed.getByText(/Nothing to do: the API was/)).toBeInTheDocument();
-  });
-
-  it("filters by state and by search, and says when nothing matches", async () => {
-    open();
-    const user = userEvent.setup();
-    await table();
-    await user.click(screen.getByRole("button", { name: /^Approved/ }));
-    expect(await rowOf("billing-portal")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: /^All/ }));
-    await user.type(screen.getByRole("searchbox"), "tom@");
-    expect(within(await table()).getAllByRole("row")).toHaveLength(3);
-    await user.clear(screen.getByRole("searchbox"));
-    await user.type(screen.getByRole("searchbox"), "nothing like this");
-    await screen.findByRole("heading", { name: "No requests match" });
-    await user.click(
-      screen.getByRole("button", { name: "Clear search and filter" }),
+    const { id } = state.requests.find(({ statusReason }) => statusReason)!;
+    await act(() => router.navigate(`/requests/${id}`));
+    expect(await screen.findByText(/The API was withdrawn/)).toBeVisible();
+    expect(screen.getByText(/Nothing to do: the API was/)).toBeInTheDocument();
+    // The one that is open is in sight in the list, though it is answered.
+    expect(await rowOf("partner-sync", "shipping")).toHaveAttribute(
+      "aria-current",
+      "page",
     );
-    expect(
-      (await rowOf("stock-sync")).getByText("Pending"),
-    ).toBeInTheDocument();
   });
 
-  it("says when there is no pending request, and offers all of them", async () => {
+  it("searches among all of them, and says when nothing matches", async () => {
+    const { router } = open();
+    const user = userEvent.setup();
+    await waiting();
+    const search = screen.getByRole("searchbox", {
+      name: "Find by person, API or reason",
+    });
+    await user.type(search, "tom@");
+    expect(await waiting()).toEqual(["label-printer"]);
+    expect(await group("Answered")).toHaveLength(1);
+    expect(router.state.location.search).toBe("?q=tom%40");
+    await user.clear(search);
+    // The word of the state is searched too.
+    await user.type(search, "withdrawn");
+    expect(await group("Answered")).toHaveLength(1);
+    await user.clear(search);
+    await user.type(search, "nothing like this");
+    await screen.findByText("No request matches “nothing like this”.");
+    await user.click(screen.getByRole("button", { name: "Clear the search" }));
+    expect(await waiting()).toHaveLength(5);
+    expect(router.state.location.search).toBe("");
+  });
+
+  it("says when nothing is waiting, and still offers the answered", async () => {
     open("/requests", "approver", (state) => {
       state.requests = state.requests.filter(
         ({ state }) => state !== "pending",
       );
     });
-    await screen.findByRole("heading", { name: "No pending requests" });
+    await screen.findByRole("heading", { name: "Nothing is waiting for you." });
+    expect(screen.getByText("No request is waiting for you.")).toBeVisible();
     await userEvent.click(
-      screen.getByRole("button", { name: "Show all requests" }),
+      screen.getByRole("button", { name: "Show 8 answered" }),
     );
-    await table();
+    expect(await group("Answered")).toHaveLength(8);
   });
 
   it("says when there are no requests at all", async () => {
     open("/requests", "approver", (state) => {
       state.requests = [];
     });
-    await screen.findByRole("heading", { name: "No requests yet" });
+    await screen.findByRole("heading", { name: "No requests yet." });
+  });
+
+  it("says when there is no request at the address", async () => {
+    open("/requests/no-such-request");
+    await screen.findByRole("heading", {
+      name: "There is no request at this address",
+    });
+    expect(await waiting()).toHaveLength(5);
   });
 
   it("fails with a way to try again", async () => {
@@ -240,26 +319,14 @@ describe("the list", () => {
           : problem(503, "clusterUnavailable", "No cluster."),
       ),
     );
-    await screen.findByRole("heading", {
-      name: "The requests could not be read",
-    });
+    await screen.findByText("The requests could not be read.");
     answer = true;
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByRole(
-      "table",
-      { name: /^Requests for access/ },
+      "list",
+      { name: "Waiting for you, oldest first" },
       { timeout: 5000 },
     );
-  });
-
-  it("keeps the buttons in the row, with no scroll to reach them", async () => {
-    open();
-    const row = await rowOf("stock-sync");
-    const approve = row.getByRole("button", { name: /^Approve stock-sync/ });
-    expect(approve.closest(".overflow-x-auto")).toBeNull();
-    expect(
-      row.getByRole("button", { name: /^Reject stock-sync/ }),
-    ).toBeVisible();
   });
 });
 
@@ -273,8 +340,15 @@ describe("a decision", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
-    const row = await rowOf("stock-sync");
+    const row = await detail();
     expect(row.getByText("Applying approval…")).toBeInTheDocument();
+    expect(await rowOf("stock-sync", "inventory")).toHaveTextContent(
+      /Applying…$/,
+    );
+    // The next question is one step away.
+    expect(row.getByRole("link", { name: /^Next: / })).toHaveTextContent(
+      "Next: billing-portal for payments",
+    );
     // Still there, unavailable and explained, and it keeps the focus.
     expect(
       row.getByRole("button", { name: /^Approve stock-sync/ }),
@@ -290,8 +364,11 @@ describe("a decision", () => {
     expect(
       state.requests.find(({ application }) => application === "stock-sync"),
     ).toMatchObject({ state: "approved", decisionReason: "Fine." });
+    expect(await waiting()).toHaveLength(4);
     expect(
-      screen.getByRole("button", { name: /^Pending 4/ }),
+      screen.getByRole("heading", {
+        name: "stock-sync asked to call inventory",
+      }),
     ).toBeInTheDocument();
   }, 15_000);
 
@@ -299,7 +376,7 @@ describe("a decision", () => {
     const { state } = open();
     const { user, dialog } = await start("ops-dashboard", "Reject");
     await user.click(dialog.getByRole("button", { name: "Reject" }));
-    const row = await rowOf("ops-dashboard");
+    const row = await detail();
     expect(await row.findByText("Applying rejection…")).toBeInTheDocument();
     expect(
       state.requests.find(({ application }) => application === "ops-dashboard")
@@ -309,7 +386,7 @@ describe("a decision", () => {
 
   it("can be cancelled with the keyboard, and gives the focus back", async () => {
     open();
-    const row = await rowOf("stock-sync");
+    const row = await show("stock-sync", "inventory");
     const approve = row.getByRole("button", { name: /^Approve stock-sync/ });
     const user = userEvent.setup();
     approve.focus();
@@ -378,7 +455,7 @@ describe("a decision", () => {
       again.dialog.getByRole("button", { name: "Reject" }),
     );
     expect(
-      await (await rowOf("stock-sync")).findByText("Applying rejection…"),
+      await (await detail()).findByText("Applying rejection…"),
     ).toBeInTheDocument();
   });
 
@@ -420,7 +497,10 @@ describe("a decision", () => {
         message: "The application name is taken.",
       };
     });
-    const row = await rowOf("ops-dashboard");
+    expect(await rowOf("ops-dashboard", "orders")).toHaveTextContent(
+      /Not applied$/,
+    );
+    const row = await show("ops-dashboard", "orders");
     expect(row.getByText("The application name is taken.")).toBeInTheDocument();
     expect(row.getByText(/The request has to be rejected/)).toBeInTheDocument();
     // Rejecting stays possible.

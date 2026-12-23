@@ -6,9 +6,9 @@ import type { Schemas } from "@/api/client";
 // The contract gives the cause of a state, not what to do about it: that is
 // said here, by code.
 export const remedies: Record<Schemas["ReasonCode"], string> = {
-  incomplete: "Fill in what is missing in Configuration and save the draft.",
+  incomplete: "Use Edit to fill in what is missing, and save the draft.",
   invalidResource:
-    "Read the details and the log of Varco. Correct the Api resource with what wrote it, or save the draft again from Configuration and deploy. A resource of this API that Varco did not create has to be removed or renamed.",
+    "Read the details and the log of Varco. Correct the Api resource with what wrote it, or save the draft again with Edit and deploy. A resource of this API that Varco did not create has to be removed or renamed.",
   notDeployed: "Deploy the API.",
   noDeployedApi: "Deploy an API that this applies to.",
   apiPublic:
@@ -30,7 +30,7 @@ export const remedies: Record<Schemas["ReasonCode"], string> = {
   referenceGrantMissing:
     "Apply the ReferenceGrant in the namespace of the backend. Varco does not create it.",
   capabilityUnsupported:
-    "Choose a Gateway that offers this, or remove the setting in Configuration. A Gateway that cannot do this offers no protected APIs.",
+    "Choose a Gateway that offers this, or remove the setting with Edit. A Gateway that cannot do this offers no protected APIs.",
   addressConflict:
     "Use another host or path prefix, or withdraw the API or remove the route that holds this address.",
   hostInUse: "Choose another host, or remove what else uses it in the cluster.",

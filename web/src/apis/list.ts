@@ -2,27 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { Schemas } from "@/api/client";
+import type { GateKind } from "@/components/gate";
 
 type Api = Schemas["ApiSummary"];
-
-/**
- * The pills of the list: the statuses of the design, and "Needs attention",
- * which is Waiting and Error together and stays reachable from before.
- */
-export const filters = [
-  { value: "all", label: "All" },
-  { value: "ready", label: "Ready" },
-  { value: "waiting", label: "Waiting" },
-  { value: "error", label: "Error" },
-  { value: "draft", label: "Draft" },
-  { value: "attention", label: "Needs attention" },
-] as const;
-export type Filter = (typeof filters)[number]["value"];
-
-/** "drafts" is the value of an older link: it means Draft. */
-export const parseFilter = (value: string | null): Filter =>
-  filters.find((filter) => filter.value === value)?.value ??
-  (value === "drafts" ? "draft" : "all");
 
 export type ApiState = Schemas["ApiStatus"] | "draft" | "unknown";
 
@@ -30,9 +12,9 @@ export type ApiState = Schemas["ApiStatus"] | "draft" | "unknown";
 export const stateOf = (api: Api): ApiState =>
   api.status ?? (api.deployed ? "unknown" : "draft");
 
-/** Anything under way or failed: every state except ready and a plain draft. */
-export const needsAttention = (api: Api) =>
-  !["ready", "draft"].includes(stateOf(api));
+/** What is live, or else what the draft says. */
+export const shownSpec = (api: Schemas["Api"]) =>
+  (api.deployed && api.deployedSpec) || api.draft;
 
 /** Host and path prefix, with an ellipsis for the half still missing. */
 export function formatAddress(address: Schemas["Address"] | undefined) {
@@ -52,24 +34,6 @@ export function bucketOf(api: Api): Bucket {
     return state;
   }
   return "waiting";
-}
-
-const matches: Record<Filter, (api: Api) => boolean> = {
-  all: () => true,
-  ready: (api) => bucketOf(api) === "ready",
-  waiting: (api) => bucketOf(api) === "waiting",
-  error: (api) => bucketOf(api) === "error",
-  // As before: whatever is not deployed, so an API being withdrawn is in both
-  // Draft and Waiting.
-  draft: (api) => !api.deployed,
-  attention: needsAttention,
-};
-
-/** How many APIs each pill would show, before the search. */
-export function countByFilter(apis: Api[]) {
-  return Object.fromEntries(
-    filters.map(({ value }) => [value, apis.filter(matches[value]).length]),
-  ) as Record<Filter, number>;
 }
 
 /** `100 / s`, `600 / min`, nothing without a limit. */
@@ -92,13 +56,77 @@ export function formatBackend(backend: Schemas["Backend"] | undefined) {
   return undefined;
 }
 
-export function selectApis(apis: Api[], filter: Filter, search: string) {
+/**
+ * Stopped by Varco itself: requests got through without a Key, so the route was
+ * taken away. During an address change the previous address may still answer.
+ */
+export const isStopped = (api: Api) =>
+  api.status === "error" &&
+  !api.previousAddress &&
+  (api.reason?.code === "foreignPolicy" || api.reason?.code === "probeFailed");
+
+const words: Record<ApiState, string> = {
+  ready: "Ready",
+  waiting: "Waiting",
+  error: "Error",
+  withdrawing: "Withdrawing",
+  deleting: "Deleting",
+  draft: "Draft",
+  unknown: "Unknown",
+};
+
+const gates: Record<ApiState, GateKind> = {
+  ready: "ready",
+  waiting: "waiting",
+  error: "error",
+  withdrawing: "waiting",
+  deleting: "waiting",
+  draft: "draft",
+  unknown: "draft",
+};
+
+/**
+ * The state of an API as it is drawn and as it is said. From an outdated answer
+ * a success is not repeated.
+ */
+export function lookOf(
+  api: Api,
+  outdated: boolean,
+): { gate: GateKind; word: string } {
+  const state = stateOf(api);
+  if (state === "ready") {
+    if (outdated) {
+      return { gate: "draft", word: words.unknown };
+    }
+    return api.protection === "public"
+      ? { gate: "public", word: "Public" }
+      : { gate: "ready", word: words.ready };
+  }
+  const word = isStopped(api)
+    ? "Stopped"
+    : state === "waiting" && api.previousAddress
+      ? "Moving"
+      : words[state];
+  return { gate: gates[state], word };
+}
+
+/**
+ * What waits for a person, or for the cluster: an API in error, waiting or not
+ * known, and a draft that something is in the way of. One that is going away was
+ * already decided on.
+ */
+export const needsYou = (api: Api) =>
+  ["error", "waiting", "unknown"].includes(stateOf(api)) ||
+  (stateOf(api) === "draft" && api.warnings.length > 0);
+
+/** Finds in the name, the address and the word of the state. */
+export function selectApis(apis: Api[], search: string, outdated = false) {
   const wanted = search.trim().toLowerCase();
-  return apis.filter(
-    (api) =>
-      matches[filter](api) &&
-      [api.name, formatAddress(api.address) ?? ""].some((text) =>
-        text.toLowerCase().includes(wanted),
-      ),
+  return apis.filter((api) =>
+    [
+      api.name,
+      formatAddress(api.address) ?? "",
+      lookOf(api, outdated).word,
+    ].some((text) => text.toLowerCase().includes(wanted)),
   );
 }

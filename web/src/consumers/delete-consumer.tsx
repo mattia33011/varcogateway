@@ -37,9 +37,10 @@ export function DeleteConsumer({
       }
       confirm="Delete Consumer"
       disabled={busy}
+      quiet
       onConfirm={() => remove.mutate()}
     >
-      {busy ? "Deleting…" : "Delete"}
+      {busy ? "Deleting…" : "Delete the Consumer"}
     </Confirm>
   );
 }

@@ -100,13 +100,13 @@ const options = (name: string) =>
   within(field(name))
     .getAllByRole("option")
     .map((option) => option.textContent);
-const ready = () => screen.findByRole("form", { name: "Configuration" });
-const tab = (name: string) =>
-  userEvent.click(
-    within(
-      screen.getByRole("navigation", { name: "Sections of the API" }),
-    ).getByRole("link", { name }),
-  );
+const ready = () => screen.findByRole("form", { name: /^Edit / });
+/** From the API to its settings and back, as a person does. */
+const edit = () => userEvent.click(screen.getByRole("link", { name: "Edit" }));
+const close = () =>
+  userEvent.click(screen.getByRole("link", { name: "Close" }));
+/** The sentence under the name, which starts with the state. */
+const says = (words: RegExp) => screen.findByText(words);
 async function type(name: string, value: string) {
   await userEvent.clear(field(name));
   if (value) {
@@ -115,17 +115,7 @@ async function type(name: string, value: string) {
 }
 const choose = (name: string, value: string) =>
   userEvent.selectOptions(field(name), value);
-// The header and the form each have Save draft: this is the one of the form.
-const saveButton = () =>
-  within(screen.getByRole("form", { name: "Configuration" })).getByRole(
-    "button",
-    { name: "Save draft" },
-  );
-/** The actions of the header of the page. */
-const headerButton = (name: string) =>
-  within(screen.getByRole("group", { name: "Actions" })).getByRole("button", {
-    name,
-  });
+const saveButton = () => button("Save draft");
 const save = () => userEvent.click(saveButton());
 const unavailable = (path: string) =>
   http.get(path, () =>
@@ -154,8 +144,12 @@ describe("overview", () => {
     mock();
     overview("payments");
     expect(
-      await screen.findByRole("heading", { name: "This API is in error" }),
+      await screen.findByRole("heading", { name: "Open it again" }),
     ).toBeInTheDocument();
+    expect(await says(/^Stopped, to keep it safe/)).toHaveTextContent(
+      "Varco took the route away",
+    );
+    expect(screen.getByText("Does not answer")).toBeInTheDocument();
     expect(screen.getByText(/allows access without a key/)).toBeInTheDocument();
     expect(
       screen.getByText(/Delete or correct the policy/),
@@ -265,7 +259,7 @@ describe("overview", () => {
     expect(
       await screen.findByRole("heading", { name: "Waiting for the cluster" }),
     ).toBeInTheDocument();
-    expect(screen.queryByText("Ready")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Ready\./)).not.toBeInTheDocument();
     expect(sent).toEqual([
       {
         request: "POST /api/v1/apis/payments/deploy",
@@ -381,7 +375,7 @@ describe("overview", () => {
   it("withdraws a deployed API after asking, and keeps its draft", async () => {
     const state = mock();
     overview("orders");
-    await screen.findByText("Ready");
+    await says(/^Ready\./);
     await userEvent.click(button("Withdraw"));
     expect(sent).toEqual([]);
     await userEvent.click(
@@ -390,7 +384,7 @@ describe("overview", () => {
       }),
     );
     // Nothing is claimed until the cluster has caught up.
-    expect(await screen.findByText("Withdrawing")).toBeInTheDocument();
+    expect(await says(/^Being withdrawn/)).toBeInTheDocument();
     expect(sent).toEqual([{ request: "POST /api/v1/apis/orders/withdraw" }]);
     expect(find(state, "orders")).toMatchObject({
       deployed: false,
@@ -400,22 +394,17 @@ describe("overview", () => {
     expectUnavailable(button("Withdraw"), /nothing to withdraw/);
   });
 
-  it("cannot withdraw what is not deployed", async () => {
+  it("offers no withdraw for what was never deployed", async () => {
     mock();
     overview("reports");
-    await screen.findByRole("button", { name: "Deploy" });
-    await tab("Advanced");
-    expectUnavailable(button("Withdraw"), /nothing to withdraw/);
-    expect(screen.getAllByText(/nothing to withdraw/).length).toBeGreaterThan(
-      0,
-    );
+    await screen.findByRole("button", { name: "Delete API" });
+    expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
   });
 
   it("says why a withdraw was refused, and reads the API again", async () => {
     const state = mock();
     overview("orders");
-    await screen.findByText("Ready");
-    await tab("Advanced");
+    await says(/^Ready\./);
     // Withdrawn elsewhere after the page was read.
     find(state, "orders").deployed = false;
     delete find(state, "orders").deployedSpec;
@@ -436,8 +425,7 @@ describe("overview", () => {
       http.post("/api/v1/apis/orders/withdraw", () => HttpResponse.error()),
     );
     overview("orders");
-    await screen.findByText("Ready");
-    await tab("Advanced");
+    await says(/^Ready\./);
     await userEvent.click(button("Withdraw"));
     await userEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", {
@@ -497,11 +485,11 @@ describe("overview", () => {
   it("does not repeat a success that it cannot confirm", async () => {
     mock();
     overview("orders");
-    expect(await screen.findByText("Ready")).toBeInTheDocument();
+    expect(await says(/^Ready\./)).toBeInTheDocument();
     server.use(unavailable("/api/v1/apis/orders"));
     readAgain();
-    expect(await screen.findByText("Unknown")).toBeInTheDocument();
-    expect(screen.getByText("Last read: Ready")).toBeInTheDocument();
+    expect(await says(/^Unknown\./)).toBeInTheDocument();
+    expect(screen.queryByText(/^Ready\./)).not.toBeInTheDocument();
     expect(screen.getByText(/may be out of date/)).toBeInTheDocument();
     expect(screen.getByText(/at the last read/)).toBeInTheDocument();
   });
@@ -545,7 +533,7 @@ describe("overview", () => {
     server.resetHandlers();
     mock();
     await userEvent.click(button("Try again"));
-    expect(await screen.findByText("Ready")).toBeInTheDocument();
+    expect(await says(/^Ready\./)).toBeInTheDocument();
   });
 });
 
@@ -680,7 +668,7 @@ describe("configuration", () => {
     await type("External port", "443");
     await save();
     await screen.findByText("Draft saved.");
-    await tab("Overview");
+    await close();
     expect(
       screen.getByText(
         /No credentials are sent. Varco does not check that the host answers./,
@@ -696,7 +684,7 @@ describe("configuration", () => {
     expect(screen.getByText("Deployed: 8080")).toBeInTheDocument();
     await save();
     expect(await screen.findByText("Awaits deploy")).toBeInTheDocument();
-    await tab("Overview");
+    await close();
     expect(
       screen.getByRole("table", { name: "Pending changes" }),
     ).toBeInTheDocument();
@@ -735,11 +723,11 @@ describe("configuration", () => {
     configuration("orders");
     await ready();
     await type("Path prefix", "/mine");
-    await tab("Overview");
+    await close();
     expect(
       screen.getByRole("heading", { name: "You have unsaved edits" }),
     ).toBeInTheDocument();
-    await tab("Configuration");
+    await edit();
     expect(field("Path prefix")).toHaveValue("/mine");
     await userEvent.click(button("Undo edits"));
     expect(field("Path prefix")).toHaveValue("/orders");
@@ -750,7 +738,7 @@ describe("configuration", () => {
     configuration("payments");
     await ready();
     await type("Path prefix", "/mine");
-    await tab("Overview");
+    await close();
     expectUnavailable(
       button("Deploy changes"),
       "Save or undo your edits first.",
@@ -868,7 +856,7 @@ describe("configuration", () => {
     await save();
     await waitFor(() => expect(saveButton()).toBeDisabled());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.queryByText("Unsaved edits.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Unsaved edits/)).not.toBeInTheDocument();
   });
 
   it("locks the fields while saving", async () => {
@@ -883,7 +871,6 @@ describe("configuration", () => {
     await type("Path prefix", "/mine");
     await save();
     expect(field("Path prefix")).toBeDisabled();
-    // In the header and in the form.
     for (const saving of screen.getAllByRole("button", { name: "Saving…" })) {
       expect(saving).toBeDisabled();
     }
@@ -988,13 +975,15 @@ describe("read-only access", () => {
       await screen.findByRole("button", { name: "Deploy changes" }),
     );
     expectUnavailable(button("Discard changes"));
-    await tab("Configuration");
+    // Who cannot change them can still read the settings.
+    await userEvent.click(
+      screen.getByRole("link", { name: "See the settings" }),
+    );
     await ready();
     expect(field("Path prefix")).toBeDisabled();
     expect(field("Rate limit, requests")).toBeDisabled();
     expect(field("Rate limit unit")).toBeDisabled();
     expectUnavailable(saveButton());
-    expectUnavailable(headerButton("Save draft"));
   });
 
   it("keeps the edits when the permission is taken away", async () => {

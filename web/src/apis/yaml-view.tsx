@@ -50,8 +50,8 @@ export function YamlView({ api }: { api: Schemas["Api"] }) {
 
   return (
     <Box
-      title="YAML"
-      description="The Api resource as the cluster holds it, read only. It holds no key values. To change the API, use Configuration."
+      title="The Api resource"
+      description="As the cluster holds it, read only. It holds no key values. To change the API, use Edit."
       aside={
         <div className="flex flex-wrap items-center gap-3">
           <label
@@ -90,7 +90,7 @@ export function YamlView({ api }: { api: Schemas["Api"] }) {
         </div>
       }
     >
-      <div className="border-t">
+      <div className="overflow-hidden rounded-lg border">
         {text !== undefined ? (
           <>
             {query.isError && (

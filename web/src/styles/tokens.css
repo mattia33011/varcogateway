@@ -44,6 +44,12 @@
      and outlined buttons, 3:1 against every surface (WCAG 1.4.11). --border stays
      for cards and hairlines. */
   --control-border: #6b7789;
+  /* The rail of the panel: the same mint in both modes, with dark text. */
+  --rail: #4ade9b;
+  --rail-hover: #86efc0;
+  --on-rail: #06140d;
+  /* The row of the list that is open. */
+  --row-current: #1c2430;
 }
 
 /* menta-light: NOT in the original design, made for the panel.
@@ -86,6 +92,12 @@
   --badge-public-bg: #e2eae5;
   --code-strong: #000000;
   --control-border: #6f8076;
+  /* The rail of the panel: the same mint in both modes, with dark text. */
+  --rail: #4ade9b;
+  --rail-hover: #86efc0;
+  --on-rail: #06140d;
+  /* The row of the list that is open. */
+  --row-current: #d8efe2;
 }
 
 :root {

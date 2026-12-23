@@ -194,15 +194,7 @@ function EditConsumerForm({
 }
 
 /** The button that changes the owner and the Key limit of a Consumer. */
-export function EditConsumer({
-  consumer,
-  variant = "outline",
-  size = "sm",
-}: {
-  consumer: Schemas["Consumer"];
-  variant?: "default" | "outline";
-  size?: "sm" | "xs";
-}) {
+export function EditConsumer({ consumer }: { consumer: Schemas["Consumer"] }) {
   const [open, setOpen] = useState(false);
   const { name } = consumer;
   return (
@@ -210,14 +202,14 @@ export function EditConsumer({
       <DialogTrigger asChild>
         <ActionButton
           action="consumers.update"
-          variant={variant}
-          size={size}
+          variant="ghost"
+          className="-ml-[18px]"
           // The name starts with the text on the button (WCAG 2.5.3).
           aria-label={`Edit owner and Key limit of ${name}`}
           disabled={consumer.deleting}
           reason="This Consumer is being deleted."
         >
-          Edit
+          Edit owner and Key limit
         </ActionButton>
       </DialogTrigger>
       <DialogContent>
