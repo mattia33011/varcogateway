@@ -21,6 +21,9 @@ export interface FormValues {
   protection: Schemas["Protection"];
   limitRequests: string;
   limitUnit: Schemas["RateLimitUnit"];
+  /** What becomes of the path prefix; the spec has only `rewritePrefix`. */
+  pathMode: "keep" | "remove" | "replace";
+  /** Only for "replace". */
   rewritePrefix: string;
   timeoutSeconds: string;
 }
@@ -40,6 +43,7 @@ export const fields: Field[] = [
   "externalHost",
   "externalPort",
   "externalTls",
+  "pathMode",
   "rewritePrefix",
   "timeoutSeconds",
   "protection",
@@ -58,7 +62,8 @@ export const fieldLabels: Record<Field, string> = {
   externalHost: "External host",
   externalPort: "External port",
   externalTls: "TLS to the backend",
-  rewritePrefix: "Rewritten prefix",
+  pathMode: "Path the Backend receives",
+  rewritePrefix: "New prefix",
   timeoutSeconds: "Timeout in seconds",
   protection: "Protection",
   limitRequests: "Rate limit",
@@ -76,8 +81,13 @@ function parseGateway(key: string): Schemas["GatewayRef"] | undefined {
 const text = (value: string | number | undefined) =>
   value === undefined ? "" : String(value);
 
+/** Removing the prefix is written as replacing it with "/". */
+const modeOf = (rewrite: string | undefined): FormValues["pathMode"] =>
+  !rewrite ? "keep" : rewrite === "/" ? "remove" : "replace";
+
 export function toForm(spec: Spec): FormValues {
-  const { address, backend, rateLimit } = spec;
+  const { address, backend, rateLimit, rewritePrefix } = spec;
+  const pathMode = modeOf(rewritePrefix);
   return {
     gateway: gatewayKey(address?.gateway),
     host: text(address?.host),
@@ -92,7 +102,8 @@ export function toForm(spec: Spec): FormValues {
     protection: spec.protection,
     limitRequests: text(rateLimit?.requests),
     limitUnit: rateLimit?.unit ?? "minute",
-    rewritePrefix: text(spec.rewritePrefix),
+    pathMode,
+    rewritePrefix: pathMode === "replace" ? text(rewritePrefix) : "",
     timeoutSeconds: text(spec.timeoutSeconds),
   };
 }
@@ -127,6 +138,14 @@ function toBackend(values: FormValues): Spec["backend"] {
   return service && { type: "service", service };
 }
 
+/** The field of the spec for the choice about the path. */
+function toRewrite({ pathMode, rewritePrefix }: FormValues) {
+  if (pathMode === "keep") {
+    return undefined;
+  }
+  return pathMode === "remove" ? "/" : rewritePrefix.trim();
+}
+
 /** The draft to save. Only meaningful for values that pass `validate`. */
 export function toSpec(values: FormValues): Spec {
   const requests = number(values.limitRequests);
@@ -143,7 +162,7 @@ export function toSpec(values: FormValues): Spec {
         requests === undefined
           ? undefined
           : { requests, unit: values.limitUnit },
-      rewritePrefix: values.rewritePrefix.trim(),
+      rewritePrefix: toRewrite(values),
       timeoutSeconds: number(values.timeoutSeconds),
     }),
   };
@@ -250,13 +269,22 @@ function used(values: FormValues): Record<Field, string> {
       result.backendType = "";
     }
   }
+  if (values.pathMode !== "replace") {
+    result.rewritePrefix = "";
+  } else if (result.rewritePrefix === "/") {
+    result.pathMode = "remove";
+    result.rewritePrefix = "";
+  }
   if (!result.limitRequests) {
     result.limitUnit = "";
   }
   return result;
 }
 
-/** Completeness is not asked for: a draft may be saved with fields empty. */
+/**
+ * Completeness is not asked for: a draft may be saved with fields empty. Only a
+ * prefix to replace with nothing said is refused: it would be saved as kept.
+ */
 export function validate(values: FormValues): FieldErrors {
   const present = used(values);
   const errors: FieldErrors = {};
@@ -266,6 +294,9 @@ export function validate(values: FormValues): FieldErrors {
     if (error) {
       errors[field] = error;
     }
+  }
+  if (present.pathMode === "replace" && !present.rewritePrefix) {
+    errors.rewritePrefix = "Enter the path that replaces the prefix.";
   }
   return errors;
 }
@@ -282,6 +313,12 @@ export const sameSpec = (a: FormValues, b: FormValues) =>
 export const sameValues = (a: FormValues, b: FormValues) =>
   fields.every((field) => a[field] === b[field]);
 
+export const pathModes: Record<FormValues["pathMode"], string> = {
+  keep: "Keep the path",
+  remove: "Remove the prefix",
+  replace: "Replace the prefix",
+};
+
 /** A value in words, as used in lists of differences. */
 export function describeValue(values: FormValues, field: Field) {
   const value = used(values)[field];
@@ -293,6 +330,8 @@ export function describeValue(values: FormValues, field: Field) {
       return value === "public" ? "Public" : "Protected";
     case "backendType":
       return value === "external" ? "External host" : "Service in the cluster";
+    case "pathMode":
+      return pathModes[value as FormValues["pathMode"]];
     case "externalTls":
       return value === "true" ? "On" : "Off";
     case "limitUnit":
@@ -316,6 +355,14 @@ export function rebase(
     if (mine[field] !== base[field]) {
       result[field] = mine[field];
     }
+  }
+  // One choice in two fields: half of it over the other draft says neither.
+  if (
+    mine.pathMode !== base.pathMode ||
+    mine.rewritePrefix !== base.rewritePrefix
+  ) {
+    result.pathMode = mine.pathMode;
+    result.rewritePrefix = mine.rewritePrefix;
   }
   return result as FormValues;
 }
@@ -354,6 +401,9 @@ export function fieldOfPath(
   const external = values.backendType === "external";
   if (["backend", "backend.service", "backend.external"].includes(inside)) {
     return external ? "externalHost" : "serviceName";
+  }
+  if (inside === "rewritePrefix" && values.pathMode !== "replace") {
+    return "pathMode";
   }
   return Object.hasOwn(paths, inside) ? paths[inside] : undefined;
 }

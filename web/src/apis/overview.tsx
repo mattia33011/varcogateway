@@ -6,6 +6,7 @@ import { cn } from "cn";
 import { Link } from "react-router";
 
 import type { Schemas } from "@/api/client";
+import { examplePaths } from "@/apis/backend-path";
 import { capabilitiesFor } from "@/apis/capabilities";
 import { useHeldBack } from "@/apis/held-back";
 import { Differences } from "@/apis/differences";
@@ -16,7 +17,7 @@ import { DeployButton } from "@/apis/deploy-actions";
 import { isStopped, shownSpec } from "@/apis/list";
 import { ApiPath } from "@/apis/path";
 import { ReasonDetails, ReasonList } from "@/apis/reasons";
-import { changedFields, gatewayKey, toForm } from "@/apis/spec-form";
+import { changedFields, gatewayKey, pathModes, toForm } from "@/apis/spec-form";
 import type { Deploy } from "@/apis/use-deploy";
 import type { DraftForm } from "@/apis/use-draft-form";
 import { problemCode, writeFailure } from "@/apis/writes";
@@ -362,6 +363,7 @@ function Facts({ api, gateways }: Props) {
   const { address, backend, protection, rateLimit } = spec;
   const gateway = gatewayKey(address?.gateway);
   const offered = gateways && capabilitiesFor(gateways, gateway);
+  const paths = examplePaths(address?.pathPrefix ?? "/", spec.rewritePrefix);
   const limits = rateLimit || (offered && offered.rateLimitUnits.length > 0);
   return (
     <dl aria-label="Settings" className="flex flex-wrap gap-x-12 gap-y-4">
@@ -390,9 +392,14 @@ function Facts({ api, gateways }: Props) {
           </span>
         </Fact>
       )}
-      {spec.rewritePrefix && (
-        <Fact label="Prefix rewritten to">{spec.rewritePrefix}</Fact>
-      )}
+      <Fact label="Path the Backend receives">
+        {pathModes[toForm(spec).pathMode]}
+        {address?.pathPrefix && (
+          <span className={note}>
+            {paths.sent} arrives as {paths.received}
+          </span>
+        )}
+      </Fact>
       {spec.timeoutSeconds && (
         <Fact label="Timeout">{spec.timeoutSeconds} s</Fact>
       )}

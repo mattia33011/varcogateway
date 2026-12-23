@@ -125,6 +125,107 @@ const unavailable = (path: string) =>
     ),
   );
 
+describe("the path the Backend receives", () => {
+  const mode = "Path the Backend receives";
+  const example = () => screen.getByLabelText("Example request");
+  const rewrite = (state: State, value?: string) => {
+    const api = find(state, "orders");
+    for (const spec of [api.draft, api.deployedSpec!]) {
+      delete spec.rewritePrefix;
+      if (value) {
+        spec.rewritePrefix = value;
+      }
+      spec.address = { ...spec.address, pathPrefix: "/meta/orders" };
+    }
+    return api;
+  };
+
+  it.each([
+    [undefined, "keep", "Keep the path", "/meta/orders/example"],
+    ["/", "remove", "Remove the prefix", "/example"],
+    ["/v2", "replace", "Replace the prefix", "/v2/example"],
+  ])(
+    "says it for %s in the page and in the form, which has nothing to save",
+    async (value, option, words, received) => {
+      const state = mock();
+      rewrite(state, value);
+      overview("orders");
+      const settings = await screen.findByLabelText("Settings");
+      expect(settings).toHaveTextContent(
+        `${words}/meta/orders/example arrives as ${received}`,
+      );
+      await edit();
+      await ready();
+      expect(field(mode)).toHaveValue(option);
+      expect(example()).toHaveTextContent(received);
+      expect(saveButton()).toBeDisabled();
+    },
+  );
+
+  it("follows the prefix, the choice and the Backend in the example", async () => {
+    const state = mock();
+    const { draft } = rewrite(state);
+    configuration("orders");
+    await ready();
+    const { name, port } = draft.backend!.service!;
+    const at = `${name}:${port}`;
+    expect(example()).toHaveTextContent(`${at}/meta/orders/example`);
+    await choose(mode, "remove");
+    expect(example()).toHaveTextContent(`${at}/example`);
+    expect(screen.getByText(/cookie paths/)).toBeVisible();
+    await choose(mode, "replace");
+    expect(example()).toHaveTextContent(`${at}/…/example`);
+    await type("New prefix", "/v2/");
+    await type("Path prefix", "/shop");
+    expect(example()).toHaveTextContent(`${draft.address!.host}/shop/example`);
+    expect(example()).toHaveTextContent(`${at}/v2/example`);
+    await choose("Backend type", "external");
+    await type("External host", "partner.example.com");
+    await type("External port", "443");
+    expect(example()).toHaveTextContent("partner.example.com:443/v2/example");
+  });
+
+  it("does not save a replacement without a path, and saves each choice", async () => {
+    const state = mock();
+    const api = rewrite(state);
+    configuration("orders");
+    await ready();
+    await choose(mode, "replace");
+    await save();
+    expect(field("New prefix")).toHaveFocus();
+    expect(field("New prefix")).toBeInvalid();
+    expect(api.draft).not.toHaveProperty("rewritePrefix");
+    await type("New prefix", "/v2");
+    await save();
+    await screen.findByText("Draft saved.");
+    expect(find(state, "orders").draft.rewritePrefix).toBe("/v2");
+    await choose(mode, "remove");
+    await save();
+    await waitFor(() =>
+      expect(find(state, "orders").draft.rewritePrefix).toBe("/"),
+    );
+    await screen.findByText("Draft saved.");
+    await choose(mode, "keep");
+    await save();
+    await waitFor(() =>
+      expect(find(state, "orders").draft).not.toHaveProperty("rewritePrefix"),
+    );
+  });
+
+  it("brings back what was typed, and is no edit once it is as before", async () => {
+    const state = mock();
+    rewrite(state, "/v2");
+    configuration("orders");
+    await ready();
+    await choose(mode, "keep");
+    expect(queryField("New prefix")).toBeNull();
+    expect(saveButton()).toBeEnabled();
+    await choose(mode, "replace");
+    expect(field("New prefix")).toHaveValue("/v2");
+    expect(saveButton()).toBeDisabled();
+  });
+});
+
 describe("overview", () => {
   it("says the rate limit is counted by each replica, when the Gateway does so", async () => {
     const state = mock();

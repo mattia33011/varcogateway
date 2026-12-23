@@ -19,11 +19,26 @@ the Backend.
 | Backend | A Service in the cluster, or an external host if the Gateway offers it. |
 | Protection | **Protected** asks for a Key and is the default. **Public** answers anyone. |
 | Rate limit | Optional: requests per second or per minute, for the whole API. |
-| Rewrite prefix | Optional: replaces the path prefix before the request is forwarded. |
+| Path the Backend receives | The whole path of the request, or the path with the prefix removed or replaced. See [below](#the-path-the-backend-receives). |
 | Timeout | Optional: when empty, the Gateway decides. |
 
 **Save draft** keeps the changes, **Deploy** makes them active. If the API is already deployed, saved changes wait as
 pending changes and the deployed version keeps answering until you deploy again.
+
+### The path the Backend receives
+
+An API can answer on a path that its Backend does not know. For an API on `/meta/whatsapp`, and a request to
+`/meta/whatsapp/send`:
+
+| Choice | The Backend receives | `rewritePrefix` in the resource |
+|---|---|---|
+| **Keep the path**, the default | `/meta/whatsapp/send` | absent |
+| **Remove the prefix** | `/send` | `/` |
+| **Replace the prefix**, with `/whatsapp` | `/whatsapp/send` | `/whatsapp` |
+
+The form shows an example request that follows what you type. Only the path of the request changes: links, redirects and
+cookie paths that the application writes itself are not rewritten. If they carry its own path, configure the application
+with the public one, or expose it on the path it already uses.
 
 ### States
 

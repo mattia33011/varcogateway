@@ -5,6 +5,7 @@ import type { createOpenApiHttp } from "openapi-msw";
 
 import type { Schemas } from "@/api/client";
 import type { paths } from "@/api/schema.gen";
+import { receivedPath } from "@/apis/backend-path";
 import { conflicts, deployBlockers, gatewayOf } from "@/mocks/checks";
 import { checkName, forbidden, notFound, problem } from "@/mocks/problems";
 import { newDraft, type MockState } from "@/mocks/state";
@@ -61,7 +62,11 @@ function answer(
     url: `${http ? "http" : "https"}://${address.host}${address.pathPrefix}${rest}`,
     durationMs: 48,
   };
-  const backendPath = `${spec.rewritePrefix ?? address.pathPrefix}${rest}`;
+  const backendPath = receivedPath(
+    address.pathPrefix ?? "/",
+    spec.rewritePrefix,
+    rest,
+  );
   if (api.certificateExpiring && rest === "/no-answer") {
     return {
       ...base,
