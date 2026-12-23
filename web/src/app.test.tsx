@@ -30,7 +30,7 @@ describe("panel", () => {
     expect(router.state.location.pathname).toBe("/apis");
   });
 
-  it("navigates from the sidebar and marks the current page", async () => {
+  it("navigates from the rail and marks the current page", async () => {
     open("/apis");
     const nav = await screen.findByRole("navigation", { name: "Main" });
     for (const name of ["Consumers", "History", "APIs"]) {
@@ -38,18 +38,14 @@ describe("panel", () => {
       await userEvent.click(link);
       expect(await heading(name)).toBeInTheDocument();
       expect(link).toHaveAttribute("aria-current", "page");
-      expect(link).toHaveAttribute("data-active", "true");
     }
   });
 
-  it("shows what the API answers in the sidebar", async () => {
+  it("says who is signed in", async () => {
     open("/apis");
     expect(
       await screen.findByText("oidc:operator@example.com"),
     ).toBeInTheDocument();
-    const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(await within(nav).findByText("7")).toBeInTheDocument();
-    expect(await within(nav).findByText("2")).toBeInTheDocument();
   });
 
   it("reports an unknown address", async () => {

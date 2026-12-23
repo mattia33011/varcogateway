@@ -22,14 +22,14 @@ export function KeysList({
   const { name, keys } = application;
   if (keys.length === 0) {
     return (
-      <p className="px-4 py-3 text-[13px] text-muted-foreground">
+      <p className="border-t py-3 text-sm text-text-3">
         No Key yet. Create the first one to call the APIs of this application.
       </p>
     );
   }
   return (
     <>
-      <ul aria-label={`Keys of ${name}`} className="-mt-px">
+      <ul aria-label={`Keys of ${name}`}>
         {keys.map((item) => (
           <KeyRow
             key={item.id}
@@ -41,7 +41,7 @@ export function KeysList({
           />
         ))}
       </ul>
-      <p className="border-t px-4 py-3 text-xs text-muted-foreground">
+      <p className="border-t pt-4 text-sm text-pretty text-text-2">
         To rotate a Key: create the new one first, move your application to it,
         then revoke the old one. A Key being revoked does not count for the
         limit.

@@ -4,33 +4,22 @@
 import { Link, useParams } from "react-router";
 
 import { ApiError } from "@/api/client";
+import { BackTo } from "@/components/back-to";
 import { explain } from "@/api/explain";
 import { Notice } from "@/components/box";
 import { EmptyState, Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ApisBox, KeysBox, OwnerBox } from "@/consumers/consumer-keys";
-import { ConsumerStateLabel } from "@/consumers/consumer-state";
-import { SideNotes } from "@/consumers/side-notes";
+import { IssueKey } from "@/apis/issue-key";
+import { ApisBox, KeysBox } from "@/consumers/consumer-keys";
+import { EditConsumer } from "@/consumers/edit-consumer";
+import { sentenceOf } from "@/consumers/look";
+import { ConsumerPath } from "@/consumers/path";
 import { DeleteConsumer } from "@/consumers/delete-consumer";
 import { deletionFailure } from "@/consumers/refusal";
-import { stateOf } from "@/consumers/state";
 import { useConsumer, useDeleteConsumer } from "@/consumers/use-consumers";
 
 const link = "text-primary underline-offset-4 hover:underline";
-
-const Back = () => (
-  <nav
-    aria-label="Breadcrumb"
-    className="mb-1.5 text-[13px] text-muted-foreground"
-  >
-    {/* Tall enough to hit: 24 px at least. */}
-    <Link to="/consumers" className={`${link} inline-block py-1`}>
-      Consumers
-    </Link>{" "}
-    <span aria-hidden>/</span>
-  </nav>
-);
 
 const isMissing = (error: Error | null) =>
   error instanceof ApiError && error.status === 404;
@@ -55,7 +44,10 @@ function ConsumerScreen({ consumerName }: { consumerName: string }) {
 
   if (!consumer) {
     return (
-      <Page title={consumerName} above={<Back />}>
+      <Page
+        title={consumerName}
+        above={<BackTo to="/consumers">Consumers</BackTo>}
+      >
         {isMissing(error) ? (
           <EmptyState title="There is no Consumer with this name">
             <Link to="/consumers" className={link}>
@@ -83,12 +75,17 @@ function ConsumerScreen({ consumerName }: { consumerName: string }) {
   return (
     <Page
       title={consumer.name}
-      above={<Back />}
+      above={<BackTo to="/consumers">Consumers</BackTo>}
+      description={sentenceOf(consumer)}
       actions={
-        <div className="flex flex-wrap items-center gap-3">
-          <ConsumerStateLabel state={stateOf(consumer)} outdated={outdated} />
-          <DeleteConsumer consumer={consumer} remove={remove} />
-        </div>
+        <IssueKey
+          consumerName={consumer.name}
+          apiNames={consumer.apis.map(({ apiName }) => apiName)}
+          disabled={consumer.deleting}
+          size="default"
+        >
+          Create Key
+        </IssueKey>
       }
     >
       {isMissing(error) ? (
@@ -134,10 +131,14 @@ function ConsumerScreen({ consumerName }: { consumerName: string }) {
           <p>{deletionFailure(remove.error)}</p>
         </Notice>
       )}
-      <OwnerBox consumer={consumer} />
+      <ConsumerPath consumer={consumer} outdated={outdated} />
       <KeysBox consumer={consumer} />
       <ApisBox consumer={consumer} />
-      <SideNotes />
+      <footer className="flex flex-wrap items-center gap-1 border-t pt-4">
+        <EditConsumer consumer={consumer} />
+        <span aria-hidden className="flex-1" />
+        <DeleteConsumer consumer={consumer} remove={remove} />
+      </footer>
     </Page>
   );
 }

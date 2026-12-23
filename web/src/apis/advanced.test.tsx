@@ -40,9 +40,9 @@ function mock(scenario: MockScenario = "editor") {
   return state;
 }
 
-function open(name: string) {
+function open(name: string, search = "?tab=advanced") {
   const router = createMemoryRouter(routes, {
-    initialEntries: [`/apis/${name}?tab=advanced`],
+    initialEntries: [`/apis/${name}${search}`],
   });
   render(<App router={router} />);
   return router;
@@ -170,7 +170,7 @@ describe("YAML view", () => {
 describe("delete", () => {
   it("asks first, names what follows, and needs the name typed", async () => {
     mock();
-    open("orders");
+    open("orders", "");
     await userEvent.click(
       await screen.findByRole("button", { name: "Delete API" }),
     );
@@ -195,7 +195,7 @@ describe("delete", () => {
 
   it("does nothing when the question is closed", async () => {
     mock();
-    open("orders");
+    open("orders", "");
     await userEvent.click(
       await screen.findByRole("button", { name: "Delete API" }),
     );
@@ -210,7 +210,7 @@ describe("delete", () => {
 
   it("shows `deleting` until the server confirms, then leaves for the list", async () => {
     const state = mock();
-    const router = open("orders");
+    const router = open("orders", "");
     await userEvent.click(
       await screen.findByRole("button", { name: "Delete API" }),
     );
@@ -218,7 +218,7 @@ describe("delete", () => {
       dialog().getByLabelText(/Type orders/),
       "orders{Enter}",
     );
-    expect(await screen.findByText("Deleting")).toBeInTheDocument();
+    expect(await screen.findByText(/^Being deleted/)).toBeInTheDocument();
     expect(sent).toEqual(["DELETE /api/v1/apis/orders"]);
     expectUnavailable(button("Deleting…"), "The API is being deleted.");
     expectUnavailable(button("Withdraw"), "The API is being deleted.");
@@ -235,7 +235,7 @@ describe("delete", () => {
 
   it("deletes a draft that was never deployed", async () => {
     mock();
-    const router = open("reports");
+    const router = open("reports", "");
     await userEvent.click(
       await screen.findByRole("button", { name: "Delete API" }),
     );
@@ -244,22 +244,23 @@ describe("delete", () => {
       dialog().getByLabelText(/Type reports/),
       "reports{Enter}",
     );
-    expect(await screen.findByText("Deleting")).toBeInTheDocument();
+    expect(await screen.findByText(/^Being deleted/)).toBeInTheDocument();
     readAgain();
     await vi.waitFor(() =>
       expect(router.state.location.pathname).toBe("/apis"),
     );
   });
 
-  it("styles only Delete as destructive: a withdrawal can be undone", async () => {
+  it("confirms only Delete as destructive: a withdrawal can be undone", async () => {
     mock();
-    open("orders");
-    const del = await screen.findByRole("button", { name: "Delete API" });
-    expect(del).toHaveAttribute("data-variant", "destructive");
-    expect(button("Withdraw")).not.toHaveAttribute(
-      "data-variant",
-      "destructive",
+    open("orders", "");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Delete API" }),
     );
+    expect(
+      dialog().getByRole("button", { name: "Delete API" }),
+    ).toHaveAttribute("data-variant", "destructive");
+    await userEvent.keyboard("{Escape}");
     await userEvent.click(button("Withdraw"));
     const confirm = dialog().getByRole("button", { name: "Withdraw" });
     expect(confirm).not.toHaveAttribute("data-variant", "destructive");
@@ -267,7 +268,7 @@ describe("delete", () => {
 
   it("is disabled for a read-only person, as is the withdraw", async () => {
     mock("read-only");
-    open("orders");
+    open("orders", "");
     expectUnavailable(
       await screen.findByRole("button", { name: "Delete API" }),
     );
@@ -279,7 +280,7 @@ describe("delete", () => {
     server.use(
       http.delete("/api/v1/apis/orders", () => problem(403, "forbidden")),
     );
-    open("orders");
+    open("orders", "");
     await userEvent.click(
       await screen.findByRole("button", { name: "Delete API" }),
     );
@@ -290,13 +291,13 @@ describe("delete", () => {
     expect(
       await screen.findByRole("alert", { name: "Delete failed" }),
     ).toHaveTextContent("You do not have permission");
-    expect(screen.queryByText("Deleting")).toBeNull();
+    expect(screen.queryByText(/^Being deleted/)).toBeNull();
   });
 
   it("does not report a delete without an answer as done", async () => {
     mock();
     server.use(http.delete("/api/v1/apis/orders", () => HttpResponse.error()));
-    const router = open("orders");
+    const router = open("orders", "");
     await userEvent.click(
       await screen.findByRole("button", { name: "Delete API" }),
     );
@@ -312,7 +313,7 @@ describe("delete", () => {
 
   it("does not leave for the list when somebody else deleted it", async () => {
     const state = mock();
-    const router = open("orders");
+    const router = open("orders", "");
     await screen.findByRole("button", { name: "Delete API" });
     state.apis.splice(0, 1);
     readAgain();

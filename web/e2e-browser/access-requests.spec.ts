@@ -26,7 +26,7 @@ interface Screen {
   heading: string | RegExp;
   /** The screen is about a refusal: the browser logs the failed request. */
   networkFailure?: boolean;
-  /** Brings the screen to the state to look at (a dialog, a filter). */
+  /** Brings the screen to the state to look at (a dialog, a request). */
   prepare?: (page: Page) => Promise<void>;
 }
 
@@ -35,85 +35,96 @@ const dialog = (page: Page) => page.getByRole("dialog");
 const request = (page: Page, label: string | RegExp) =>
   page.getByRole("button", { name: label }).first();
 
-/** Opens the request dialog of an API of the catalog. */
-const askFor = (api: string) => async (page: Page) => {
-  await request(page, new RegExp(`^Request .* on ${api}$`)).click();
-  await expect(dialog(page)).toBeVisible();
+/** The form that asks for access, on the page of an API of the catalog. */
+const form = (page: Page) =>
+  page.getByRole("form", { name: /^Ask for access/ });
+
+const ask = async (page: Page, application: string) => {
+  await form(page).getByLabel("Application name").fill(application);
+  await form(page).getByRole("button", { name: "Send request" }).click();
 };
 
-/** Opens the row of an application, which may be closed. */
-async function openApplication(page: Page, name: string) {
-  const row = page.getByRole("button", { name, exact: true });
-  if ((await row.getAttribute("aria-expanded")) !== "true") {
-    await row.click();
-  }
-}
+/** Opens a request from the list: on a phone it is a page of its own. */
+const openRequest = async (page: Page, application: string, api: string) => {
+  await page
+    .getByRole("link", { name: new RegExp(`^${application} .* for ${api} `) })
+    .click();
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: new RegExp(`${application}.* call ${api}`),
+    }),
+  ).toBeVisible();
+};
 
 const screens: Screen[] = [
   // The Developer's catalog.
   { name: "catalog", scenario: "developer", path: "/apis", heading: "APIs" },
   {
-    name: "catalog filtered to pending",
-    scenario: "developer",
-    path: "/apis",
-    heading: "APIs",
-    prepare: async (page) => {
-      await page
-        .getByRole("group", { name: "Filter" })
-        .getByRole("button", { name: /Pending/ })
-        .click();
-    },
-  },
-  {
     name: "catalog search without a match",
     scenario: "developer",
-    path: "/apis",
+    path: "/apis?q=nothing-like-this",
     heading: "APIs",
+  },
+  {
+    name: "catalog api granted",
+    scenario: "developer",
+    path: "/apis/inventory",
+    heading: "inventory",
+  },
+  {
+    name: "catalog api pending and granted",
+    scenario: "developer",
+    path: "/apis/orders",
+    heading: "orders",
+  },
+  {
+    name: "catalog api rejected",
+    scenario: "developer",
+    path: "/apis/shipping",
+    heading: "shipping",
+  },
+  {
+    name: "catalog api public",
+    scenario: "developer",
+    path: "/apis/catalog",
+    heading: "catalog",
+  },
+  {
+    name: "catalog api to ask for",
+    scenario: "developer",
+    path: "/apis/notifications",
+    heading: "notifications",
+  },
+  {
+    name: "request access refused name",
+    scenario: "developer",
+    path: "/apis/notifications",
+    heading: "notifications",
     prepare: async (page) => {
-      await page.getByLabel("Search APIs").fill("nothing-like-this");
+      await form(page).getByLabel("Application name").fill("Bad Name");
+      await expect(form(page).getByRole("alert").first()).toBeVisible();
     },
   },
   {
-    name: "dialog request access",
-    scenario: "developer",
-    path: "/apis",
-    heading: "APIs",
-    prepare: askFor("notifications"),
-  },
-  {
-    name: "dialog request access refused name",
-    scenario: "developer",
-    path: "/apis",
-    heading: "APIs",
-    prepare: async (page) => {
-      await askFor("notifications")(page);
-      await dialog(page).getByLabel("Application name").fill("Bad Name");
-      await expect(dialog(page).getByRole("alert").first()).toBeVisible();
-    },
-  },
-  {
-    name: "dialog request access name in use",
+    name: "request access name in use",
     networkFailure: true,
     scenario: "developer",
-    path: "/apis",
-    heading: "APIs",
+    path: "/apis/notifications",
+    heading: "notifications",
     prepare: async (page) => {
-      await askFor("notifications")(page);
       // The name of an application of another person.
-      await dialog(page).getByLabel("Application name").fill("billing-portal");
-      await dialog(page).getByRole("button", { name: "Send request" }).click();
-      await expect(dialog(page).getByRole("alert").first()).toBeVisible();
+      await ask(page, "billing-portal");
+      await expect(form(page).getByRole("alert").first()).toBeVisible();
     },
   },
   {
-    name: "catalog request sent",
+    name: "request access sent",
     scenario: "developer",
-    path: "/apis",
-    heading: "APIs",
+    path: "/apis/notifications",
+    heading: "notifications",
     prepare: async (page) => {
-      await askFor("notifications")(page);
-      await dialog(page).getByLabel("Application name").fill("stock-report");
-      await dialog(page).getByRole("button", { name: "Send request" }).click();
+      await ask(page, "stock-report");
       await expect(page.getByText("Request sent")).toBeVisible();
     },
   },
@@ -123,36 +134,33 @@ const screens: Screen[] = [
     scenario: "developer",
     path: "/applications",
     heading: "My applications",
+  },
+  {
+    name: "application with keys in every state",
+    scenario: "developer",
+    path: "/applications/checkout-web",
+    heading: "checkout-web",
+  },
+  {
+    name: "application key limit reached",
+    scenario: "developer",
+    path: "/applications/mobile-app",
+    heading: "mobile-app",
     prepare: async (page) => {
-      await openApplication(page, "checkout-web");
+      await expect(page.getByText(/^Limit reached/)).toBeVisible();
     },
   },
   {
-    name: "applications key limit reached",
+    name: "application approved without a key",
     scenario: "developer",
-    path: "/applications",
-    heading: "My applications",
-    prepare: async (page) => {
-      await openApplication(page, "mobile-app");
-      await expect(
-        page.getByText("Limit reached", { exact: true }),
-      ).toBeVisible();
-    },
-  },
-  {
-    name: "applications approved without a key",
-    scenario: "developer",
-    path: "/applications",
-    heading: "My applications",
-    prepare: async (page) => {
-      await openApplication(page, "partner-sync");
-    },
+    path: "/applications/partner-sync",
+    heading: "partner-sync",
   },
   {
     name: "dialog create key from my applications",
     scenario: "developer",
-    path: "/applications",
-    heading: "My applications",
+    path: "/applications/checkout-web",
+    heading: "checkout-web",
     prepare: async (page) => {
       await request(page, "Create Key for checkout-web").click();
       await expect(dialog(page)).toBeVisible();
@@ -161,8 +169,8 @@ const screens: Screen[] = [
   {
     name: "dialog new key shown once from my applications",
     scenario: "developer",
-    path: "/applications",
-    heading: "My applications",
+    path: "/applications/partner-sync",
+    heading: "partner-sync",
     prepare: async (page) => {
       await request(page, "Create your first Key for partner-sync").click();
       await dialog(page).getByLabel(/Note/).fill("Laptop of Dana");
@@ -173,10 +181,9 @@ const screens: Screen[] = [
   {
     name: "dialog revoke key from my applications",
     scenario: "developer",
-    path: "/applications",
-    heading: "My applications",
+    path: "/applications/checkout-web",
+    heading: "checkout-web",
     prepare: async (page) => {
-      await openApplication(page, "checkout-web");
       await request(page, /^Revoke key vk_8f3aQ of checkout-web$/).click();
       await expect(dialog(page)).toBeVisible();
     },
@@ -184,8 +191,8 @@ const screens: Screen[] = [
   {
     name: "dialog withdraw request",
     scenario: "developer",
-    path: "/applications",
-    heading: "My applications",
+    path: "/applications/checkout-web",
+    heading: "checkout-web",
     prepare: async (page) => {
       await request(page, /^Withdraw request of checkout-web/).click();
       await expect(dialog(page)).toBeVisible();
@@ -199,31 +206,41 @@ const screens: Screen[] = [
     heading: "Requests",
   },
   {
-    name: "requests all with reasons and outcomes",
-    scenario: "approver",
-    path: "/requests?filter=all",
-    heading: "Requests",
-  },
-  {
-    name: "requests rejected",
-    scenario: "approver",
-    path: "/requests?filter=rejected",
-    heading: "Requests",
-  },
-  {
-    name: "requests withdrawn",
-    scenario: "approver",
-    path: "/requests?filter=withdrawn",
-    heading: "Requests",
-  },
-  {
-    name: "requests search without a match",
+    name: "requests with the answered",
     scenario: "approver",
     path: "/requests",
     heading: "Requests",
     prepare: async (page) => {
-      await page.getByLabel("Search requests").fill("nothing-like-this");
+      await request(page, /^Show \d+ answered$/).click();
+      await expect(page.getByRole("list", { name: "Answered" })).toBeVisible();
     },
+  },
+  {
+    name: "request to decide",
+    scenario: "approver",
+    path: "/requests",
+    heading: "Requests",
+    prepare: (page) => openRequest(page, "ops-dashboard", "orders"),
+  },
+  {
+    name: "request asked before",
+    scenario: "approver",
+    path: "/requests",
+    heading: "Requests",
+    prepare: (page) => openRequest(page, "label-printer", "shipping"),
+  },
+  {
+    name: "request rejected",
+    scenario: "approver",
+    path: "/requests?q=partner-sync",
+    heading: "Requests",
+    prepare: (page) => openRequest(page, "partner-sync", "shipping"),
+  },
+  {
+    name: "requests search without a match",
+    scenario: "approver",
+    path: "/requests?q=nothing-like-this",
+    heading: "Requests",
   },
   {
     name: "dialog approve request",
@@ -231,6 +248,7 @@ const screens: Screen[] = [
     path: "/requests",
     heading: "Requests",
     prepare: async (page) => {
+      await openRequest(page, "checkout-web", "orders");
       await request(page, /^Approve checkout-web on orders$/).click();
       await expect(dialog(page)).toBeVisible();
     },
@@ -241,6 +259,7 @@ const screens: Screen[] = [
     path: "/requests",
     heading: "Requests",
     prepare: async (page) => {
+      await openRequest(page, "ops-dashboard", "orders");
       await request(page, /^Reject ops-dashboard on orders$/).click();
       await expect(dialog(page)).toBeVisible();
     },
@@ -333,6 +352,7 @@ test.describe("requests on a phone", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "Requests" }),
     ).toBeVisible();
+    await openRequest(page, "stock-sync", "inventory");
     const width = page.viewportSize()!.width;
     for (const verb of ["Approve", "Reject"]) {
       const button = request(page, new RegExp(`^${verb} `));

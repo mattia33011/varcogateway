@@ -1,7 +1,7 @@
 // Copyright Mattia Iaria
 // SPDX-License-Identifier: Apache-2.0
 
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { cn } from "cn";
 import { Link } from "react-router";
 
@@ -15,13 +15,21 @@ import {
   type StepState,
 } from "@/apis/address-change";
 import { findGateway } from "@/apis/capabilities";
-import { formatAddress } from "@/apis/list";
+import { BackendEnd } from "@/apis/path";
 import { ReasonDetails } from "@/apis/reasons";
 import { gatewayKey } from "@/apis/spec-form";
+import {
+  Gate,
+  Stage,
+  Wire,
+  Wrapping,
+  type GateKind,
+  type WireKind,
+} from "@/components/gate";
 
 type Address = Schemas["Address"];
 
-const label = "text-xs tracking-wider text-muted-foreground uppercase";
+const label = "text-sm text-text-3";
 
 function Where({
   address,
@@ -38,10 +46,14 @@ function Where({
     )?.protocol;
   return (
     <>
-      <code className="block font-mono text-sm break-all sm:text-base">
-        {formatAddress(address) ?? "No address"}
+      <code className="block text-base font-medium wrap-anywhere md:text-[17px]">
+        {address ? (
+          <Wrapping parts={[address.host ?? "…", address.pathPrefix ?? "/…"]} />
+        ) : (
+          "No address"
+        )}
       </code>
-      <span className="text-xs text-muted-foreground">
+      <span className="text-[13px] text-text-3">
         {gateway ? `Gateway ${gateway}` : "No Gateway"}
         {protocol && ` · ${protocol}`}
       </span>
@@ -49,11 +61,39 @@ function Where({
   );
 }
 
+/** One of the two addresses, on its way to the same Backend. */
+function Lane({
+  name,
+  kind,
+  wire,
+  children,
+}: {
+  name: string;
+  kind: GateKind;
+  wire: WireKind;
+  children: ReactNode;
+}) {
+  return (
+    <div className="stage-path">
+      <div
+        role="group"
+        aria-label={name}
+        className="stage-end flex flex-col items-center gap-1 @min-[540px]:flex-[0_1_250px] @min-[540px]:items-start"
+      >
+        {children}
+      </div>
+      <Wire kind={wire} />
+      <Gate kind={kind} className="size-[76px]" />
+      <Wire kind={wire} />
+    </div>
+  );
+}
+
 const newLabels: Record<Phase, string> = {
-  preparing: "New address · waiting for the Gateway",
-  verifying: "New address · being verified",
-  failed: "New address · could not be prepared",
-  ending: "New address · being removed",
+  preparing: "New address, waiting for the Gateway",
+  verifying: "New address, being verified",
+  failed: "New address, could not be prepared",
+  ending: "New address, being removed",
 };
 
 const stepWords: Record<StepState, string> = {
@@ -97,19 +137,19 @@ function StepItem({ step }: { step: Step }) {
 function Next({ change }: { change: AddressChange }) {
   if (change.phase === "failed") {
     return (
-      <div className="flex flex-col gap-1 text-[13px]">
+      <div className="flex max-w-[70ch] flex-col gap-1">
         <p>
           The new address could not be prepared, so nothing was taken away: the
           previous address keeps answering, with no time limit.
         </p>
         <p>
           <strong className="font-semibold">What to do: </strong>
-          correct the settings in{" "}
+          correct{" "}
           <Link
             to={{ search: "?tab=configuration" }}
             className="text-primary underline underline-offset-4"
           >
-            Configuration
+            the settings
           </Link>{" "}
           and deploy again (the new deploy replaces the version being prepared),
           or withdraw the API to remove both addresses.
@@ -126,7 +166,7 @@ function Next({ change }: { change: AddressChange }) {
     );
   }
   return (
-    <div className="flex flex-col gap-1 text-[13px] text-muted-foreground">
+    <div className="flex max-w-[70ch] flex-col gap-1 text-muted-foreground">
       <p>
         <strong className="font-semibold text-foreground">Next: </strong>
         the previous address is removed only after the new one is verified and
@@ -173,43 +213,33 @@ export function AddressChangePanel({
       ? "Both addresses are being removed"
       : "Address change in progress";
   return (
-    <section
-      aria-labelledby={id}
-      className={cn(
-        "flex flex-col gap-5 rounded-xl border bg-card p-5 sm:p-6",
-        failed && "border-danger-border",
-      )}
-    >
-      <h2 id={id} className="text-lg font-semibold">
+    <section aria-labelledby={id} className="flex flex-col gap-5">
+      <Stage>
+        <div className="flex flex-col gap-8 @min-[640px]:flex-row @min-[640px]:items-center @min-[640px]:gap-5">
+          <div className="flex min-w-0 flex-[3_1_0] flex-col gap-8">
+            <Lane name="Previous address" kind="ready" wire="open">
+              <span className={label}>Previous address, still answering</span>
+              <Where address={change.previous} gateways={gateways} />
+            </Lane>
+            {change.phase !== "ending" && (
+              <Lane
+                name="New address"
+                kind={failed ? "error" : "waiting"}
+                wire={failed ? "stopped" : "waiting"}
+              >
+                <span className={cn(label, failed && "text-destructive")}>
+                  {newLabels[change.phase]}
+                </span>
+                <Where address={change.next} gateways={gateways} />
+              </Lane>
+            )}
+          </div>
+          <BackendEnd api={api} />
+        </div>
+      </Stage>
+      <h2 id={id} className="text-xl font-semibold tracking-[-0.015em]">
         {outdated ? `At the last read: ${title.toLowerCase()}` : title}
       </h2>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div
-          role="group"
-          aria-label="Previous address"
-          className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-dashed bg-background px-4 py-3.5 text-text-3"
-        >
-          <span className={label}>Previous address · still answering</span>
-          <Where address={change.previous} gateways={gateways} />
-        </div>
-        {change.phase !== "ending" && (
-          <div
-            role="group"
-            aria-label="New address"
-            className={cn(
-              "flex min-w-0 flex-col gap-1.5 rounded-lg border px-4 py-3.5",
-              failed
-                ? "border-danger-border bg-danger-soft"
-                : "border-primary-border bg-primary-soft-2",
-            )}
-          >
-            <span className={cn(label, !failed && "text-primary")}>
-              {newLabels[change.phase]}
-            </span>
-            <Where address={change.next} gateways={gateways} />
-          </div>
-        )}
-      </div>
       {change.steps.length > 0 && (
         <ol
           aria-label="Steps of the change"

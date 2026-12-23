@@ -37,22 +37,18 @@ export const routes: RouteObject[] = [
         element: (
           <ForLevel developer={<CatalogPage />} operator={<ApisPage />} />
         ),
-      },
-      {
-        path: "apis/:apiName",
-        element: <ForLevel operator={<ApiPage />} />,
+        children: [{ path: ":apiName", element: <ApiPage /> }],
       },
       {
         path: "applications",
         element: <ForLevel developer={<ApplicationsPage />} />,
+        // The page itself shows the application of the address.
+        children: [{ path: ":applicationName", element: null }],
       },
       {
         path: "consumers",
         element: <ForLevel operator={<ConsumersPage />} />,
-      },
-      {
-        path: "consumers/:consumerName",
-        element: <ForLevel operator={<ConsumerPage />} />,
+        children: [{ path: ":consumerName", element: <ConsumerPage /> }],
       },
       {
         path: "requests",
@@ -61,6 +57,8 @@ export const routes: RouteObject[] = [
             <RequestsPage />
           </ForAction>
         ),
+        // The page itself shows the request of the address.
+        children: [{ path: ":requestId", element: null }],
       },
       { path: "history", element: <ForLevel operator={<HistoryPage />} /> },
       { path: "*", element: <NotFoundPage /> },

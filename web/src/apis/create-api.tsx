@@ -1,9 +1,10 @@
 // Copyright Mattia Iaria
 // SPDX-License-Identifier: Apache-2.0
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { PlusIcon } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { useNavigate } from "react-router";
 import { z } from "zod";
@@ -30,7 +31,7 @@ import { useCan } from "@/session/permissions";
 const schema = z.object({ name: nameSchema });
 
 // Mounted only while the dialog is open: it starts empty every time.
-function CreateApiForm() {
+function CreateApiForm({ onCreated }: { onCreated: () => void }) {
   const id = useId();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -59,7 +60,10 @@ function CreateApiForm() {
     // These callbacks are skipped once the form is closed: a late answer takes
     // nobody anywhere.
     create.mutate(name, {
-      onSuccess: (created) => void navigate(`/apis/${created.name}`),
+      onSuccess: (created) => {
+        onCreated();
+        void navigate(`/apis/${created.name}`);
+      },
       onError: (error) => {
         const { field, message } = refusalOfName(error);
         setError(field ? "name" : "root", { message }, { shouldFocus: field });
@@ -127,21 +131,38 @@ function CreateApiForm() {
 }
 
 /** The button that creates an API, with its dialog. */
-export function CreateApi({ label = "New API" }: { label?: string }) {
+export function CreateApi() {
   const [open, setOpen] = useState(false);
+  const created = useRef(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <ActionButton action="apis.create">{label}</ActionButton>
+        <ActionButton action="apis.create" aria-label="New API">
+          <PlusIcon aria-hidden />
+          New
+        </ActionButton>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent
+        onCloseAutoFocus={(event) => {
+          // The page of the new API takes the focus, not this button.
+          if (created.current) {
+            created.current = false;
+            event.preventDefault();
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle>New API</DialogTitle>
           <DialogDescription>
             A draft only needs a name. It exposes nothing until you deploy it.
           </DialogDescription>
         </DialogHeader>
-        <CreateApiForm />
+        <CreateApiForm
+          onCreated={() => {
+            created.current = true;
+            setOpen(false);
+          }}
+        />
       </DialogContent>
     </Dialog>
   );

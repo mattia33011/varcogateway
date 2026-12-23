@@ -6,7 +6,7 @@ import { ActionButton } from "@/session/action-button";
 
 const nothing = "There are no pending changes to deploy.";
 
-/** The one Deploy button of the screen, in the header of the page. */
+/** The one Deploy button of the screen. */
 export function DeployButton(props: Held) {
   const { api, deploy } = props;
   const held = useHeldBack(props);
@@ -17,6 +17,7 @@ export function DeployButton(props: Held) {
   const reason = held.deploy ?? idle;
   return (
     <ActionButton
+      type="button"
       action="apis.deploy"
       disabled={reason !== undefined}
       reason={reason}

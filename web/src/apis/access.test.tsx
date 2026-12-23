@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { QueryClient } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { createMemoryRouter } from "react-router";
@@ -58,6 +64,14 @@ function open(name: string) {
 }
 
 const box = (name: string) => screen.findByRole("region", { name });
+/** Opens the Keys of a Consumer, and what can be done with them. */
+const manage = async (name: string) => {
+  const button = await screen.findByRole("button", { name: `Manage ${name}` });
+  if (button.getAttribute("aria-expanded") === "false") {
+    await userEvent.click(button);
+  }
+  return box(name);
+};
 const dialog = () => screen.findByRole("dialog");
 
 /** Everything a key value could be found in, outside the dialog that shows it. */
@@ -100,11 +114,11 @@ async function addKey(user: ReturnType<typeof userEvent.setup>, name: string) {
   return value.textContent;
 }
 
-describe("the Access tab", () => {
-  it("shows one box per Consumer with its Keys and states", async () => {
+describe("who has a Key", () => {
+  it("shows each Consumer with its Keys and states", async () => {
     mock();
     open("orders");
-    const webShop = within(await box("web-shop"));
+    const webShop = within(await manage("web-shop"));
     expect(webShop.getAllByText("Active")).toHaveLength(2);
     const keys = within(
       webShop.getByRole("list", { name: "Keys of web-shop" }),
@@ -116,15 +130,30 @@ describe("the Access tab", () => {
       webShop.getByRole("button", { name: "Remove access of web-shop" }),
     ).toBeEnabled();
     expect(
-      within(await box("back-office")).getByText("vk_77c1…"),
+      within(await manage("back-office")).getByText("vk_77c1…"),
     ).toBeInTheDocument();
+  });
+
+  it("keeps the Keys folded, and opens by itself where something is wrong", async () => {
+    mock();
+    open("orders");
+    const button = await screen.findByRole("button", {
+      name: "Manage web-shop",
+    });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("list", { name: "Keys of web-shop" })).toBeNull();
+    cleanup();
+    open("payments");
+    expect(
+      await screen.findByRole("button", { name: "Manage web-shop" }),
+    ).toHaveAttribute("aria-expanded", "true");
   });
 
   it("explains an API that nobody can call", async () => {
     mock();
     open("reports");
     expect(
-      await screen.findByRole("heading", { name: "No Consumer has an Access" }),
+      await screen.findByText(/^Nobody yet\. Add key creates a Consumer/),
     ).toBeInTheDocument();
   });
 
@@ -137,14 +166,14 @@ describe("the Access tab", () => {
   it("shows a failing Access with its cause and remedy", async () => {
     mock();
     open("payments");
-    const web = within(await box("web-shop"));
+    const web = within(await manage("web-shop"));
     expect(web.getByText("Error")).toBeInTheDocument();
   });
 
   it("changes nothing for a reader", async () => {
     mock("read-only");
     open("orders");
-    const webShop = within(await box("web-shop"));
+    const webShop = within(await manage("web-shop"));
     for (const name of [
       "New key",
       "Remove access of web-shop",
@@ -352,7 +381,7 @@ describe("the key dialog", () => {
     const state = mock();
     const user = userEvent.setup();
     open("orders");
-    const webShop = within(await box("web-shop"));
+    const webShop = within(await manage("web-shop"));
     await user.click(webShop.getByRole("button", { name: "New key" }));
     const form = within(await dialog());
     await user.type(form.getByLabelText("Note (optional)"), "second laptop");
@@ -381,7 +410,7 @@ describe("revoking a key", () => {
       }
     });
     open("orders");
-    const row = within(await box("web-shop"));
+    const row = within(await manage("web-shop"));
     await user.click(
       row.getByRole("button", { name: "Revoke key vk_3fa9 of web-shop" }),
     );
@@ -426,6 +455,7 @@ describe("revoking a key", () => {
     );
     const user = userEvent.setup();
     open("orders");
+    await manage("web-shop");
     await user.click(
       await screen.findByRole("button", {
         name: "Revoke key vk_3fa9 of web-shop",
@@ -445,7 +475,7 @@ describe("removing an Access", () => {
     const state = mock();
     const user = userEvent.setup();
     open("orders");
-    const row = within(await box("back-office"));
+    const row = within(await manage("back-office"));
     await user.click(
       row.getByRole("button", { name: "Remove access of back-office" }),
     );
@@ -469,6 +499,7 @@ describe("removing an Access", () => {
     mock("editor", 0);
     const user = userEvent.setup();
     open("orders");
+    await manage("back-office");
     await user.click(
       await screen.findByRole("button", {
         name: "Remove access of back-office",

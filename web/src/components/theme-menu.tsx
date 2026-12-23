@@ -4,7 +4,6 @@
 import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 
 import { themes, useTheme, type Theme } from "@/components/theme";
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,23 +18,23 @@ const options = {
   system: { label: "System", Icon: MonitorIcon },
 } satisfies Record<Theme, unknown>;
 
-export function ThemeMenu() {
+export function ThemeMenu({ className }: { className?: string }) {
   const { theme, setTheme } = useTheme();
   const { label, Icon } = options[theme];
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="justify-start font-normal text-muted-foreground"
+        <button
+          type="button"
+          aria-label={`Theme: ${label}`}
+          className={className}
         >
           <Icon aria-hidden />
-          Theme: {label}
-        </Button>
+          Theme
+        </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" side="top">
+      <DropdownMenuContent align="end" side="right">
         <DropdownMenuRadioGroup
           value={theme}
           onValueChange={(value) => setTheme(value as Theme)}

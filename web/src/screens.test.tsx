@@ -19,7 +19,7 @@ function open(path: string, scenario: MockScenario = "editor") {
   );
 }
 
-// The accessible name, without the count that follows a link of the sidebar.
+// The accessible name, without the count that follows a link of the rail.
 const label = (element: Element) =>
   (
     element.getAttribute("aria-label") ??
@@ -28,7 +28,7 @@ const label = (element: Element) =>
     ""
   )
     .trim()
-    .replace(/\d+$/, "");
+    .replace(/\d+( waiting)?$/, "");
 
 /** The names of what takes the focus on each Tab, from the first one. */
 async function tabOrder(
@@ -48,140 +48,137 @@ beforeEach(() => {
 });
 
 describe("the keyboard order of the screens", () => {
-  it("goes through the skip link, the sidebar, the page and the table on History", async () => {
+  it("goes through the skip link, the rail, the filter and the links on History", async () => {
     open("/history");
-    await screen.findByRole("table", { name: "History" });
+    await screen.findAllByRole("list", { name: /^History of / });
     const user = userEvent.setup();
-    expect(await tabOrder(user, 13)).toEqual([
+    expect(await tabOrder(user, 15)).toEqual([
       "Skip to content",
+      "Varco, home",
       "APIs",
+      "Requests",
       "Consumers",
       "History",
-      "Requests",
       "Theme: System",
       "Sign out",
-      // Hidden on a wide screen by its style, which jsdom does not apply.
-      "Toggle Sidebar",
       "Refresh",
       "Resource type",
       "Resource name",
       "Filter",
-      "History table",
+      // The first entry is about an API that was deleted: no link.
+      "orders-next",
+      "back-office",
+      "orders",
     ]);
   });
 
-  it("goes through the skip link, the two links of a Developer, the filters and the table of the catalog", async () => {
+  it("goes through the skip link, the two links of a Developer, the search and the list of the catalog", async () => {
     open("/apis", "developer");
-    await screen.findByRole("table", { name: /^APIs you can see/ });
+    await screen.findByRole("list", { name: "You can call" });
     const user = userEvent.setup();
-    expect(await tabOrder(user, 12)).toEqual([
+    expect(await tabOrder(user, 9)).toEqual([
       "Skip to content",
+      "Varco, home",
       "APIs",
-      "My applications",
+      "My apps",
       "Theme: System",
       "Sign out",
-      // Hidden on a wide screen by its style, which jsdom does not apply.
-      "Toggle Sidebar",
-      "Search APIs",
-      "All ",
-      "Has access ",
-      "Pending ",
-      "Can request ",
-      "APIs table",
+      "Find an API",
+      expect.stringMatching(/^orders .*Granted$/),
+      expect.stringMatching(/^catalog .*Public$/),
     ]);
   });
 
-  it("goes through the sidebar, the table, the Key buttons and the requests of My applications", async () => {
-    open("/applications", "developer");
-    await screen.findByRole("table", { name: /^Your applications/ });
-    await screen.findByRole("table", { name: /^Your access requests/ });
+  it("goes through the rail, the list, then the Key buttons and the requests of an application", async () => {
+    open("/applications/checkout-web", "developer");
+    await screen.findByRole("list", { name: "Requests of checkout-web" });
     const user = userEvent.setup();
-    expect(await tabOrder(user, 10)).toEqual([
-      "Skip to content",
-      "APIs",
-      "My applications",
-      "Theme: System",
-      "Sign out",
-      // Hidden on a wide screen by its style, which jsdom does not apply.
-      "Toggle Sidebar",
-      "Applications table",
-      "checkout-web",
+    const order = await tabOrder(user, 19);
+    expect(order.slice(6, 8)).toEqual([
+      "Find an application",
+      expect.stringMatching(/^checkout-web /),
+    ]);
+    // The list has six rows, then the page begins.
+    expect(order.slice(13)).toEqual([
+      "← My applications",
       "Create Key for checkout-web",
-      "mobile-app",
+      "inventory",
+      "Revoke key vk_8f3aQ of checkout-web",
+      "Revoke key vk_c91dX of checkout-web",
+      "Withdraw request of checkout-web for orders",
     ]);
   });
 
-  it("goes through the sidebar, the filters and the buttons of the requests", async () => {
+  it("goes through the rail, the search, the list and the two answers of a request", async () => {
     open("/requests", "approver");
-    await screen.findByRole("table", { name: /^Requests for access/ });
+    await screen.findByRole("list", { name: "Waiting for you, oldest first" });
+    await screen.findByRole("link", { name: /have access$|has access$/ });
     const user = userEvent.setup();
-    // Skip link, four links, theme, sign out and the sidebar toggle, then the page.
-    const order = await tabOrder(user, 16);
-    expect(order.slice(0, 5)).toEqual([
+    // Skip link, the mark, four links, theme and sign out, then the page.
+    const order = await tabOrder(user, 18);
+    expect(order.slice(0, 6)).toEqual([
       "Skip to content",
+      "Varco, home",
       "APIs",
+      "Requests",
       "Consumers",
       "History",
-      "Requests",
     ]);
-    expect(order.slice(8, 14)).toEqual([
-      "Search requests",
-      "Pending ",
-      "Approved ",
-      "Rejected ",
-      "Withdrawn ",
-      "All ",
+    expect(order.slice(8, 10)).toEqual([
+      "Find by person, API or reason",
+      expect.stringMatching(/^billing-portal /),
     ]);
-    // The first row: its decision is the next thing the keyboard reaches.
-    expect(order.slice(14, 16)).toEqual([
-      "Approve stock-sync on inventory",
-      "Reject stock-sync on inventory",
+    // Five to decide, the way to the answered, then the question.
+    expect(order.slice(14)).toEqual([
+      expect.stringMatching(/^Show \d+ answered$/),
+      expect.stringMatching(/^\d+ Consumers? ha(ve|s) access$/),
+      "Approve billing-portal on payments",
+      "Reject billing-portal on payments",
     ]);
   });
 
-  it("reaches Edit on the page of a Consumer before its Keys", async () => {
+  it("reaches Create Key first on the page of a Consumer, then its Keys, and Delete last", async () => {
     open("/consumers/web-shop");
-    await screen.findByRole("region", { name: "Owner and Key limit" });
+    await screen.findByRole("list", { name: "Keys of web-shop" });
     const user = userEvent.setup();
-    const order = await tabOrder(user, 14);
-    const edit = order.indexOf("Edit owner and Key limit of web-shop");
-    expect(edit).toBeGreaterThan(-1);
-    expect(edit).toBeLessThan(order.indexOf("Create Key"));
+    const order = await tabOrder(user, 19);
+    const page = order.slice(order.indexOf("Create Key"));
+    expect(page).toEqual([
+      "Create Key",
+      "Revoke key vk_3fa9 of web-shop",
+      "orders",
+      "payments",
+      "Edit owner and Key limit of web-shop",
+      "Delete the Consumer web-shop",
+    ]);
   });
 
-  it("leaves the table of History as one stop that scrolls, then the links of its rows", async () => {
-    open("/history");
-    const table = await screen.findByRole("region", { name: "History table" });
-    expect(table).toHaveAttribute("tabindex", "0");
-    const user = userEvent.setup();
-    table.focus();
-    await user.tab();
-    expect(document.activeElement).toBe(within(table).getAllByRole("link")[0]);
-  });
-
-  it("reaches only Sign out on the No access screen", async () => {
+  it("reaches only what helps on the No access screen", async () => {
     open("/apis", "no-access");
     await screen.findByRole("heading", { level: 1, name: "No access" });
-    expect(await tabOrder(userEvent.setup(), 1)).toEqual(["Sign out"]);
-    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(await tabOrder(userEvent.setup(), 4)).toEqual([
+      "Copy",
+      "Your identity",
+      "Try again",
+      "Sign out",
+    ]);
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
   });
 
   it("reads the name and the groups of the login on the No access screen", async () => {
     open("/apis", "no-access");
     await screen.findByRole("heading", { level: 1, name: "No access" });
-    expect(screen.getByText("oidc:guest@example.com")).toBeInTheDocument();
-    const groups = within(screen.getByRole("list", { name: "Groups" }));
-    expect(groups.getByText("oidc:staff")).toBeInTheDocument();
+    const identity = screen.getByLabelText("Your identity");
+    expect(identity).toHaveTextContent("oidc:guest@example.com");
+    expect(identity).toHaveTextContent("oidc:staff");
   });
 
   it("offers the way back on the not found page", async () => {
     open("/nothing/here");
     await screen.findByRole("heading", { level: 1, name: "Page not found" });
     const user = userEvent.setup();
-    expect((await tabOrder(user, 9)).slice(6)).toEqual([
+    expect((await tabOrder(user, 9)).slice(7)).toEqual([
       "Sign out",
-      "Toggle Sidebar",
       "Go to APIs",
     ]);
     expect(screen.getByRole("link", { name: "Go to APIs" })).toHaveAttribute(
@@ -195,9 +192,9 @@ describe("the keyboard order of the screens", () => {
     const nav = await screen.findByRole("navigation", { name: "Main" });
     expect(within(nav).getAllByRole("link").map(label)).toEqual([
       "APIs",
+      "Requests",
       "Consumers",
       "History",
-      "Requests",
     ]);
   });
 });
@@ -235,7 +232,7 @@ describe("the dialogs keep and give back the focus", () => {
   });
 
   it("Grant access", async () => {
-    open("/apis/orders?tab=access");
+    open("/apis/orders");
     const user = userEvent.setup();
     const trigger = await screen.findByRole("button", { name: "Grant access" });
     await user.click(trigger);
@@ -245,7 +242,7 @@ describe("the dialogs keep and give back the focus", () => {
   });
 
   it("Add key", async () => {
-    open("/apis/orders?tab=access");
+    open("/apis/orders");
     const user = userEvent.setup();
     const trigger = await screen.findByRole("button", { name: "Add key" });
     await user.click(trigger);
@@ -255,23 +252,11 @@ describe("the dialogs keep and give back the focus", () => {
   });
 
   it("Delete API, which asks for the name", async () => {
-    open("/apis/orders?tab=advanced");
+    open("/apis/orders");
     const user = userEvent.setup();
     const trigger = await screen.findByRole("button", { name: "Delete API" });
     await user.click(trigger);
     await screen.findByRole("dialog", { name: "Delete orders?" });
-    await cycles(user);
-    await closes(user, trigger);
-  });
-
-  it("the request for access", async () => {
-    open("/apis", "developer");
-    const user = userEvent.setup();
-    const trigger = await screen.findByRole("button", {
-      name: "Request for another application on inventory",
-    });
-    await user.click(trigger);
-    expect(await screen.findByLabelText("Application name")).toHaveFocus();
     await cycles(user);
     await closes(user, trigger);
   });
@@ -289,7 +274,7 @@ describe("the dialogs keep and give back the focus", () => {
   });
 
   it("Create Key of an application", async () => {
-    open("/applications", "developer");
+    open("/applications/checkout-web", "developer");
     const user = userEvent.setup();
     const trigger = await screen.findByRole("button", {
       name: "Create Key for checkout-web",
@@ -301,11 +286,8 @@ describe("the dialogs keep and give back the focus", () => {
   });
 
   it("the revoke confirmation of an application Key", async () => {
-    open("/applications", "developer");
+    open("/applications/checkout-web", "developer");
     const user = userEvent.setup();
-    await user.click(
-      await screen.findByRole("button", { name: "checkout-web" }),
-    );
     const trigger = await screen.findByRole("button", {
       name: "Revoke key vk_8f3aQ of checkout-web",
     });
@@ -316,7 +298,7 @@ describe("the dialogs keep and give back the focus", () => {
   });
 
   it("the withdrawal of a request", async () => {
-    open("/applications", "developer");
+    open("/applications/checkout-web", "developer");
     const user = userEvent.setup();
     const trigger = await screen.findByRole("button", {
       name: "Withdraw request of checkout-web for orders",

@@ -42,9 +42,8 @@ function readAgain() {
 
 /** The header is there from the start; the actions only with the API. */
 const loaded = () => screen.findByRole("group", { name: "Actions" });
-const actions = () => screen.getByRole("group", { name: "Actions" });
-const headerButton = (name: string) =>
-  within(actions()).getByRole("button", { name });
+/** Each action is on the page once. */
+const action = (name: string) => screen.getByRole("button", { name });
 const previous = () => screen.getByRole("group", { name: "Previous address" });
 const next = () => screen.getByRole("group", { name: "New address" });
 const steps = () => screen.getByRole("list", { name: "Steps of the change" });
@@ -56,56 +55,116 @@ const unavailable = (path: string) =>
     ),
   );
 
-describe("the header of an API", () => {
-  it("has the way back, the name, the state, the protection and the actions", async () => {
+describe("the page of an API", () => {
+  it("says the state in a sentence, and draws the path from the address to the Backend", async () => {
     mock("editor");
     open("/apis/orders");
     await loaded();
+    const main = within(screen.getByRole("main"));
     expect(
-      screen.getByRole("heading", { level: 1, name: "orders" }),
+      main.getByRole("heading", { level: 1, name: "orders" }),
     ).toBeVisible();
-    const back = within(
-      screen.getByRole("navigation", { name: "Breadcrumb" }),
-    ).getByRole("link", { name: /APIs/ });
-    expect(back).toHaveAttribute("href", "/apis");
-    expect(screen.getByText("Ready")).toBeVisible();
-    expect(screen.getAllByText("Protected").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("api.example.com/orders")[0]).toBeVisible();
-    for (const name of ["Withdraw", "Save draft", "Deploy"]) {
-      expect(headerButton(name)).toBeVisible();
+    // Only one title of the page: the list next to it gives way.
+    expect(main.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(main.getByText(/^Ready\./)).toHaveTextContent(
+      "open only to the 2 Consumers below",
+    );
+    expect(main.getByText("api.example.com/orders")).toBeVisible();
+    expect(main.getByText("shop/orders:8080")).toBeVisible();
+    expect(main.getByText("A Key is required")).toBeVisible();
+    expect(
+      within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole(
+        "link",
+        { name: /APIs/ },
+      ),
+    ).toHaveAttribute("href", "/apis");
+    for (const name of ["Withdraw", "Delete API"]) {
+      expect(action(name)).toBeVisible();
     }
   });
 
-  it("says Public for a Public API", async () => {
+  it("leads from each end of the path to its field", async () => {
+    mock("editor");
+    const { router } = open("/apis/orders");
+    await loaded();
+    await userEvent.click(
+      screen.getByRole("link", { name: "Change the Backend" }),
+    );
+    expect(router.state.location.search).toBe("?tab=configuration");
+    expect(
+      await screen.findByLabelText("Service name", { selector: "input" }),
+    ).toHaveFocus();
+    await userEvent.click(screen.getByRole("link", { name: "Close" }));
+    await userEvent.click(
+      screen.getByRole("link", { name: "Change the address" }),
+    );
+    expect(
+      await screen.findByLabelText("Path prefix", { selector: "input" }),
+    ).toHaveFocus();
+  });
+
+  it("asks for the two ends of an empty draft", async () => {
+    mock("editor");
+    open("/apis/reports");
+    expect(
+      await screen.findByRole("link", { name: "Set the address" }),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "Set the Backend" })).toBeVisible();
+    expect(screen.getByText(/^A draft\./)).toBeVisible();
+  });
+
+  it("says when a Public API is open to anyone, and calls it without a Key", async () => {
     mock("editor");
     open("/apis/catalog");
     await loaded();
-    expect(screen.getAllByText("Public").length).toBeGreaterThan(0);
-    expect(screen.queryByText("Protected")).not.toBeInTheDocument();
+    expect(screen.getByText(/^Ready, and Public/)).toHaveTextContent(
+      "without a Key",
+    );
+    expect(screen.getByText("Public, no Key is asked for")).toBeVisible();
+    expect(screen.getByLabelText("Shell")).not.toHaveTextContent(
+      "Authorization",
+    );
   });
 
-  it("names the Deploy button by what it would do, and says when there is nothing to do", async () => {
-    const state = mock("editor");
+  it("offers no deploy when there is nothing to deploy", async () => {
+    mock("editor");
     open("/apis/orders");
     await loaded();
-    // Deployed, nothing pending, nothing failed.
+    expect(screen.queryByRole("button", { name: /deploy/i })).toBeNull();
+    // Among the settings it is there, and says why it cannot be used.
+    await userEvent.click(screen.getByRole("link", { name: "Edit" }));
+    await screen.findByRole("form", { name: "Edit orders" });
     expectUnavailable(
-      headerButton("Deploy"),
+      action("Deploy"),
       "There are no pending changes to deploy.",
     );
-    expect(state.apis.length).toBeGreaterThan(0);
+  });
+
+  it("claims no reason it does not know", async () => {
+    const state = mock("editor");
+    find(state, "orders").reason = {
+      code: "probeFailed",
+      message: "A call without a key got through.",
+    };
+    find(state, "orders").status = "error";
+    open("/apis/orders");
+    expect(await screen.findByText(/^Stopped/)).toHaveTextContent(
+      "A call without a Key got through",
+    );
+    // No address to call is offered for a route that was taken away.
+    expect(screen.queryByRole("heading", { name: "Call it" })).toBeNull();
   });
 
   it("offers Deploy for a draft, Deploy changes for pending changes and Retry deploy after a failure", async () => {
     mock("editor");
     const draft = open("/apis/reports");
     await loaded();
-    expect(headerButton("Deploy")).toBeVisible();
+    expect(action("Deploy")).toBeVisible();
     draft.unmount();
 
     const pending = open("/apis/payments");
     await loaded();
-    expect(headerButton("Deploy changes")).toBeVisible();
+    expect(action("Deploy changes")).toBeVisible();
     pending.unmount();
 
     const state = mock("editor");
@@ -115,40 +174,41 @@ describe("the header of an API", () => {
     });
     open("/apis/payments");
     await loaded();
-    expect(headerButton("Retry deploy")).toBeVisible();
+    expect(action("Retry deploy")).toBeVisible();
   });
 
-  it("keeps the same order of tab stops: way back, actions, sections", async () => {
+  it("puts the way back first, then the actions, the ends of the path and what removes the API", async () => {
     mock("editor");
-    open("/apis/payments");
+    open("/apis/orders");
     await loaded();
-    const back = within(
-      screen.getByRole("navigation", { name: "Breadcrumb" }),
-    ).getByRole("link");
-    const sections = within(
-      screen.getByRole("navigation", { name: "Sections of the API" }),
-    ).getAllByRole("link");
-    const before = (a: Element, b: Element) =>
-      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(before(back, headerButton("Withdraw"))).toBe(true);
-    expect(
-      before(headerButton("Withdraw"), headerButton("Deploy changes")),
-    ).toBe(true);
-    expect(before(headerButton("Deploy changes"), sections[0]!)).toBe(true);
-
-    // Unsaved edits are held, so Save draft and Deploy are the stops after Withdraw.
-    headerButton("Withdraw").focus();
-    await userEvent.tab();
-    expect(headerButton("Deploy changes")).toHaveFocus();
-    await userEvent.tab();
-    expect(sections[0]).toHaveFocus();
+    const stops = [
+      within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole(
+        "link",
+      ),
+      screen.getByRole("link", { name: "Edit" }),
+      screen.getByRole("link", { name: "Change the address" }),
+      screen.getByRole("link", { name: "Change the Backend" }),
+      action("Grant access"),
+      action("Manage web-shop"),
+      screen.getByRole("link", { name: "Show YAML" }),
+      action("Withdraw"),
+      action("Delete API"),
+    ];
+    for (const [index, stop] of stops.slice(1).entries()) {
+      expect(
+        Boolean(
+          stops[index]!.compareDocumentPosition(stop) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+        ),
+      ).toBe(true);
+    }
   });
 
   it("asks before withdrawing, traps the focus in the question and gives it back", async () => {
     mock("editor");
     open("/apis/orders");
     await loaded();
-    const withdraw = headerButton("Withdraw");
+    const withdraw = action("Withdraw");
     withdraw.focus();
     await userEvent.keyboard("{Enter}");
     const dialog = await screen.findByRole("dialog");
@@ -178,88 +238,55 @@ describe("the header of an API", () => {
     await waitFor(() => expect(discard).toHaveFocus());
   });
 
-  it("takes the person to Configuration to save edits made there", async () => {
-    mock("editor");
-    const { router } = open("/apis/orders?tab=configuration");
-    await screen.findByRole("form", { name: "Configuration" });
-    const prefix = screen.getByLabelText("Path prefix", {
-      selector: "input",
-    });
-    await userEvent.clear(prefix);
-    await userEvent.type(prefix, "/mine");
-    // Another section: the form is not on screen, the edits are kept.
-    await userEvent.click(
-      within(
-        screen.getByRole("navigation", { name: "Sections of the API" }),
-      ).getByRole("link", { name: "Access" }),
-    );
-    expect(router.state.location.search).toBe("?tab=access");
-    await userEvent.click(headerButton("Save draft"));
-    expect(router.state.location.search).toBe("?tab=configuration");
-    expect(
-      screen.getByLabelText("Path prefix", { selector: "input" }),
-    ).toHaveValue("/mine");
-  });
-
-  it("saves the draft from the header when the form is there", async () => {
-    const state = mock("editor");
-    open("/apis/orders?tab=configuration");
-    await screen.findByRole("form", { name: "Configuration" });
-    const prefix = screen.getByLabelText("Path prefix", {
-      selector: "input",
-    });
-    await userEvent.clear(prefix);
-    await userEvent.type(prefix, "/mine");
-    await userEvent.click(headerButton("Save draft"));
-    await waitFor(() =>
-      expect(find(state, "orders").draft.address?.pathPrefix).toBe("/mine"),
-    );
-  });
-
-  it("makes all three actions readable for a person who can only read", async () => {
+  it("makes the actions readable for a person who can only read", async () => {
     mock("read-only");
     open("/apis/orders");
     await loaded();
-    for (const name of ["Withdraw", "Save draft", "Deploy"]) {
-      expectUnavailable(headerButton(name));
+    for (const name of ["Withdraw", "Delete API", "Add key"]) {
+      expectUnavailable(action(name));
     }
+    expect(screen.queryByRole("link", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Change/ })).toBeNull();
   });
 
-  it("is reachable on every tab, with the URL of each", async () => {
+  it("has an address for the settings and for the YAML, and keeps the old ones", async () => {
     mock("editor");
-    const { router } = open("/apis/orders");
+    const { router } = open("/apis/orders?tab=access");
     await loaded();
-    expect(screen.getByRole("heading", { name: "Route" })).toBeVisible();
-    const sections = () =>
-      within(screen.getByRole("navigation", { name: "Sections of the API" }));
-    const expected = [
-      ["Configuration", "?tab=configuration", "form", "Configuration"],
-      ["Access", "?tab=access", "heading", "Access"],
-      ["Advanced", "?tab=advanced", "heading", "Delete"],
-      ["Overview", "", "heading", "Route"],
-    ] as const;
-    for (const [link, search, role, name] of expected) {
-      await userEvent.click(sections().getByRole("link", { name: link }));
-      expect(router.state.location.search).toBe(search);
-      expect(sections().getByRole("link", { name: link })).toHaveAttribute(
-        "aria-current",
-        "page",
-      );
-      expect(await screen.findByRole(role, { name })).toBeVisible();
-      // The actions do not depend on the tab.
-      expect(headerButton("Withdraw")).toBeVisible();
-    }
+    expect(screen.getByRole("region", { name: "Who has a Key" })).toBeVisible();
+    await userEvent.click(screen.getByRole("link", { name: "Show YAML" }));
+    expect(router.state.location.search).toBe("?tab=advanced");
+    expect(
+      await screen.findByRole("region", { name: "YAML of the Api resource" }),
+    ).toBeVisible();
+    await userEvent.click(screen.getByRole("link", { name: "Close" }));
+    expect(router.state.location.search).toBe("");
+    await userEvent.click(screen.getByRole("link", { name: "Edit" }));
+    expect(router.state.location.search).toBe("?tab=configuration");
+    expect(
+      await screen.findByRole("form", { name: "Edit orders" }),
+    ).toBeVisible();
   });
 
-  it("links the Consumers with an Access to the Consumers page", async () => {
+  it("opens the History of the API", async () => {
     mock("editor");
     open("/apis/orders");
-    const callers = await screen.findByRole("region", {
-      name: "Who can call it",
-    });
-    expect(
-      within(callers).getByRole("link", { name: "Consumers" }),
-    ).toHaveAttribute("href", "/consumers");
+    await loaded();
+    await userEvent.click(
+      screen.getByRole("link", { name: "History of this API" }),
+    );
+    expect(await screen.findByLabelText("Resource name")).toHaveValue("orders");
+    expect(screen.getByLabelText("Resource type")).toHaveValue("api");
+  });
+
+  it("links each Consumer with an Access to its page", async () => {
+    mock("editor");
+    open("/apis/orders");
+    const who = await screen.findByRole("region", { name: "Who has a Key" });
+    expect(within(who).getByRole("link", { name: "web-shop" })).toHaveAttribute(
+      "href",
+      "/consumers/web-shop",
+    );
   });
 
   it("shows a loading state, then the API", async () => {
@@ -384,7 +411,7 @@ describe("the address change panel", () => {
         screen.queryByRole("heading", { name: "Address change in progress" }),
       ).not.toBeInTheDocument(),
     );
-    expect(await screen.findByText("Ready")).toBeVisible();
+    expect(await screen.findByText(/^Ready\./)).toBeVisible();
     expect(screen.queryByText(/still answering/i)).not.toBeInTheDocument();
   });
 
@@ -406,7 +433,7 @@ describe("the address change panel", () => {
     expect(
       within(
         screen.getByRole("region", { name: "Address change failed" }),
-      ).getByRole("link", { name: "Configuration" }),
+      ).getByRole("link", { name: "the settings" }),
     ).toHaveAttribute("href", "/apis/moving-failed?tab=configuration");
     // The cause and its remedy are those of the error of the API.
     expect(
@@ -417,7 +444,7 @@ describe("the address change panel", () => {
     expect(
       screen.queryByRole("list", { name: "Steps of the change" }),
     ).not.toBeInTheDocument();
-    expect(headerButton("Retry deploy")).toBeVisible();
+    expect(action("Retry deploy")).toBeVisible();
   });
 
   it("does not ask a Public API for the request without a key", async () => {
@@ -433,7 +460,7 @@ describe("the address change panel", () => {
     expect(items[2]).toHaveTextContent("Not needed");
   });
 
-  it("is also on Configuration, with the cause, and not on Access or Advanced", async () => {
+  it("is also over the settings, with the cause, and not over the YAML", async () => {
     mock();
     const { router } = open("/apis/moving-prepare?tab=configuration");
     expect(
@@ -446,12 +473,9 @@ describe("the address change panel", () => {
         "Waiting for the Gateway to accept the HTTPRoute moving-prepare-b.",
       ),
     ).toBeVisible();
-    await userEvent.click(
-      within(
-        screen.getByRole("navigation", { name: "Sections of the API" }),
-      ).getByRole("link", { name: "Access" }),
-    );
-    expect(router.state.location.search).toBe("?tab=access");
+    await userEvent.click(screen.getByRole("link", { name: "Close" }));
+    await userEvent.click(screen.getByRole("link", { name: "Show YAML" }));
+    expect(router.state.location.search).toBe("?tab=advanced");
     expect(
       screen.queryByRole("heading", { name: "Address change in progress" }),
     ).not.toBeInTheDocument();
@@ -483,7 +507,7 @@ describe("the address change panel", () => {
     mock();
     open("/apis/moving-verify");
     await screen.findByRole("heading", { name: "Address change in progress" });
-    await userEvent.click(headerButton("Withdraw"));
+    await userEvent.click(action("Withdraw"));
     expect(
       within(screen.getByRole("dialog")).getByText(
         /The previous address, which still answers, goes with it/,

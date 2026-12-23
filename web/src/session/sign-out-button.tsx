@@ -13,7 +13,10 @@ import { signedOutPath } from "@/session/login";
 import { logout } from "@/session/logout";
 
 export function SignOutButton(
-  props: Pick<ComponentProps<typeof Button>, "variant" | "size" | "className">,
+  props: Pick<
+    ComponentProps<typeof Button>,
+    "variant" | "size" | "className" | "title"
+  >,
 ) {
   const { setSigningOut } = useSession();
   const signOut = useMutation({

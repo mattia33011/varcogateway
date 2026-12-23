@@ -1,216 +1,168 @@
 // Copyright Mattia Iaria
 // SPDX-License-Identifier: Apache-2.0
 
-import { Link } from "react-router";
-
 import type { Schemas } from "@/api/client";
-import { Status } from "@/apis/access";
-import { IssueKey } from "@/apis/issue-key";
-import { useRevokeKey } from "@/apis/use-access";
-import { accessFailure } from "@/apis/writes";
-import { Notice } from "@/components/box";
-import { focusRing } from "@/components/ui/focus";
-import { ConsumerStateLabel } from "@/consumers/consumer-state";
-import { EditConsumer } from "@/consumers/edit-consumer";
-import { KeyChip, RevokingNote } from "@/consumers/key-chip";
-import { KeyLimitText, OwnerText } from "@/consumers/ownership";
-import { RevokeKey } from "@/consumers/revoke-key";
-import { SideNotes } from "@/consumers/side-notes";
-import { stateOf } from "@/consumers/state";
+import { ReasonDetails } from "@/apis/reasons";
+import {
+  ListGroup,
+  ListHome,
+  ListMessage,
+  ListOutdated,
+  ListPending,
+  ListRow,
+  ListSearch,
+  Need,
+  Needs,
+  NoMatch,
+} from "@/components/list-pane";
+import { briefOf, lookOf, needsYou, selectConsumers } from "@/consumers/look";
+import type { useConsumerList } from "@/consumers/use-consumers";
 
-const link = "text-primary underline-offset-4 hover:underline";
+type Consumer = Schemas["Consumer"];
 
-/** The first letter of the name, in the colors of the design. */
-const Avatar = ({ name }: { name: string }) => (
-  <span
-    aria-hidden
-    className="flex size-9 shrink-0 items-center justify-center rounded-full bg-avatar font-display text-sm font-semibold text-badge-protected-foreground uppercase"
-  >
-    {name.slice(0, 1)}
-  </span>
-);
-
-function KeysCell({
-  consumer,
-  revoking,
-  onRevoke,
+/** The Consumers, always at hand: first what needs a person, then the rest. */
+export function ConsumerListContent({
+  list,
+  search,
+  onSearch,
+  current,
 }: {
-  consumer: Schemas["Consumer"];
-  revoking: (keyId: string) => boolean;
-  onRevoke: (keyId: string) => void;
+  list: ReturnType<typeof useConsumerList>;
+  search: string;
+  onSearch: (search: string) => void;
+  /** The Consumer open next to the list. */
+  current: string | undefined;
 }) {
-  const { name, keys } = consumer;
-  if (keys.length === 0) {
-    return <span className="text-[13px] text-muted-foreground">No Key</span>;
+  const { consumers, error, failed, outdated, refetch } = list;
+  if (!consumers) {
+    return <ListPending what="Consumers" error={error} onRetry={refetch} />;
   }
+  const found = selectConsumers(consumers, search, outdated);
+  const groups = [
+    { title: "Needs you", items: found.filter(needsYou) },
+    {
+      title: "Working, and new",
+      items: found.filter((consumer) => !needsYou(consumer)),
+    },
+  ];
   return (
-    <ul aria-label={`Keys of ${name}`} className="flex flex-col gap-2">
-      {keys.map((item) => (
-        <li key={item.id} className="flex flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <KeyChip prefix={item.prefix} status={item.status} />
-            {item.status === "active" ? (
-              <span className="sr-only">Active</span>
-            ) : (
-              <Status status={item.status} />
-            )}
-            <RevokeKey
-              consumerName={name}
-              item={item}
-              revoking={item.status === "revoking" || revoking(item.id)}
-              onRevoke={() => onRevoke(item.id)}
-            />
-          </div>
-          {item.status === "revoking" && <RevokingNote />}
-        </li>
-      ))}
-    </ul>
+    <>
+      {outdated && (
+        <ListOutdated error={failed ? error : null} onRetry={refetch} />
+      )}
+      {consumers.length > 0 && (
+        <ListSearch
+          label="Find by name, owner or API"
+          value={search}
+          onChange={onSearch}
+        />
+      )}
+      {groups.map(
+        ({ title, items }) =>
+          items.length > 0 && (
+            <ListGroup key={title} title={title}>
+              {items.map((consumer) => (
+                <ListRow
+                  key={consumer.name}
+                  to={`/consumers/${consumer.name}`}
+                  current={consumer.name === current}
+                  name={consumer.name}
+                  {...lookOf(consumer, outdated)}
+                >
+                  {briefOf(consumer)}
+                </ListRow>
+              ))}
+            </ListGroup>
+          ),
+      )}
+      {consumers.length === 0 ? (
+        <ListMessage role="status">
+          <p>
+            {outdated ? "No Consumers at the last read." : "No Consumers yet."}{" "}
+            Create one here, or add a Key to an API: that creates a Consumer
+            with its first Key and an Access.
+          </p>
+        </ListMessage>
+      ) : (
+        found.length === 0 && (
+          <NoMatch
+            what="Consumer"
+            search={search}
+            onClear={() => onSearch("")}
+          />
+        )
+      )}
+    </>
   );
 }
 
-function ApisCell({ consumer }: { consumer: Schemas["Consumer"] }) {
-  const { apis, name } = consumer;
-  if (apis.length === 0) {
-    return (
-      <span className="text-[13px] text-muted-foreground">No Access yet</span>
-    );
+/** How many work, in a sentence. An old answer does not say what works. */
+function headline(consumers: Consumer[], outdated: boolean) {
+  const total = consumers.length;
+  if (total === 0) {
+    return outdated ? "No Consumers at the last read." : "No Consumers yet.";
   }
-  return (
-    <ul aria-label={`APIs of ${name}`} className="flex flex-col gap-1">
-      {apis.map(({ apiName, status }) => (
-        <li key={apiName} className="flex flex-wrap items-center gap-x-3">
-          <Link
-            to={`/apis/${apiName}?tab=access`}
-            className={`${link} py-0.5 font-mono text-[12.5px] break-all`}
-          >
-            {apiName}
-          </Link>
-          {status !== "active" && <Status status={status} />}
-        </li>
-      ))}
-    </ul>
+  if (outdated) {
+    return "What works now is not known.";
+  }
+  const working = consumers.filter(
+    (consumer) => lookOf(consumer, false).gate === "ready",
+  ).length;
+  return working === total
+    ? total === 1
+      ? "Your Consumer is working."
+      : `All ${total} Consumers are working.`
+    : `${working} of ${total} ${total === 1 ? "Consumer is" : "Consumers are"} working.`;
+}
+
+function Why({ consumer }: { consumer: Consumer }) {
+  const reasons = [...consumer.keys, ...consumer.apis].flatMap(
+    ({ status, reason }) => (status !== "active" && reason ? [reason] : []),
+  );
+  return reasons.length > 0 ? (
+    <ReasonDetails reason={reasons[0]!} />
+  ) : (
+    <p>
+      {lookOf(consumer, false).gate === "error"
+        ? "The cluster gave no cause."
+        : "The Gateway is catching up. This updates by itself."}
+    </p>
   );
 }
 
-const head =
-  "border-b px-4 py-3 text-left text-xs font-medium tracking-wider text-muted-foreground uppercase";
-const cell =
-  "border-b border-hairline px-4 py-3.5 align-top [tbody>tr:last-child_&]:border-b-0";
-
-// The contract has no date of the last change of a Consumer: the table has no
-// such column, rather than one made up.
-export function ConsumerList({
+/** Next to the list while no Consumer is open. */
+export function ConsumersHome({
   consumers,
   outdated,
 }: {
-  consumers: Schemas["Consumer"][];
+  consumers: Consumer[];
   outdated: boolean;
 }) {
-  const revoke = useRevokeKey();
+  const waiting = consumers.filter(needsYou);
   return (
-    <>
-      <div
-        role="region"
-        aria-label="Consumers table"
-        tabIndex={0}
-        // Positioned, so that the hidden texts of the cells (sr-only) are clipped with
-        // the table, not left to widen the page.
-        className={`relative overflow-x-auto rounded-xl border bg-card ${focusRing}`}
-      >
-        <table className="w-full min-w-[1180px] border-separate border-spacing-0 text-sm">
-          <caption className="sr-only">
-            Consumers, their owners and Key limits, their Keys and the APIs they
-            have access to
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col" className={`${head} w-[18%]`}>
-                Consumer
-              </th>
-              <th scope="col" className={`${head} w-[16%]`}>
-                Owner
-              </th>
-              <th scope="col" className={`${head} w-[12%]`}>
-                Key limit
-              </th>
-              <th scope="col" className={`${head} w-[24%]`}>
-                Keys
-              </th>
-              <th scope="col" className={`${head} w-[18%]`}>
-                APIs with access
-              </th>
-              <th scope="col" className={`${head} w-[12%]`}>
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {consumers.map((consumer) => (
-              <tr key={consumer.name} className="hover:bg-accent/40">
-                <th scope="row" className={`${cell} text-left font-normal`}>
-                  <div className="flex items-start gap-3">
-                    <Avatar name={consumer.name} />
-                    <div className="flex min-w-0 flex-col gap-1">
-                      <Link
-                        to={`/consumers/${consumer.name}`}
-                        className={`${link} font-semibold break-all`}
-                      >
-                        {consumer.name}
-                      </Link>
-                      <ConsumerStateLabel
-                        state={stateOf(consumer)}
-                        outdated={outdated}
-                      />
-                    </div>
-                  </div>
-                </th>
-                <td className={cell}>
-                  <OwnerText consumer={consumer} />
-                </td>
-                <td className={cell}>
-                  <KeyLimitText consumer={consumer} />
-                </td>
-                <td className={cell}>
-                  <KeysCell
-                    consumer={consumer}
-                    revoking={(keyId) =>
-                      revoke.isPending &&
-                      revoke.variables.consumerName === consumer.name &&
-                      revoke.variables.keyId === keyId
-                    }
-                    onRevoke={(keyId) =>
-                      revoke.mutate({ consumerName: consumer.name, keyId })
-                    }
-                  />
-                </td>
-                <td className={cell}>
-                  <ApisCell consumer={consumer} />
-                </td>
-                <td className={cell}>
-                  <div className="flex flex-col items-start gap-2">
-                    <IssueKey
-                      consumerName={consumer.name}
-                      apiNames={consumer.apis.map(({ apiName }) => apiName)}
-                      disabled={consumer.deleting}
-                      variant="outline"
-                      label={`Create Key for ${consumer.name}`}
-                    >
-                      Create Key
-                    </IssueKey>
-                    <EditConsumer consumer={consumer} />
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {revoke.isError && (
-        <Notice tone="error" role="alert" title="The key was not revoked">
-          <p>{accessFailure(revoke.error)}</p>
-        </Notice>
+    <ListHome title={headline(consumers, outdated)}>
+      <p className="-mt-5 max-w-[60ch] text-lg text-pretty text-text-2">
+        A Consumer is an application that calls your APIs. Open one to see its
+        Keys and the APIs it has access to.
+      </p>
+      {waiting.length > 0 && (
+        <Needs outdated={outdated}>
+          {waiting.map((consumer) => {
+            const { gate, word } = lookOf(consumer, outdated);
+            return (
+              <Need
+                key={consumer.name}
+                to={`/consumers/${consumer.name}`}
+                gate={gate}
+                name={consumer.name}
+                word={word}
+              >
+                <Why consumer={consumer} />
+              </Need>
+            );
+          })}
+        </Needs>
       )}
-      <SideNotes />
-    </>
+    </ListHome>
   );
 }

@@ -3,7 +3,7 @@
 
 import { expect, type Locator, type Page } from "@playwright/test";
 
-import { open, sizeOf, test } from "./support";
+import { open, test } from "./support";
 
 /**
  * Moves the focus with Tab, as a person does, until `target` has it. Fails
@@ -74,14 +74,9 @@ test.describe("keyboard only", () => {
       page.getByRole("heading", { level: 1, name: "bookings" }),
     ).toBeFocused();
 
-    // Configure: the Configuration tab, then each field in turn.
-    await press(
-      page,
-      page
-        .getByRole("navigation", { name: "Sections of the API" })
-        .getByRole("link", { name: "Configuration" }),
-    );
-    const form = page.getByRole("form", { name: "Configuration" });
+    // Configure: Edit, then each field in turn.
+    await press(page, page.getByRole("link", { name: "Edit", exact: true }));
+    const form = page.getByRole("form", { name: "Edit bookings" });
     await expect(form).toBeVisible();
     await choose(
       page,
@@ -120,17 +115,10 @@ test.describe("keyboard only", () => {
 
     // Deploy.
     await press(page, page.getByRole("button", { name: "Deploy" }).first());
-    await expect(page.getByText("Ready", { exact: true }).first()).toBeVisible({
-      timeout: 15_000,
-    });
+    await press(page, page.getByRole("link", { name: "Close", exact: true }));
+    await expect(page.getByText(/^Ready\./)).toBeVisible({ timeout: 15_000 });
 
     // Add a Key: it creates a Consumer with the first key, shown once.
-    await press(
-      page,
-      page
-        .getByRole("navigation", { name: "Sections of the API" })
-        .getByRole("link", { name: "Access" }),
-    );
     await press(page, page.getByRole("button", { name: "Add key" }).first());
     const issue = page.getByRole("dialog");
     await expect(issue).toBeVisible();
@@ -148,6 +136,11 @@ test.describe("keyboard only", () => {
     await expect(
       page.getByRole("heading", { name: "mobile-app" }),
     ).toBeVisible();
+    // The Keys of a Consumer are folded once all is well with them.
+    const manage = page.getByRole("button", { name: "Manage mobile-app" });
+    if ((await manage.getAttribute("aria-expanded")) === "false") {
+      await press(page, manage);
+    }
     await press(
       page,
       page.getByRole("button", { name: /^Revoke key .* of mobile-app$/ }),
@@ -177,18 +170,14 @@ test.describe("keyboard only, access requests", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "APIs" }),
     ).toBeVisible();
-    await press(
-      page,
-      page.getByRole("button", { name: "Request access on notifications" }),
-    );
-    const ask = page.getByRole("dialog", {
-      name: "Request access to notifications",
+    await press(page, page.getByRole("link", { name: /^notifications / }));
+    const ask = page.getByRole("form", {
+      name: "Ask for access to notifications",
     });
     await expect(ask).toBeVisible();
     await typeInto(page, ask.getByLabel("Application name"), "alerts-panel");
     await typeInto(page, ask.getByLabel(/^Reason/), "Show alerts to support.");
     await press(page, ask.getByRole("button", { name: "Send request" }));
-    await expect(ask).toBeHidden();
     await expect(page.getByText("Request sent")).toBeVisible();
 
     // The approver decides in Requests.
@@ -198,6 +187,10 @@ test.describe("keyboard only, access requests", () => {
     ).toBeVisible();
     await press(
       page,
+      page.getByRole("link", { name: /^checkout-web .* for orders / }),
+    );
+    await press(
+      page,
       page.getByRole("button", { name: "Approve checkout-web on orders" }),
     );
     const decide = page.getByRole("dialog");
@@ -205,26 +198,25 @@ test.describe("keyboard only, access requests", () => {
     await press(page, decide.getByRole("button", { name: "Approve" }));
     await expect(decide).toBeHidden();
     // The mock applies the decision a few seconds later.
-    await press(
-      page,
-      page
-        .getByRole("group", { name: "Filter" })
-        .getByRole("button", { name: /^Approved/ }),
-    );
     await expect(
-      page
-        .getByRole("row")
-        .filter({ hasText: "checkout-web" })
-        .filter({ hasText: "orders" })
-        .filter({ hasText: "Approved" })
-        .first(),
+      page.getByRole("heading", {
+        level: 1,
+        name: "checkout-web asked to call orders",
+      }),
     ).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/Approved by oidc:omar/)).toBeVisible();
 
     // The Developer creates the Key of an approved application: shown once.
     await open(page, "/applications", "developer");
     await expect(
       page.getByRole("heading", { level: 1, name: "My applications" }),
     ).toBeVisible();
+    await press(
+      page,
+      page
+        .getByRole("list", { name: "Yours" })
+        .getByRole("link", { name: /^partner-sync / }),
+    );
     await press(
       page,
       page.getByRole("button", {
@@ -244,11 +236,7 @@ test.describe("keyboard only, access requests", () => {
     // Gone for good: the page keeps nothing of the value.
     expect(await page.locator("body").innerText()).not.toContain(shown);
 
-    // She revokes it: the row, the button, the question, the confirmation.
-    await press(
-      page,
-      page.getByRole("button", { name: "partner-sync", exact: true }),
-    );
+    // Revoked: the button, the question, the confirmation.
     await press(
       page,
       page.getByRole("button", { name: /^Revoke key .* of partner-sync$/ }),
@@ -265,8 +253,6 @@ test.describe("keyboard only, access requests", () => {
 
 test.describe("theme menu", () => {
   test("the theme is chosen and kept with the keyboard", async ({ page }) => {
-    // Below the breakpoint the menu lives in the drawer of the sidebar.
-    test.skip(sizeOf(page) !== "1280", "the sidebar is a drawer on a phone");
     await open(page, "/apis");
     await expect(
       page.getByRole("heading", { level: 1, name: "APIs" }),

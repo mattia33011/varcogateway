@@ -30,8 +30,8 @@ export function WithdrawButton({
   return (
     <ActionButton
       action="apis.deploy"
-      variant="outline"
-      className="border-danger-button-border bg-transparent text-destructive hover:bg-danger-soft hover:text-destructive"
+      variant="ghost"
+      className="text-destructive hover:bg-danger-soft hover:text-destructive"
       disabled={!api.deployed || deleting || withdraw.isPending}
       reason={
         deleting

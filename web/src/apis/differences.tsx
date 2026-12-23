@@ -19,14 +19,17 @@ export function Differences({
       <table aria-label={label} className="w-full text-left text-[13px]">
         <thead>
           <tr className="text-muted-foreground max-sm:sr-only">
-            <th scope="col" className="px-5 py-2 font-normal">
+            <th
+              scope="col"
+              className="px-(--row-x,0px) not-first:pl-4 not-last:pr-4 py-2 font-normal"
+            >
               Setting
             </th>
             {columns.map((column) => (
               <th
                 key={column.title}
                 scope="col"
-                className="px-5 py-2 font-normal"
+                className="px-(--row-x,0px) not-first:pl-4 not-last:pr-4 py-2 font-normal"
               >
                 {column.title}
               </th>
@@ -38,14 +41,14 @@ export function Differences({
             <tr key={field} className="border-t max-sm:block max-sm:py-2">
               <th
                 scope="row"
-                className="px-5 py-2.5 font-normal text-muted-foreground max-sm:block max-sm:py-0.5"
+                className="px-(--row-x,0px) not-first:pl-4 not-last:pr-4 py-2.5 font-normal text-muted-foreground max-sm:block max-sm:py-0.5"
               >
                 {fieldLabels[field]}
               </th>
               {columns.map((column) => (
                 <td
                   key={column.title}
-                  className="px-5 py-2.5 font-mono text-[12.5px] break-all max-sm:block max-sm:py-0.5"
+                  className="px-(--row-x,0px) not-first:pl-4 not-last:pr-4 py-2.5 font-mono text-[12.5px] break-all max-sm:block max-sm:py-0.5"
                 >
                   <span className="font-sans text-muted-foreground sm:hidden">
                     {column.title}:{" "}

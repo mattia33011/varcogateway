@@ -5,48 +5,33 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 
 import { ApiError, type Schemas } from "@/api/client";
+import { BackTo } from "@/components/back-to";
 import { explain } from "@/api/explain";
 import { gatewaysQuery, meQuery } from "@/api/queries";
-import { AccessTab } from "@/apis/access";
 import { AddressChangePanel } from "@/apis/address-change-panel";
-import { ApiStateLabel } from "@/apis/api-state";
-import { Advanced } from "@/apis/advanced";
-import { ApiTabs } from "@/apis/api-tabs";
 import { Configuration } from "@/apis/configuration";
-import { HeaderActions } from "@/apis/header-actions";
+import { DeleteApi } from "@/apis/delete-api";
+import { DeployButton } from "@/apis/deploy-actions";
 import { forgetEdit } from "@/apis/kept-edits";
 import { LeaveGuard } from "@/apis/leave-guard";
-import { formatAddress, stateOf } from "@/apis/list";
+import { isStopped } from "@/apis/list";
 import { DeployFailure, Overview } from "@/apis/overview";
-import { useTab } from "@/apis/tabs";
+import { sentenceOf } from "@/apis/sentence";
+import { useView } from "@/apis/view";
 import { describeValue, fieldLabels, fields } from "@/apis/spec-form";
 import { useApi } from "@/apis/use-api";
 import { useDeploy } from "@/apis/use-deploy";
 import { useDraftForm, type DraftForm } from "@/apis/use-draft-form";
 import { useWithdrawFlow } from "@/apis/use-withdraw-flow";
-import { WithdrawDialog } from "@/apis/withdraw";
+import { WithdrawButton, WithdrawDialog } from "@/apis/withdraw";
+import { YamlView } from "@/apis/yaml-view";
 import { Notice } from "@/components/box";
 import { EmptyState, Page } from "@/components/page";
-import { ProtectionBadge, Tag } from "@/components/tag";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCan } from "@/session/permissions";
 
 const link = "text-primary underline-offset-4 hover:underline";
-
-const Back = () => (
-  <nav
-    aria-label="Breadcrumb"
-    className="mb-1.5 text-[13px] text-muted-foreground"
-  >
-    {/* Tall enough to hit: 24 px at least. */}
-    <Link
-      to="/apis"
-      className="inline-block py-1 underline-offset-4 hover:text-foreground hover:underline"
-    >
-      <span aria-hidden>← </span>APIs
-    </Link>
-  </nav>
-);
 
 const isMissing = (error: Error | null) =>
   error instanceof ApiError && error.status === 404;
@@ -123,7 +108,8 @@ function Orphaned({ form }: { form: DraftForm }) {
 }
 
 function ApiScreen({ apiName, user }: { apiName: string; user: string }) {
-  const tab = useTab();
+  const view = useView();
+  const canEdit = useCan("apis.update");
   const { api, error, failed, outdated, refetch } = useApi(apiName);
   const gateways = useQuery({ ...gatewaysQuery, refetchInterval: 30_000 });
   const form = useDraftForm(apiName, api, user);
@@ -138,7 +124,7 @@ function ApiScreen({ apiName, user }: { apiName: string; user: string }) {
 
   if (!api || !form.values) {
     return (
-      <Page title={apiName} above={<Back />}>
+      <Page title={apiName} above={<BackTo to="/apis">APIs</BackTo>}>
         {guard}
         {isMissing(error) ? (
           <>
@@ -162,10 +148,8 @@ function ApiScreen({ apiName, user }: { apiName: string; user: string }) {
     );
   }
 
-  const shown = (api.deployed && api.deployedSpec) || api.draft;
-
   function content(api: Schemas["Api"]) {
-    switch (tab) {
+    switch (view) {
       case "overview":
         return (
           <Overview
@@ -192,43 +176,52 @@ function ApiScreen({ apiName, user }: { apiName: string; user: string }) {
           <Configuration
             api={api}
             form={form}
+            deploy={deploy}
             values={form.values!}
             gateways={gateways.data}
           />
         );
-      case "access":
-        return <AccessTab api={api} />;
       case "advanced":
-        return <Advanced api={api} gone={isMissing(error)} />;
+        return <YamlView api={api} />;
     }
   }
+
+  // Deploy is offered where there is something to deploy; for an API that was
+  // stopped it is the second step of the way back, further down.
+  const toDeploy =
+    (!api.deployed || api.pendingChanges || api.status === "error") &&
+    !isStopped(api);
 
   return (
     <Page
       title={api.name}
-      above={<Back />}
-      badges={
-        <div className="flex flex-wrap items-center gap-2">
-          <ApiStateLabel state={stateOf(api)} outdated={outdated} pill />
-          <ProtectionBadge protection={shown.protection} />
-          {api.pendingChanges && <Tag tone="pending">Pending changes</Tag>}
-        </div>
+      above={<BackTo to="/apis">APIs</BackTo>}
+      description={
+        view === "configuration"
+          ? api.deployed
+            ? "You are editing a draft. The live API stays as it is until you deploy."
+            : "You are editing a draft. Nothing is exposed until you deploy."
+          : sentenceOf(api, outdated)
       }
       actions={
-        <HeaderActions
-          api={api}
-          form={form}
-          deploy={deploy}
-          withdraw={withdraw}
-        />
-      }
-      below={
-        <>
-          <p className="mt-1 font-mono text-[12.5px] break-all text-muted-foreground">
-            {formatAddress(shown.address) ?? "No address yet"}
-          </p>
-          <ApiTabs current={tab} />
-        </>
+        view === "overview" ? (
+          <div
+            role="group"
+            aria-label="Actions"
+            className="flex flex-wrap gap-2"
+          >
+            <Button asChild variant="outline">
+              <Link to={{ search: "?tab=configuration" }}>
+                {canEdit ? "Edit" : "See the settings"}
+              </Link>
+            </Button>
+            {toDeploy && <DeployButton api={api} form={form} deploy={deploy} />}
+          </div>
+        ) : (
+          <Button asChild variant="outline">
+            <Link to={{ search: "" }}>Close</Link>
+          </Button>
+        )
       }
     >
       {guard}
@@ -271,15 +264,30 @@ function ApiScreen({ apiName, user }: { apiName: string; user: string }) {
       )}
       <DeployFailure api={api} deploy={deploy} />
       <WithdrawDialog api={api} flow={withdraw} />
-      {(tab === "overview" || tab === "configuration") && (
+      {view === "configuration" && (
         <AddressChangePanel
           api={api}
           outdated={outdated}
           gateways={gateways.data}
-          withCause={tab !== "overview"}
+          withCause
         />
       )}
       {content(api)}
+      {view === "overview" && (
+        <footer className="flex flex-wrap items-center gap-1 border-t pt-4">
+          <Button asChild variant="ghost" className="-ml-[18px]">
+            <Link to={{ search: "?tab=advanced" }}>Show YAML</Link>
+          </Button>
+          <Button asChild variant="ghost">
+            <Link to={`/history?resourceType=api&resourceName=${api.name}`}>
+              History of this API
+            </Link>
+          </Button>
+          <span aria-hidden className="flex-1" />
+          {api.status && <WithdrawButton api={api} flow={withdraw} />}
+          <DeleteApi api={api} gone={isMissing(error)} />
+        </footer>
+      )}
     </Page>
   );
 }

@@ -11,18 +11,8 @@ import { nameSchema } from "@/api/name";
 import { refusalOfRequest } from "@/catalog/refusal";
 import { requestLabel } from "@/catalog/list";
 import { useRequestAccess } from "@/catalog/use-catalog";
-import { ReasonButton } from "@/components/reason-button";
+import { Box, Notice } from "@/components/box";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -45,7 +35,6 @@ function FieldError({ id, message }: { id: string; message?: string }) {
   ) : null;
 }
 
-// Mounted only while the dialog is open: it starts empty every time.
 function RequestForm({
   apiName,
   onSent,
@@ -58,6 +47,7 @@ function RequestForm({
     register,
     handleSubmit,
     setError,
+    reset,
     control,
     formState: { errors },
   } = useForm<Values, unknown, z.output<typeof schema>>({
@@ -73,12 +63,16 @@ function RequestForm({
     if (request.isPending) {
       return;
     }
-    // These callbacks are skipped once the form is closed: a late answer
+    // These callbacks are skipped once the page is left: a late answer
     // changes nothing on the screen.
     request.mutate(
       { apiName, application, ...(reason.trim() && { reason: reason.trim() }) },
       {
-        onSuccess: () => onSent(application),
+        onSuccess: () => {
+          // Empty for the next one; the focus stays on the button.
+          reset();
+          onSent(application);
+        },
         onError: (error) => {
           const { field, message } = refusalOfRequest(error);
           setError(field ?? "root", { message }, { shouldFocus: !!field });
@@ -93,13 +87,10 @@ function RequestForm({
   return (
     <form
       noValidate
+      aria-label={`Ask for access to ${apiName}`}
       className="flex flex-col gap-4"
       onSubmit={(event) => void submit(event)}
     >
-      <div className="flex flex-col gap-1.5">
-        <span className="text-[13px] font-medium">API</span>
-        <span className="font-mono text-sm break-all">{apiName}</span>
-      </div>
       <div className="flex flex-col gap-1.5">
         <label
           htmlFor={`${id}-application`}
@@ -148,7 +139,7 @@ function RequestForm({
           id={`${id}-reason-help`}
           className="text-[13px] text-muted-foreground"
         >
-          What the application does with this API. The approver reads it.{" "}
+          What the application does with this API. Whoever decides reads it.{" "}
           <span className="tabular-nums">
             {reasonLength} / {reasonMaxLength}
           </span>
@@ -159,63 +150,38 @@ function RequestForm({
           {errors.root.message}
         </p>
       )}
-      <DialogFooter>
-        <DialogClose asChild>
-          <Button type="button" variant="outline">
-            Cancel
-          </Button>
-        </DialogClose>
-        <Button type="submit" disabled={request.isPending}>
-          {request.isPending ? "Sending…" : "Send request"}
-        </Button>
-      </DialogFooter>
+      <Button
+        type="submit"
+        className="self-start"
+        aria-disabled={request.isPending}
+      >
+        {request.isPending ? "Sending…" : "Send request"}
+      </Button>
     </form>
   );
 }
 
-/**
- * The button that asks for access to an API, with its dialog. An API that takes
- * no request keeps the button, unavailable and with its reason.
- */
-export function RequestAccess({
-  api,
-  onSent,
-}: {
-  api: Schemas["CatalogApi"];
-  /** Called when the request is made, with the name of the application. */
-  onSent: (apiName: string, application: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const label = requestLabel(api);
-  const reason = api.requestable ? undefined : api.notRequestable?.message;
+/** Asks for access to an API, on its page. */
+export function RequestAccess({ api }: { api: Schemas["CatalogApi"] }) {
+  const [sent, setSent] = useState<string>();
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <ReasonButton
-          size="sm"
-          variant={api.applications.length > 0 ? "outline" : "default"}
-          reason={reason ?? (api.requestable ? undefined : "Not available.")}
-          aria-label={`${label} on ${api.name}`}
-        >
-          {label}
-        </ReasonButton>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Request access to {api.name}</DialogTitle>
-          <DialogDescription>
-            An Operator who manages this API decides. Once it is approved, you
-            create the Key yourself.
-          </DialogDescription>
-        </DialogHeader>
-        <RequestForm
-          apiName={api.name}
-          onSent={(application) => {
-            setOpen(false);
-            onSent(api.name, application);
-          }}
-        />
-      </DialogContent>
-    </Dialog>
+    <Box title={requestLabel(api)}>
+      <div className="flex max-w-[600px] flex-col gap-5">
+        {sent && (
+          <Notice tone="info" role="status" title="Request sent">
+            <p>
+              An Operator will decide on{" "}
+              <span className="font-mono">{sent}</span>. You find the answer
+              here and in My apps.
+            </p>
+          </Notice>
+        )}
+        {api.requestable ? (
+          <RequestForm apiName={api.name} onSent={setSent} />
+        ) : (
+          <p>{api.notRequestable?.message ?? "It takes no requests now."}</p>
+        )}
+      </div>
+    </Box>
   );
 }

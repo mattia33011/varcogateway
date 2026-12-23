@@ -4,13 +4,7 @@
 import { useEffect, useRef } from "react";
 import { Outlet, useLocation } from "react-router";
 
-import { AppSidebar } from "@/components/app-sidebar";
-import { Brand } from "@/components/brand";
-import {
-  SidebarInset,
-  SidebarProvider,
-  SidebarTrigger,
-} from "@/components/ui/sidebar";
+import { AppRail, PhoneAccount } from "@/components/app-rail";
 
 const mainId = "main";
 
@@ -37,7 +31,7 @@ function useFocusOnNavigation() {
 export function AppLayout() {
   useFocusOnNavigation();
   return (
-    <SidebarProvider style={{ "--sidebar-width": "14.5rem" } as object}>
+    <div className="flex min-h-svh flex-col md:flex-row">
       <a
         href={`#${mainId}`}
         onClick={(event) => {
@@ -49,15 +43,11 @@ export function AppLayout() {
       >
         Skip to content
       </a>
-      <AppSidebar />
-      <SidebarInset id={mainId} tabIndex={-1} className="min-w-0 outline-none">
-        {/* On narrow screens the sidebar is a drawer. */}
-        <div className="flex items-center gap-2 border-b px-3 py-2 md:hidden">
-          <SidebarTrigger />
-          <Brand />
-        </div>
+      <AppRail />
+      <main id={mainId} tabIndex={-1} className="min-w-0 flex-1 outline-none">
         <Outlet />
-      </SidebarInset>
-    </SidebarProvider>
+      </main>
+      <PhoneAccount />
+    </div>
   );
 }

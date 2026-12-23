@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { focusManager } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, http, HttpResponse } from "msw";
 import { createMemoryRouter } from "react-router";
@@ -159,20 +159,25 @@ describe("without the minimum permissions", () => {
     mock("no-access");
     open("/consumers");
     expect(await heading("No access")).toBeInTheDocument();
-    expect(screen.getByText("oidc:guest@example.com")).toBeInTheDocument();
-    const groups = screen.getByRole("list", { name: "Groups" });
+    expect(screen.getByLabelText("Your identity")).toHaveTextContent(
+      /^User oidc:guest@example.com Groups oidc:staff$/,
+    );
     expect(
-      within(groups)
-        .getAllByRole("listitem")
-        .map((item) => item.textContent),
-    ).toEqual(["oidc:staff"]);
-    expect(screen.getAllByRole("button")).toEqual([
-      screen.getByRole("button", { name: "Sign out" }),
-    ]);
+      screen.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["Copy", "Try again", "Sign out"]);
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
     expect(mainNav()).not.toBeInTheDocument();
     expect(requests).toEqual(["GET /api/v1/me"]);
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("lets the person in once the permissions are granted", async () => {
+    const state = mock("no-access");
+    open("/apis");
+    await heading("No access");
+    state.me = createState("editor").me;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await heading("APIs")).toBeInTheDocument();
   });
 
   it("says so when there are no groups", async () => {
@@ -180,7 +185,9 @@ describe("without the minimum permissions", () => {
     state.me.groups = [];
     open("/");
     await heading("No access");
-    expect(screen.getByText("No groups")).toBeInTheDocument();
+    expect(screen.getByLabelText("Your identity")).toHaveTextContent(
+      /Groups none$/,
+    );
   });
 
   it("signs out", async () => {

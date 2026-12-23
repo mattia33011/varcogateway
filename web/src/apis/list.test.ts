@@ -6,11 +6,12 @@ import { describe, expect, it } from "vitest";
 import type { Schemas } from "@/api/client";
 import {
   bucketOf,
-  countByFilter,
   formatAddress,
   formatBackend,
   formatRateLimit,
-  parseFilter,
+  isStopped,
+  lookOf,
+  needsYou,
   selectApis,
   stateOf,
 } from "@/apis/list";
@@ -45,31 +46,86 @@ const names = (...args: Parameters<typeof selectApis>) =>
   selectApis(...args).map((item) => item.name);
 
 describe("API list", () => {
-  it("keeps everything without search and filter", () => {
-    expect(names(apis, "all", "")).toHaveLength(apis.length);
+  it("keeps everything without a search", () => {
+    expect(names(apis, "")).toHaveLength(apis.length);
   });
 
-  it("needs attention when there is a status other than ready", () => {
-    expect(names(apis, "attention", "")).toEqual([
+  it("puts first what is wrong, waiting or not known, not what is going away", () => {
+    expect(apis.filter(needsYou).map(({ name }) => name)).toEqual([
       "payments",
       "weather",
-      "legacy",
-      "catalog",
     ]);
+    expect(needsYou(api("a", { status: undefined }))).toBe(true);
   });
 
-  it("counts as draft whatever is not deployed", () => {
-    expect(names(apis, "draft", "")).toEqual(["catalog", "reports"]);
+  it("puts first a draft that something is in the way of", () => {
+    const draft = { deployed: false, status: undefined };
+    const warnings = [{ code: "addressConflict" as const, message: "Taken." }];
+    expect(needsYou(api("a", draft))).toBe(false);
+    expect(needsYou(api("a", { ...draft, warnings }))).toBe(true);
+    expect(needsYou(api("a", { warnings }))).toBe(false);
   });
 
   it.each(["ORD", "example.com", "/shop", "api.example.com/sh", " orders "])(
     "searches names and addresses for %j",
-    (search) => expect(names(apis, "all", search)).toEqual(["orders"]),
+    (search) => expect(names(apis, search)).toEqual(["orders"]),
   );
 
-  it("applies search and filter together", () => {
-    expect(names(apis, "draft", "orders")).toEqual([]);
-    expect(names(apis, "attention", "pay")).toEqual(["payments"]);
+  it("searches the word of the state, as it is shown", () => {
+    expect(names(apis, "error")).toEqual(["payments"]);
+    expect(names(apis, "ready")).toEqual(["orders"]);
+    expect(names(apis, "ready", true)).toEqual([]);
+  });
+
+  it.each([
+    [{}, "ready", "Ready"],
+    [{ protection: "public" }, "public", "Public"],
+    [{ status: "waiting" }, "waiting", "Waiting"],
+    [
+      { status: "waiting", previousAddress: { host: "a.example.com" } },
+      "waiting",
+      "Moving",
+    ],
+    [{ status: "error" }, "error", "Error"],
+    [
+      { status: "error", reason: { code: "probeFailed", message: "" } },
+      "error",
+      "Stopped",
+    ],
+    [{ status: undefined }, "draft", "Unknown"],
+    [{ deployed: false, status: undefined }, "draft", "Draft"],
+  ] as const)("draws and says %o", (rest, gate, word) => {
+    expect(lookOf(api("a", rest), false)).toEqual({ gate, word });
+  });
+
+  it("does not repeat a success from an old answer, but keeps a failure", () => {
+    expect(lookOf(api("a"), true).word).toBe("Unknown");
+    expect(lookOf(api("a", { protection: "public" }), true).word).toBe(
+      "Unknown",
+    );
+    expect(lookOf(api("a", { status: "error" }), true).word).toBe("Error");
+  });
+
+  it("calls stopped only an API that Varco closed, and that nothing answers for", () => {
+    const reason = { code: "foreignPolicy" as const, message: "" };
+    expect(isStopped(api("a", { status: "error", reason }))).toBe(true);
+    expect(
+      isStopped(
+        api("a", {
+          status: "error",
+          reason,
+          previousAddress: { host: "a.example.com" },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isStopped(
+        api("a", {
+          status: "error",
+          reason: { code: "certificateInvalid", message: "" },
+        }),
+      ),
+    ).toBe(false);
   });
 
   it.each([
@@ -96,10 +152,6 @@ describe("API list", () => {
     expect(formatAddress(address)).toBe(text);
   });
 
-  it("keeps the links of the older Drafts filter", () => {
-    expect(parseFilter("drafts")).toBe("draft");
-  });
-
   it("puts every API in one group, with what is not known among those waiting", () => {
     expect(apis.map(bucketOf)).toEqual([
       "ready",
@@ -110,18 +162,6 @@ describe("API list", () => {
       "draft",
     ]);
     expect(bucketOf(api("a", { status: undefined }))).toBe("waiting");
-  });
-
-  it("counts what each pill shows", () => {
-    expect(countByFilter(apis)).toEqual({
-      all: 6,
-      ready: 1,
-      waiting: 3,
-      error: 1,
-      draft: 2,
-      attention: 4,
-    });
-    expect(countByFilter([])).toMatchObject({ all: 0, attention: 0 });
   });
 
   it.each([
@@ -154,11 +194,5 @@ describe("API list", () => {
     expect(formatBackend(backend as Parameters<typeof formatBackend>[0])).toBe(
       text,
     );
-  });
-
-  it("falls back to every API for an unknown filter", () => {
-    expect(parseFilter("drafts")).toBe("draft");
-    expect(parseFilter("nope")).toBe("all");
-    expect(parseFilter(null)).toBe("all");
   });
 });

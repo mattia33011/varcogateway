@@ -4,7 +4,11 @@
 import { useId, type ReactNode } from "react";
 import { cn } from "cn";
 
-/** A framed section with a title, rows or fields, and an optional footer. */
+/**
+ * A section with a title, rows or fields, and an optional footer. It has no
+ * frame: the rows are told apart by their hairlines. A frame that holds rows
+ * sets `--row-x`, the space at their sides.
+ */
 export function Box({
   title,
   description,
@@ -21,17 +25,14 @@ export function Box({
 }) {
   const id = useId();
   return (
-    <section
-      aria-labelledby={id}
-      className="overflow-hidden rounded-lg border bg-card"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
+    <section aria-labelledby={id}>
+      <div className="flex flex-wrap items-start justify-between gap-3 pb-4">
         <div className="min-w-0">
-          <h2 id={id} className="text-base font-semibold tracking-tight">
+          <h2 id={id} className="text-xl font-semibold tracking-[-0.015em]">
             {title}
           </h2>
           {description && (
-            <p className="mt-1 text-[13px] text-pretty text-muted-foreground">
+            <p className="mt-1 max-w-[70ch] text-sm text-pretty text-text-3">
               {description}
             </p>
           )}
@@ -40,7 +41,7 @@ export function Box({
       </div>
       {children}
       {footer && (
-        <div className="flex min-h-12 flex-wrap items-center justify-end gap-3 border-t bg-background px-5 py-2.5 text-[13px] text-muted-foreground">
+        <div className="flex min-h-12 flex-wrap items-center justify-end gap-3 border-t py-2.5 text-[13px] text-muted-foreground">
           {footer}
         </div>
       )}

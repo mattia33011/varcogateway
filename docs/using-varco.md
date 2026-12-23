@@ -6,11 +6,12 @@ How to work with the panel once it is installed. To install it and publish a fir
 ## Manage APIs
 
 An API is a host and a path prefix on a Gateway, forwarded to one Backend. The **APIs** page lists them with their
-address, Backend, protection and state.
+address and state, those that need you first. Open one to see its path: the address, the gate that asks for a Key, and
+the Backend.
 
 ### Draft and deploy
 
-**New API** creates a draft. Nothing is exposed until you deploy it. In **Configuration** you set:
+**New** creates a draft. Nothing is exposed until you deploy it. In **Edit** you set:
 
 | Setting | What it does |
 |---|---|
@@ -30,7 +31,9 @@ pending changes and the deployed version keeps answering until you deploy again.
 |---|---|
 | Draft | Saved, not exposed. |
 | Waiting | Deployed, and the cluster is catching up. |
-| Ready | It answers. A Protected API is Ready only after a request without a Key got a 401. |
+| Moving | Its address is changing, and the previous one still answers. |
+| Ready, Public | It answers. **Public** is an API that asks for no Key. A Protected API is Ready only after a request without a Key got a 401. |
+| Stopped | Varco took the route away, because a call without a Key could get through. The page of the API says what to do. |
 | Error | Something needs attention. The page of the API gives the reason and what to do. |
 | Withdrawing | It is being taken off its address. |
 
@@ -51,8 +54,8 @@ A Consumer is an application that calls your APIs. It has one or more Keys, and 
 
 ### Add a Key
 
-- For a new Consumer: open the API, go to **Access** and choose **Add key**. It creates the Consumer, its first Key
-  and the Access together.
+- For a new Consumer: open the API and, under **Who has a Key**, choose **Add key**. It creates the Consumer, its
+  first Key and the Access together.
 - For a Consumer that exists: choose **Grant access** in the same place. Its Keys start working on this API too.
 
 The Key is shown **once**. Copy it before you close the window: Varco keeps only its hash and cannot show it again.
@@ -95,11 +98,11 @@ The [chart README](../deploy/chart/README.md#people) explains the Roles, and
 
 ### Ask for access
 
-1. A Developer opens **APIs**, finds the API and asks for access, with the name of the application and an optional
-   reason.
-2. An approver finds the request in **Requests** and approves or rejects it.
-3. Once it is approved, the Developer opens **My applications** and chooses **Create Key**. Only they see the Key:
-   the approver never does.
+1. A Developer opens **APIs**, finds the API and fills **Ask for access**, with the name of the application and an
+   optional reason.
+2. An approver opens **Requests**, where the oldest comes first, and approves or rejects each one.
+3. Once it is approved, the Developer opens the application in **My apps** and chooses **Create your first Key**. Only
+   they see the Key: the approver never does.
 
 An application may hold 5 Keys by default, not counting revoked ones. An Operator can change the limit, or the owner,
 from the page of the Consumer.

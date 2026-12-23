@@ -1,209 +1,119 @@
 // Copyright Mattia Iaria
 // SPDX-License-Identifier: Apache-2.0
 
-import { useState } from "react";
-import { cn } from "cn";
-import { useSearchParams } from "react-router";
+import { useParams } from "react-router";
 
-import { explain } from "@/api/explain";
-import { CatalogTable } from "@/catalog/catalog-table";
-import {
-  countByFilter,
-  filters,
-  parseFilter,
-  selectApis,
-} from "@/catalog/list";
+import type { Schemas } from "@/api/client";
+import { CatalogDetail } from "@/catalog/catalog-detail";
+import { briefOf, canCall, groupsOf, lookOf, selectApis } from "@/catalog/list";
 import { useCatalog } from "@/catalog/use-catalog";
-import { Notice } from "@/components/box";
+import { BackTo } from "@/components/back-to";
+import {
+  ListAndDetail,
+  ListGroup,
+  ListHome,
+  ListMessage,
+  ListOutdated,
+  ListPending,
+  ListRow,
+  ListSearch,
+  NoMatch,
+} from "@/components/list-pane";
 import { EmptyState, Page } from "@/components/page";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { useListSearch } from "@/hooks/use-list-search";
 
-/** Search and filter live in the address, so that going back finds them. */
-function useSelection() {
-  const [params, setParams] = useSearchParams();
-  const set = (values: Record<string, string>) =>
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        for (const [key, value] of Object.entries(values)) {
-          if (value) {
-            next.set(key, value);
-          } else {
-            next.delete(key);
-          }
-        }
-        return next;
-      },
-      // At once, or the cursor of the search field would jump.
-      { replace: true, flushSync: true },
-    );
-  return {
-    search: params.get("q") ?? "",
-    filter: parseFilter(params.get("filter")),
-    setSearch: (search: string) => set({ q: search }),
-    setFilter: (filter: string) =>
-      set({ filter: filter === "all" ? "" : filter }),
-    clear: () => set({ q: "", filter: "" }),
-  };
-}
+const nothing =
+  "You see the APIs that are deployed and that your permissions name. When one is, it appears here.";
 
-function Loading() {
-  return (
-    <div role="status" className="flex flex-col gap-3">
-      <span className="sr-only">Loading APIs…</span>
-      {[0, 1, 2].map((row) => (
-        <Skeleton key={row} className="h-16 rounded-lg" />
-      ))}
-    </div>
-  );
-}
-
-function Failure({ error, onRetry }: { error: Error; onRetry: () => void }) {
-  return (
-    <div role="alert">
-      <EmptyState title="The APIs could not be read">
-        <p className="break-words">{explain(error)}</p>
-        <Button
-          variant="outline"
-          size="sm"
-          className="mt-4 text-foreground"
-          onClick={onRetry}
-        >
-          Try again
-        </Button>
-      </EmptyState>
-    </div>
-  );
-}
-
-function Outdated({
-  error,
-  onRetry,
-}: {
-  error: Error | null;
-  onRetry: () => void;
-}) {
-  return (
-    <div
-      role="status"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/50 bg-warning-soft px-5 py-3"
-    >
-      <p className="min-w-0 break-words">
-        {error
-          ? `The list could not be read again: ${explain(error)} Your access may be out of date.`
-          : "Your access may be out of date."}
+function Home({ apis }: { apis: Schemas["CatalogApi"][] }) {
+  const callable = apis.filter(canCall).length;
+  return apis.length === 0 ? (
+    <ListHome title="No APIs to show yet.">
+      <p className="-mt-5 max-w-[60ch] text-lg text-pretty text-text-2">
+        {nothing}
       </p>
-      <Button variant="outline" size="sm" onClick={onRetry}>
-        Try again
-      </Button>
-    </div>
+    </ListHome>
+  ) : (
+    <ListHome
+      title={`You can call ${callable} of ${apis.length} ${apis.length === 1 ? "API" : "APIs"}.`}
+    >
+      <p className="-mt-5 max-w-[60ch] text-lg text-pretty text-text-2">
+        Open one to see how to call it, or to ask for access. Once a request is
+        approved, you create the Key yourself in My apps.
+      </p>
+    </ListHome>
   );
 }
 
+/** The APIs a Developer sees and, next to them, the one that is open. */
 export function CatalogPage() {
+  const { apiName } = useParams();
+  const onList = apiName === undefined;
   const { apis, error, failed, outdated, refetch } = useCatalog();
-  const { search, filter, setSearch, setFilter, clear } = useSelection();
-  const [sent, setSent] = useState<{ api: string; application: string }>();
-  const selected = apis && selectApis(apis, filter, search);
-  const counts = apis && countByFilter(apis);
+  const [search, setSearch] = useListSearch(onList);
+  const found = apis && selectApis(apis, search);
+  const shown = apis?.find(({ name }) => name === apiName);
 
-  function content() {
-    if (!apis || !selected || !counts) {
-      return error ? <Failure error={error} onRetry={refetch} /> : <Loading />;
-    }
-    return (
+  const list =
+    !apis || !found ? (
+      <ListPending what="APIs" error={error} onRetry={refetch} />
+    ) : (
       <>
         {outdated && (
-          <Outdated error={failed ? error : null} onRetry={refetch} />
+          <ListOutdated error={failed ? error : null} onRetry={refetch} />
         )}
-        {apis.length === 0 ? (
-          <EmptyState title="No APIs to show yet">
-            <p>
-              You see the APIs that are deployed and that your permissions name.
-              When one is, it appears here.
-            </p>
-          </EmptyState>
+        {apis.length > 0 ? (
+          <ListSearch label="Find an API" value={search} onChange={setSearch} />
         ) : (
-          <>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <Input
-                type="search"
-                aria-label="Search APIs"
-                placeholder="Search by name or address"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                className="max-w-xs min-w-48 flex-1 bg-card"
-              />
-              <div
-                role="group"
-                aria-label="Filter"
-                className="flex max-w-full gap-2 overflow-x-auto p-1"
+          <ListMessage role="status">
+            <p>No APIs to show yet. {nothing}</p>
+          </ListMessage>
+        )}
+        {groupsOf(found).map((group) => (
+          <ListGroup key={group.title} title={group.title}>
+            {group.apis.map((api) => (
+              <ListRow
+                key={api.name}
+                to={`/apis/${api.name}`}
+                current={api.name === apiName}
+                name={api.name}
+                {...lookOf(api)}
               >
-                {filters.map(({ value, label }) => (
-                  <Button
-                    key={value}
-                    variant="outline"
-                    size="sm"
-                    aria-pressed={filter === value}
-                    onClick={() => setFilter(value)}
-                    className={cn(
-                      "h-9 shrink-0 rounded-full px-3.5 font-normal text-text-3",
-                      filter === value &&
-                        "border-foreground bg-foreground font-medium text-background hover:bg-foreground hover:text-background",
-                    )}
-                  >
-                    {label}{" "}
-                    <span className="ml-1.5 tabular-nums opacity-80">
-                      {counts[value]}
-                    </span>
-                  </Button>
-                ))}
-              </div>
-            </div>
-            {selected.length > 0 ? (
-              <CatalogTable
-                apis={selected}
-                onSent={(api, application) => setSent({ api, application })}
-              />
-            ) : (
-              <EmptyState title="No APIs match">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="mt-3 text-foreground"
-                  onClick={clear}
-                >
-                  Clear search and filter
-                </Button>
-              </EmptyState>
-            )}
-          </>
+                {briefOf(api)}
+              </ListRow>
+            ))}
+          </ListGroup>
+        ))}
+        {apis.length > 0 && found.length === 0 && (
+          <NoMatch what="API" search={search} onClear={() => setSearch("")} />
         )}
       </>
     );
-  }
 
   return (
-    <Page
+    <ListAndDetail
       title="APIs"
-      description={
-        apis &&
-        `${apis.length === 1 ? "1 API" : `${apis.length} APIs`} you can see. Ask for access to get a Key for your application.`
-      }
+      label="List of APIs"
+      onList={onList}
+      list={list}
     >
-      {sent && (
-        <Notice tone="info" role="status" title="Request sent">
-          <p>
-            An approver will decide on{" "}
-            <span className="font-mono">{sent.application}</span> for{" "}
-            <span className="font-mono">{sent.api}</span>. Its state is in the
-            Your access column.
-          </p>
-        </Notice>
+      {onList ? (
+        apis && <Home apis={apis} />
+      ) : shown ? (
+        <CatalogDetail
+          key={shown.name}
+          api={shown}
+          above={<BackTo to="/apis">APIs</BackTo>}
+        />
+      ) : (
+        <Page title={apiName} above={<BackTo to="/apis">APIs</BackTo>}>
+          {apis && (
+            <EmptyState title="This API is not among those you can see">
+              <p>{nothing}</p>
+            </EmptyState>
+          )}
+        </Page>
       )}
-      {content()}
-    </Page>
+    </ListAndDetail>
   );
 }

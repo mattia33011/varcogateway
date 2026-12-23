@@ -1,8 +1,9 @@
 // Copyright Mattia Iaria
 // SPDX-License-Identifier: Apache-2.0
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { PlusIcon } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { useNavigate } from "react-router";
 import { z } from "zod";
@@ -28,7 +29,7 @@ import { useCan } from "@/session/permissions";
 const schema = z.object({ name: nameSchema });
 
 // Mounted only while the dialog is open: it starts empty every time.
-function CreateConsumerForm() {
+function CreateConsumerForm({ onCreated }: { onCreated: () => void }) {
   const id = useId();
   const navigate = useNavigate();
   const allowed = useCan("consumers.create");
@@ -50,7 +51,10 @@ function CreateConsumerForm() {
     // These callbacks are skipped once the form is closed: a late answer takes
     // nobody anywhere.
     create.mutate(name, {
-      onSuccess: (created) => void navigate(`/consumers/${created.name}`),
+      onSuccess: (created) => {
+        onCreated();
+        void navigate(`/consumers/${created.name}`);
+      },
       onError: (error) => {
         const { field, message } = refusalOfConsumer(error);
         setError(field ? "name" : "root", { message }, { shouldFocus: field });
@@ -118,23 +122,26 @@ function CreateConsumerForm() {
 }
 
 /** The button that creates a Consumer, with its dialog. */
-export function CreateConsumer({
-  label = "New Consumer",
-  variant,
-}: {
-  /** The text of the button; the dialog is always titled New Consumer. */
-  label?: string;
-  variant?: "default" | "outline";
-}) {
+export function CreateConsumer() {
   const [open, setOpen] = useState(false);
+  const created = useRef(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <ActionButton action="consumers.create" variant={variant ?? "default"}>
-          {label}
+        <ActionButton action="consumers.create" aria-label="New Consumer">
+          <PlusIcon aria-hidden />
+          New
         </ActionButton>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent
+        onCloseAutoFocus={(event) => {
+          // The page of the new Consumer takes the focus, not this button.
+          if (created.current) {
+            event.preventDefault();
+            created.current = false;
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle>New Consumer</DialogTitle>
           <DialogDescription>
@@ -142,7 +149,12 @@ export function CreateConsumer({
             Access to the APIs it may call.
           </DialogDescription>
         </DialogHeader>
-        <CreateConsumerForm />
+        <CreateConsumerForm
+          onCreated={() => {
+            created.current = true;
+            setOpen(false);
+          }}
+        />
       </DialogContent>
     </Dialog>
   );

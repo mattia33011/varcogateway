@@ -40,13 +40,10 @@
   --color-ring: var(--accent);
 
   --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--text-3);
-  --color-sidebar-primary: var(--accent);
-  --color-sidebar-primary-foreground: var(--on-accent);
-  --color-sidebar-accent: var(--accent-soft);
-  --color-sidebar-accent-foreground: var(--accent);
-  --color-sidebar-border: var(--border-subtle);
-  --color-sidebar-ring: var(--accent);
+  --color-rail: var(--rail);
+  --color-rail-hover: var(--rail-hover);
+  --color-on-rail: var(--on-rail);
+  --color-row-current: var(--row-current);
 
   /* The rest of the Menta roles. */
   --color-field: var(--input);
@@ -112,6 +109,117 @@
   pre {
     font-family: var(--font-mono);
     font-variant-ligatures: none;
+  }
+}
+
+/*
+ * The path of an API: address, gate, Backend. Side by side where there is
+ * room, one under the other where there is not. The width of the stage decides,
+ * not the one of the window.
+ */
+@layer components {
+  .stage {
+    container-type: inline-size;
+  }
+  .stage-path {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+  }
+  .stage-end {
+    min-width: 0;
+    max-width: 100%;
+    text-align: center;
+  }
+  .wire {
+    --wire: var(--accent);
+    position: relative;
+    flex: 0 0 32px;
+    width: 2px;
+    background: var(--wire);
+  }
+  .wire[data-wire="waiting"] {
+    --wire: var(--warning);
+  }
+  .wire[data-wire="stopped"] {
+    --wire: var(--danger);
+  }
+  .wire[data-wire="off"] {
+    background: repeating-linear-gradient(
+      180deg,
+      var(--control-border) 0 6px,
+      transparent 6px 12px
+    );
+  }
+  /* A request on its way, twice: under five seconds, so it needs no pause. */
+  .wire[data-wire="open"]::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -4px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--wire);
+    opacity: 0;
+    animation: pass-down 2.2s cubic-bezier(0.45, 0, 0.3, 1) 2;
+  }
+  @container (min-width: 540px) {
+    .stage-path {
+      flex-direction: row;
+      gap: 20px;
+    }
+    .stage-end {
+      max-width: 38%;
+      text-align: left;
+    }
+    .wire {
+      flex: 1 1 32px;
+      width: auto;
+      height: 2px;
+    }
+    .wire[data-wire="off"] {
+      background: repeating-linear-gradient(
+        90deg,
+        var(--control-border) 0 6px,
+        transparent 6px 12px
+      );
+    }
+    .wire[data-wire="open"]::after {
+      top: -4px;
+      left: 0;
+      animation-name: pass-across;
+    }
+  }
+}
+
+@keyframes pass-down {
+  0% {
+    top: 0;
+    opacity: 0;
+  }
+  15%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    top: calc(100% - 10px);
+    opacity: 0;
+  }
+}
+@keyframes pass-across {
+  0% {
+    left: 0;
+    opacity: 0;
+  }
+  15%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    left: calc(100% - 10px);
+    opacity: 0;
   }
 }
 

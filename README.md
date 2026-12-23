@@ -143,13 +143,13 @@ field and the reason. Install:
 ```sh
 helm repo add varcogateway https://mattia33011.github.io/varcogateway
 helm repo update varcogateway
-helm install varco varcogateway/varco --version 0.1.0 -n varco -f values.yaml
+helm install varco varcogateway/varco --version 0.2.0 -n varco -f values.yaml
 kubectl -n varco rollout status deployment/varco
 kubectl -n varco logs deployment/varco
 ```
 
 `helm search repo varcogateway --versions` lists the versions. The same chart is also the OCI package
-`oci://ghcr.io/mattia33011/charts/varco`: `helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.1.0 ...`.
+`oci://ghcr.io/mattia33011/charts/varco`: `helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.2.0 ...`.
 
 The log shows `configuration loaded`, `database open`, `gateway available` for each Gateway of the
 configuration and `Starting workers`. Varco does not start with a configuration it cannot read: the log says
@@ -236,38 +236,78 @@ log, and the cookie is not marked `Secure`.
 
 ## A first API
 
-This is the panel; every step is a resource you can also read with `kubectl -n varco get apis,consumers,keys`.
-You need a Service to call: the one below answers with what it receives.
+Expose a small Service, protect it with a Key, and call it. Every step makes a resource you can also read with
+`kubectl -n varco get apis,consumers,keys`.
+
+### 1. Start something to call
+
+A small Service that answers with what it receives.
 
 ```sh
 kubectl -n varco create deployment echo --image=traefik/whoami:v1.11.0 --port=80
 kubectl -n varco expose deployment echo --port=80
 ```
 
-1. Sign in with a person who has `varco-edit`. **New API**, name `orders`, **Create draft**.
-2. **Configuration**: Gateway `gateway/public`, Host `api.example.test`, Path prefix `/orders`, Service name
-   `echo`, Service port `80`, Protection **Protected**. **Save draft**. (The Service is looked up in the
-   namespace of Varco unless you write another, which must be in `backendNamespaces`.)
-3. **Deploy**. The API goes `Waiting`, then `Ready` after a few seconds, when the Gateway answers 401 to a
-   request without a key.
-4. **Access**, **Add key**, a name for the Consumer (`shop`), **Create key**. The key (`vk_...`) is shown
-   once: copy it, then **Done**. In the Key list it is `Waiting` for a few seconds and then `Active`.
-5. Call it. Reach the Gateway with a port-forward, in another terminal:
+### 2. Create the draft
 
-   ```sh
-   kubectl -n gateway port-forward service/public 8081:80
-   ```
+Sign in with a person who has `varco-edit`. Choose **New**, name it `orders` and choose **Create draft**. Nothing
+is exposed yet.
 
-   ```sh
-   curl -i -H 'Host: api.example.test' localhost:8081/orders                                     # 401
-   curl -i -H 'Host: api.example.test' -H "Authorization: Bearer $KEY" localhost:8081/orders     # 200
-   ```
+### 3. Say where it answers and where it goes
 
-   The backend answers, and does not see the key.
-6. **Revoke** the key in **Access**: the same call is a 401 at once.
+A draft has two open ends. Choose **Set the address**, fill in these fields, then **Save draft**.
 
-A revoked key is gone for good. **Remove access** stops one Consumer calling the API; deleting a Consumer
-revokes its keys. **History** shows who did what in the panel.
+| Field | Value |
+|---|---|
+| Gateway | `gateway/public` |
+| Host | `api.example.test` |
+| Path prefix | `/orders` |
+| Service name | `echo` |
+| Service port | `80` |
+| Protection | Protected |
+
+Varco looks for the Service in its own namespace. Another namespace must be listed in `backendNamespaces`.
+
+### 4. Deploy it
+
+Choose **Deploy**. The API is Waiting for a few seconds, then Ready: the Gateway answered 401 to a call without a
+Key.
+
+### 5. Create a Key
+
+Under **Who has a Key**, choose **Add key**, name the Consumer `shop` and choose **Create key**. Copy the Key
+(`vk_...`): it is shown once. Under **Manage** it is Waiting for a few seconds, then Active.
+
+### 6. Call it
+
+Reach the Gateway from your computer, and leave this running in another terminal:
+
+```sh
+kubectl -n gateway port-forward service/public 8081:80
+```
+
+Without a Key, the answer is 401:
+
+```sh
+curl -i -H 'Host: api.example.test' localhost:8081/orders
+```
+
+With the Key, it is 200:
+
+```sh
+curl -i -H 'Host: api.example.test' \
+  -H "Authorization: Bearer $KEY" \
+  localhost:8081/orders
+```
+
+The Backend answers, and does not see the Key.
+
+### 7. Revoke the Key
+
+Choose **Manage** beside `shop`, then **Revoke**, and the same call gets a 401. A revoked Key is gone for good.
+
+**Remove access** stops one Consumer calling this API. Deleting a Consumer revokes all its Keys. **History** shows
+who did what in the panel.
 
 ## Upgrade, data and backup
 
@@ -331,130 +371,69 @@ Warnings:
 
 ## Security and limits
 
-- **Permissions.** The chart gives Varco's ServiceAccount what it needs and no wildcard; it writes only in its
-  own namespace, and reads Gateways, Services and, cluster wide, routes and namespaces (to know who else uses a
-  host). Every rule and its reason are in the [chart README](deploy/chart/README.md#permissions).
-- **People.** Varco has no roles of its own. It signs a person in with OIDC and asks Kubernetes
-  (`SubjectAccessReview`) what that person may do, on every request. The browser holds only an opaque session
-  cookie (`HttpOnly`, `SameSite=Lax`, 8 hours, no refresh token).
-- **Keys** are shown once, at creation. Varco keeps only a hash, in the cluster, and the Gateway checks it; the
-  panel and the log never show a Key.
-- **The history is not a security log.** It records what was done through the panel and the sign-ins, not
-  `kubectl` or GitOps changes.
-- **Changing the address.** A new deploy that changes the Gateway, host or path prefix writes a new route and
-  policy beside the old ones, and removes the old ones only once the new ones are verified (statuses good and, for
-  a protected API, a request without a key answered 401); the panel shows the previous address meanwhile, and for
-  at least the settling time (10 seconds) both answer. If the preparation fails, the old address keeps answering
-  without a time limit and the API is in error: deploy again, or withdraw it to remove both. Keys and Accesses
-  apply to both. A change of protection at the same address goes policy first towards Protected, route first
-  towards Public. The value of a Key is never held, so the controller cannot send a request with a valid Key
-  to the new address: what it checks is the status of the Gateway and the 401 without a key. Measured on k3d
-  with agentgateway 1.8.1, over 16 changes in two runs (prefix, host, both) with a valid Key sent every 5 ms to both addresses:
-  the old address answered 200 until it was removed, and the new one 404 then 200; in 1 change out of 16 the new
-  address answered 401 for about 30 ms before its first 200 (the route is in effect a moment before its policy,
-  and the host refuses what has no policy), and never after. Several proxy replicas and a change of
-  Gateway on a real cluster were not tried. The protocol belongs to the host in the configuration, so an API that
-  moves between an HTTP and an HTTPS host is a change of host like any other, with two versions.
-- **Policies of others.** A policy that Varco does not own can open a protected API, and Varco never edits or
-  deletes it: it takes its own route away and puts the API in error (`foreignPolicy`, naming the policy) until
-  the policy is gone. Tried on k3d with agentgateway 1.8.1 (74 cases, requests every 5 ms, see
-  [the research](docs/research/agentgateway.md)): only `apiKeyAuthentication` that does not refuse (for example
-  `Permissive`) opens a route, on the route itself, on the `ListenerSet` or on the `Gateway` with
-  `strategy.inheritance: Override`; a `PreRouting` `transformation` on the Gateway or the `ListenerSet` that sets
-  the `Authorization` header opens it too. Basic, JWT, `extAuth`, `directResponse`, `authorization`, CORS, headers,
-  timeouts, a rate limit and a policy on one named rule of the route never let a request without a Key through (some close more),
-  so they are not conflicts. A policy more recent than the one of Varco, on the same field, loses and is ignored.
-  A selector of Gateways by labels is treated as a conflict even when the labels do not match, because Varco does
-  not see the labels of the Gateway. Not tried: a working `extProc` or `extAuth` server (a `PreRouting` one is
-  assumed to conflict), several proxy replicas. Window: a policy of others created while an API is
-  deployed can let a request without a Key through until the route is taken away. A watch of its own for these
-  policies takes the route away without waiting for the reconciliation of the API. Measured over 30 runs in two series (10 and 20 runs; 12,481 requests without a Key every 5 ms; `Override` on the
-  Gateway with `Permissive`, one API, an idle k3d): 4 requests got a 200, in 2 runs of 30, each time 2
-  requests 7 to 8 ms apart (the first 18 and 26 ms after the policy was created); in the other 28 runs none.
-  The route was deleted 7 to 27 ms after the policy (median 18 to 20 ms) and the proxy answered 404 from 24 to 40
-  ms after it (median 14 ms later than the deletion in the second series). So the window is a few milliseconds
-  in some runs and not seen in most, and it is not zero: it is a race between the proxy applying the policy and the
-  deletion of the route reaching it. Before the watch of its own, with a busy reconciliation, the route was
-  taken away 65-80 ms after the policy, and under load a 200 lasted about 200 ms. A loaded Varco or API server
-  makes it longer. A request that the proxy answers with a 401 from a backend (open route, backend that says 401 itself) is
-  told apart from the refusal of the Gateway by the body (`authentication failed`); a backend that says exactly
-  that is not.
-- **Rate limit.** An API may have a limit of a number of requests per second or per minute for the whole API
-  (`rateLimit` in the draft, **Configuration** in the panel); none by default, and an API without it behaves as
-  before. On agentgateway it is a local limit in a policy of its own on the route, `<route>-limit`, beside the
-  policy of the Keys, for Protected and Public APIs and for both routes of an address change. **It counts per
-  replica of the proxy**: each replica has its own counter, so with several replicas more requests than the limit
-  get through in total (the panel says so, from the `rateLimitPerReplica` capability that `GET /api/v1/gateways`
-  returns). No burst is set: with a limit of N, N requests pass, then 429 (body `rate limit exceeded`) until
-  the counter refills. The Gateway checks the Key first: a request without a valid Key gets 401 whether or not the
-  limit is spent, and does not use it up, so the check without a key that Varco makes is never answered 429 (and if
-  a Gateway did, with its own body, Varco waits and tries again; a 429 with another body is taken as a route
-  that is open to a backend). A policy of others that only sets a rate limit is not a conflict. Measured on k3d
-  with agentgateway 1.8.1, one proxy replica (`dev/cluster/e2e.sh`, `TestRateLimitOnAgentgateway`): with 5 per
-  second, 12 requests in 23 ms with a Key were answered 200 five times and then 429 seven times, and one
-  request every 330 ms (3 per second) was answered 200 12 times out of 12; 30 requests without a Key while the
-  counter was empty were all 401, and 40 of them did not take anything from the next 5; with 3 per minute a Public
-  API answered 200 twice and then 429 in a burst of 8 (the counter was not new); removed, 60 requests in 68 ms
-  were all 200 and the policy was gone; during an address change with 4 per second, requests every 5 ms to both
-  addresses (about 21 to 27 seconds, three runs) each address answered 200 four times per second and 429 otherwise, and
-  nothing without a Key was answered 200 or 429. Not tried: several proxy replicas, a global limit, a limit
-  per Consumer, a burst, and the moments after a deploy before the Gateway has applied the limit policy (a new
-  route can answer for a short time without a limit).
-- **External backends.** An API can go to a host outside the cluster (a name or an IPv4 address, and a port)
-  instead of a Service (`backend.type: external` in the draft, **Configuration** in the panel). It is offered by
-  the `agentgateway` driver (capability `externalBackends`); on a Gateway whose driver lacks it, such as `core`,
-  the deploy is refused with `capabilityUnsupported` on `backend.type`. The driver writes an
-  `AgentgatewayBackend` (`<route>-backend`, a static host and port, with the `tls` policy when TLS is on) before the
-  route and removes it after the route, in the same order and with the same finalizer as the other generated
-  resources, for both routes of an address change; going back to a Service removes it. **Varco keeps no
-  credentials for the host and sends none**: no authentication to the upstream and no provider keys; the Key of
-  the caller is checked by the Gateway and does not reach the host. The host sees its own name as `Host`.
-  TLS is on by default and checks the certificate against the system authorities and the name of the host; no
-  other trust setting is offered (no CA of its own, no client certificate, no skipping the check).
-  **This lets whoever can write an Api make the proxy open connections.** Varco refuses `localhost`, loopback,
-  `0.0.0.0/8`, link-local (`169.254.0.0/16`, where the metadata of a cloud usually is) and names that end in a
-  number but are not a whole IPv4 address, in the panel, at deploy and in the controller; it accepts private
-  ranges and names of the cluster (they are where most backends are, and a Service of another namespace can be
-  reached this way, outside `backendNamespaces`). That is not a defence against SSRF: limit what the proxy can
-  reach with a NetworkPolicy. IPv6 addresses are not offered. Varco does not check that the host answers: a Protected
-  API is ready and refuses a request without a Key with 401 whatever the host does (the Gateway asks for the Key
-  before it connects), and a request with a Key gets a 503 from the Gateway when the host does not resolve
-  or does not accept the connection; the panel says "Varco does not check that the host answers" and no probe is
-  made. Measured on k3d with agentgateway 1.8.1
-  (`TestExternalBackendsOnAgentgateway`, a Service of another namespace by its DNS name as the host): 401 without
-  a Key, 200 from the host with one; Service to host and back with requests every 5 ms, 1,458 and 1,959 requests
-  without a Key all 401, 1,457 and 1,952 with a Key all 200, no 5xx; a revoked Key 401; TLS on to a host that
-  speaks plain HTTP 503 `upstream connection failed` (so TLS is attempted); a name that does not resolve 503
-  `dns resolution failed`, with the API ready; withdraw and delete leave no backend. TLS to a real HTTPS host
-  was tried once by hand (200); not in the automated test, which needs no internet. Not tried: Envoy Gateway,
-  several proxy replicas, a host that is slow or resets connections.
-- **HTTPS.** Served as in [HTTPS hosts](#https-hosts). Tried on k3d with agentgateway 1.8.1
-  (`TestHTTPSOnAgentgateway`, certificates made by the test): a Protected and a Public API on an HTTPS host were
-  `Ready` 15 to 19 seconds after the deploy; over TLS a request without a Key got 401 and one with a Key 200, and
-  the same host on port 80 got 404. With the interval at 10 seconds (the least allowed), after the Secret was
-  swapped for an expired certificate, one for another name, one of an unknown authority, an unreadable one, and
-  after it was deleted, every API of the host was in `Error` `certificateInvalid` after 3 to 12 seconds (3 runs;
-  two of them with all five cases), with route, policies and reservation in place; a client that
-  does not verify still got 401 without a Key and 200 with one (not for an unreadable or deleted Secret: the
-  Gateway makes no handshake then). A request without a Key was sent every 50 ms throughout: 1,753, 807 and 743
-  requests, all 401 (11 and 14 got no answer while there was no certificate), none let in. With the Secret fixed the APIs
-  were `Ready` again after 3 to 12 seconds, with no deploy (the generation and the deploy request of the Api
-  unchanged). The numbers depend on the interval and on where the checks fall in it: with the default of 60
-  seconds expect up to about a minute. Not tried: several proxy
-  replicas, a wildcard certificate, ports other than 443, HTTP/2, a certificate rotated while many requests
-  are made, cert-manager itself, a real public authority, Envoy Gateway. A change in the configuration that
-  moves a host from HTTP to HTTPS, or to another Secret, is written to the `ListenerSet` in place (the route, the
-  policy and the reservation stay); the in-place move of a host with deployed APIs was proved in the unit tests,
-  not on a cluster. One replica only.
+What Varco protects, what it does not, and what was tested. The measurements behind this page are in
+[Limits in detail](docs/limits.md).
 
-What was checked, and what was not: see [Install on k3d](docs/install-k3d.md). Not tried: a production OIDC
-provider (only Dex), Gateway implementations other than agentgateway, other Kubernetes versions,
-several Gateways, HTTPS beyond what the list above says.
+### Know this before production
+
+| What can happen | What to do |
+|---|---|
+| Someone else's policy can open a protected API for a few milliseconds, until Varco takes the route away. | Limit who can write policies on your Gateway. |
+| With several proxy replicas, more requests than the rate limit get through. | Each replica counts on its own. Set the limit with that in mind. |
+| An API with an external Backend makes the proxy open connections. | Limit what the proxy can reach with a NetworkPolicy. |
+| Not tried: Gateways other than agentgateway, OIDC providers other than Dex, several proxy replicas. | Try your own setup before you depend on it. |
+
+### People and permissions
+
+Varco has no roles of its own. People sign in with OIDC, and Kubernetes decides what each one may do, on every
+request.
+
+The browser holds only an opaque session cookie, for 8 hours. The chart gives Varco no wildcard permission, and
+Varco writes only in its own namespace. Every rule and its reason are in the
+[chart README](deploy/chart/README.md#permissions).
+
+### Keys
+
+A Key is shown once. Varco keeps only a hash, in the cluster, and the Gateway checks it. The panel and the log never
+show a Key.
+
+### Policies of others
+
+Varco never edits or deletes a policy it does not own. If one could open a protected API, Varco takes its own route
+away and puts the API in Error, with `foreignPolicy` and the name of the policy.
+[What we measured](docs/limits.md#policies-of-others).
+
+### Changing the address
+
+Varco writes the new route beside the old one, and removes the old one only once the new one is verified. Both
+answer for at least 10 seconds, and the same Keys work on both.
+
+Varco never holds a Key, so it cannot try a valid one on the new address. It checks the status of the Gateway and
+the 401 without a Key. [What we measured](docs/limits.md#changing-the-address).
+
+### Rate limit
+
+The limit is for the whole API, per second or per minute. After it, the Gateway answers 429. A request without a
+valid Key gets 401 and does not use the limit up. [What we measured](docs/limits.md#rate-limit).
+
+### External Backends
+
+Varco sends no credentials to the host, and the Key of the caller does not reach it. TLS is on by default and checks
+the certificate.
+
+Varco refuses localhost, loopback and link-local addresses, but accepts private ranges. That is not a defence
+against SSRF. [What we measured](docs/limits.md#external-backends).
+
+### History
+
+The history records what was done in the panel, and who signed in. It is not a security log: `kubectl` and GitOps
+changes are not in it.
 
 ## More documentation
 
 - [`docs/using-varco.md`](docs/using-varco.md): how to use the panel, access requests, `kubectl` and GitOps, and
   what to do when an API is in error.
+- [`docs/limits.md`](docs/limits.md): the limits in detail, with what was measured and what was not tried.
 - [`docs/dedicated-hosts.md`](docs/dedicated-hosts.md): why a host given to Varco must be served by nothing else.
 - [`docs/install-k3d.md`](docs/install-k3d.md): everything above on a local k3d cluster, from nothing.
 - [`deploy/chart/README.md`](deploy/chart/README.md): the chart, its values, the permissions, upgrade and uninstall.

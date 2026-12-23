@@ -88,7 +88,7 @@ describe("API creation", () => {
     // The list knows of it at once.
     const way = screen.getByRole("navigation", { name: "Breadcrumb" });
     await userEvent.click(within(way).getByRole("link", { name: "APIs" }));
-    const list = await screen.findByRole("table", { name: "APIs" });
+    const list = await screen.findByRole("region", { name: "List of APIs" });
     await waitFor(() =>
       expect(list.querySelector('a[href="/apis/bookings"]')).not.toBeNull(),
     );
@@ -98,7 +98,7 @@ describe("API creation", () => {
     const { state } = mock();
     state.apis = [];
     open();
-    await screen.findByRole("heading", { name: "No APIs yet" });
+    await screen.findByRole("heading", { name: "No APIs yet." });
     await submit("bookings");
     expect(
       await screen.findByRole("heading", { level: 1, name: "bookings" }),
@@ -220,7 +220,7 @@ describe("API creation", () => {
   it("is disabled for who may only read", async () => {
     mock("read-only");
     open();
-    await screen.findByRole("table", { name: "APIs" });
+    await screen.findByRole("region", { name: "List of APIs" });
     const button = await newApi();
     expectUnavailable(button);
     expect(button).toHaveAccessibleDescription(

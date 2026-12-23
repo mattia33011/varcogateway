@@ -24,11 +24,11 @@ function open(path = "/history") {
   return { router, ...render(<App router={router} />) };
 }
 
-// The rows of the body of the table, without the heading row.
+/** The entries of every day, newest first. */
 const entries = async () =>
-  within(await screen.findByRole("table", { name: "History" }))
-    .getAllByRole("row")
-    .slice(1);
+  (await screen.findAllByRole("list", { name: /^History of / })).flatMap(
+    (list) => within(list).getAllByRole("listitem"),
+  );
 
 const problem = (status: number, code: string, title: string) =>
   HttpResponse.json(
@@ -44,10 +44,9 @@ describe("the History page", () => {
     expect(rows).toHaveLength(5);
     const grant = rows[2]!;
     const view = within(grant);
-    expect(view.getByText("oidc:operator@example.com")).toBeInTheDocument();
-    expect(view.getByText("Granted an Access")).toBeInTheDocument();
-    expect(view.getByText("access.grant")).toBeInTheDocument();
-    expect(view.getByText("API")).toBeInTheDocument();
+    expect(grant.querySelector("p")).toHaveTextContent(
+      "back-office got access to orders from oidc:operator@example.com",
+    );
     expect(view.getByRole("link", { name: "orders" })).toHaveAttribute(
       "href",
       "/apis/orders",
@@ -63,15 +62,95 @@ describe("the History page", () => {
     expect(time).toHaveAttribute("datetime", "2026-11-28T10:10:00Z");
     // A session has no resource name, so no link.
     expect(within(rows[4]!).queryByRole("link")).not.toBeInTheDocument();
-    expect(within(rows[4]!).getByText("Signed in")).toBeInTheDocument();
+    expect(rows[4]!.querySelector("p")).toHaveTextContent(
+      "oidc:operator@example.com signed in",
+    );
   });
+
+  it("groups the entries by day, newest first", async () => {
+    mock().history.push({
+      id: "older",
+      time: "2026-11-20T10:00:00Z",
+      actor: "oidc:operator@example.com",
+      action: "session.logout",
+      resourceType: "session",
+      outcome: "success",
+      confirmed: true,
+    });
+    open();
+    await entries();
+    expect(
+      screen
+        .getAllByRole("heading", { level: 2 })
+        .map((heading) => heading.textContent),
+    ).toEqual(["Saturday, November 28, 2026", "Friday, November 20, 2026"]);
+  });
+
+  it.each([
+    ["session.logout", undefined, undefined, "WHO signed out"],
+    ["api.create", "shop", undefined, "shop was created by WHO"],
+    ["api.saveDraft", "shop", undefined, "The draft of shop was saved by WHO"],
+    ["api.withdraw", "shop", undefined, "shop was withdrawn by WHO"],
+    [
+      "api.discardChanges",
+      "shop",
+      undefined,
+      "The changes to shop were discarded by WHO",
+    ],
+    [
+      "access.remove",
+      "shop",
+      "app",
+      "The access of app to shop was removed by WHO",
+    ],
+    [
+      "consumer.update",
+      "app",
+      undefined,
+      "The owner or Key limit of app was changed by WHO",
+    ],
+    ["key.create", undefined, "app", "A Key of app was created by WHO"],
+    ["key.revoke", "k1", "app", "The Key k1 of app was revoked by WHO"],
+    ["request.create", undefined, undefined, "Access was asked for by WHO"],
+    ["request.approve", "r1", undefined, "The request r1 was approved by WHO"],
+    ["request.reject", "r1", undefined, "The request r1 was rejected by WHO"],
+    [
+      "request.withdraw",
+      "r1",
+      undefined,
+      "The request r1 was withdrawn by WHO",
+    ],
+  ] as const)(
+    "says %s as a sentence",
+    async (action, resourceName, relatedName, text) => {
+      const state = mock();
+      state.history = [
+        {
+          id: "1",
+          time: "2026-11-28T10:00:00Z",
+          actor: "oidc:ada@example.com",
+          action,
+          resourceType: "api",
+          ...(resourceName && { resourceName }),
+          ...(relatedName && { relatedName }),
+          outcome: "success",
+          confirmed: true,
+        },
+      ];
+      open();
+      const [entry] = await entries();
+      expect(entry!.querySelector("p")).toHaveTextContent(
+        new RegExp(`^${text.replace("WHO", "oidc:ada@example.com")}$`),
+      );
+    },
+  );
 
   it("is read-only and says that kubectl and git changes are not recorded", async () => {
     mock();
     open();
     await entries();
     expect(screen.getByText(/Changes made with/).textContent).toMatch(
-      /kubectl.* or git are not\./,
+      /kubectl.* or git are not here\./,
     );
     expect(
       screen.queryByRole("button", { name: /^(new|create|delete|save)/i }),
@@ -83,15 +162,12 @@ describe("the History page", () => {
     open();
     const [unconfirmed, failed] = await entries();
     expect(
-      within(unconfirmed!).getByText("Pending or not confirmed"),
+      within(unconfirmed!).getByText("Not confirmed, check the resource"),
     ).toBeInTheDocument();
-    expect(
-      within(unconfirmed!).getByText(/check the resources/i),
-    ).toBeInTheDocument();
-    expect(within(unconfirmed!).queryByText("Failure")).not.toBeInTheDocument();
+    expect(within(unconfirmed!).queryByText("Failed")).not.toBeInTheDocument();
     // The API is deleted for the entry: nothing to link to.
     expect(within(unconfirmed!).queryByRole("link")).not.toBeInTheDocument();
-    expect(within(failed!).getByText("Failure")).toBeInTheDocument();
+    expect(within(failed!).getByText("Failed")).toBeInTheDocument();
     expect(
       within(failed!).queryByText(/not confirmed/i),
     ).not.toBeInTheDocument();
