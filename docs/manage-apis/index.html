@@ -14,18 +14,19 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.1.0</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.2.0</span></nav>
 </header>
 </div>
 <div class="layout">
-<details class="sidebar" data-narrow="860" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/" aria-current="page">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
+<details class="sidebar" data-narrow="860" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/" aria-current="page">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li><li><a href="../limits/">Limits in detail</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
 <details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#draft-and-deploy">Draft and deploy</a></li><li><a href="#states">States</a></li><li><a href="#change-the-address">Change the address</a></li><li><a href="#withdraw-or-delete">Withdraw or delete</a></li></ul></nav></details>
 <main id="content">
 <h1>Manage APIs</h1>
 <div class="prose"><p>An API is a host and a path prefix on a Gateway, forwarded to one Backend. The <strong>APIs</strong> page lists them with their
-address, Backend, protection and state.</p>
+address and state, those that need you first. Open one to see its path: the address, the gate that asks for a Key, and
+the Backend.</p>
 <h2 id="draft-and-deploy">Draft and deploy</h2>
-<p><strong>New API</strong> creates a draft. Nothing is exposed until you deploy it. In <strong>Configuration</strong> you set:</p>
+<p><strong>New</strong> creates a draft. Nothing is exposed until you deploy it. In <strong>Edit</strong> you set:</p>
 <div class="table" tabindex="0"><table><thead>
 <tr>
 <th>Setting</th>
@@ -77,8 +78,16 @@ pending changes and the deployed version keeps answering until you deploy again.
 <td>Deployed, and the cluster is catching up.</td>
 </tr>
 <tr>
-<td>Ready</td>
-<td>It answers. A Protected API is Ready only after a request without a Key got a 401.</td>
+<td>Moving</td>
+<td>Its address is changing, and the previous one still answers.</td>
+</tr>
+<tr>
+<td>Ready, Public</td>
+<td>It answers. <strong>Public</strong> is an API that asks for no Key. A Protected API is Ready only after a request without a Key got a 401.</td>
+</tr>
+<tr>
+<td>Stopped</td>
+<td>Varco took the route away, because a call without a Key could get through. The page of the API says what to do.</td>
 </tr>
 <tr>
 <td>Error</td>
@@ -98,7 +107,7 @@ new address cannot be prepared, the old one keeps answering.</p>
 <strong>Delete</strong> also removes the draft and the Accesses. Consumers and Keys stay in both cases.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../first-api/"><span>Previous</span><b>A first API</b></a><a class="next" href="../consumers-and-keys/"><span>Next</span><b>Consumers and Keys</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.1.0/docs/using-varco.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.2.0/docs/using-varco.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>
