@@ -155,7 +155,7 @@ orders   <b>ready</b>   protected    api.example.test   /orders</pre>
 <section class="mint install" id="install">
 <div class="wrap">
 <h2>Open the gate.</h2>
-<pre data-copy>helm repo add varcogateway https://mattia33011.github.io/varcogateway
+<pre data-copy="sh">helm repo add varcogateway https://mattia33011.github.io/varcogateway
 helm install varco varcogateway/varco \
   --namespace varco --create-namespace -f values.yaml</pre>
 <div class="guide"><p>You need a Gateway and an OIDC client first. The guide covers both, and what goes in <code>values.yaml</code>.</p><a class="button" href="docs/requirements/">Read the install guide</a></div>

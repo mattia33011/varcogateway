@@ -1,26 +1,36 @@
 // Copyright Mattia Iaria
 // SPDX-License-Identifier: Apache-2.0
 
-// Copy buttons on every command and file.
+// A bar on every command and file: what it is, and a button that copies it.
+const languages = { sh: "Shell", bash: "Shell", yaml: "YAML" };
+const icons = `<svg viewBox="0 0 16 16" aria-hidden="true"><g class="copy"><rect x="5.75" y="5.75" width="7.5" height="7.5" rx="1.75"/><path d="M10.25 3.25v-.25a1.25 1.25 0 0 0-1.25-1.25H3A1.25 1.25 0 0 0 1.75 3v6A1.25 1.25 0 0 0 3 10.25h.25"/></g><path class="check" d="m3 8.5 3.25 3.25L13 4.75"/></svg>`;
 for (const code of document.querySelectorAll("pre[data-copy], .prose pre")) {
+  const language = code.dataset.copy ?? /language-(\w+)/.exec(code.firstElementChild?.className)?.[1];
   const box = document.createElement("div");
   box.className = "code";
+  box.innerHTML = `<div class="bar"><span>${languages[language] ?? "Text"}</span><button type="button">${icons}<span aria-live="polite">Copy</span></button></div>`;
   code.replaceWith(box);
   code.tabIndex = 0;
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = "Copy";
+  box.append(code);
+  const button = box.querySelector("button");
+  const label = button.querySelector("span");
+  let timer;
   button.addEventListener("click", async () => {
+    let copied = true;
     try {
       await navigator.clipboard.writeText(code.textContent.trimEnd());
-      button.textContent = "Copied";
     } catch {
+      copied = false;
       getSelection().selectAllChildren(code);
-      button.textContent = "Selected";
     }
-    setTimeout(() => (button.textContent = "Copy"), 2000);
+    button.classList.toggle("copied", copied);
+    label.textContent = copied ? "Copied" : "Selected";
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      button.classList.remove("copied");
+      label.textContent = "Copy";
+    }, 2000);
   });
-  box.append(code, button);
 }
 
 // The list of pages is open beside the text, and closed above it on a phone.

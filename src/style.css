@@ -163,11 +163,21 @@ dd { flex: 2 1 260px; margin: 0; color: var(--text-2); }
 footer { padding-top: 80px; }
 footer .wrap { padding-block: 24px 40px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 32px; font-size: 15px; }
 
-/* Commands with their copy button. */
-.code { display: flex; align-items: flex-start; }
-.code pre { flex: 1; min-width: 0; margin: 0; border: 0; }
-.code button { flex: none; min-width: 84px; min-height: 44px; margin: 10px 10px 10px 0; padding: 0 14px; border: 0; border-radius: 9px; background: var(--mint); color: var(--ink); }
-.code button:hover { background: #86efc0; }
+/* Commands and files: a bar with the copy button, and the code under it. */
+.code pre { margin: 0; border: 0; }
+.bar { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 6px 0 20px; border-bottom: 1px solid var(--line); color: var(--muted); font: 500 13px "Inter", sans-serif; }
+.install .bar { padding-left: 28px; }
+.bar button { position: relative; display: flex; align-items: center; gap: 7px; min-width: 92px; height: 32px; padding: 0 12px 0 10px; border: 0; border-radius: 7px; background: none; color: var(--text-2); font: 500 13px "Inter", sans-serif; transition: background-color 150ms ease-out, color 150ms ease-out, transform 150ms ease-out; }
+.bar button::before { content: ""; position: absolute; inset: -6px; }
+.bar button:hover { background: color-mix(in srgb, currentColor 12%, transparent); color: var(--text); }
+.bar button:active { transform: scale(0.96); }
+.bar button.copied, .bar button.copied:hover { color: var(--accent-hover); }
+.bar button:focus-visible { outline-width: 2px; outline-offset: 0; }
+.bar svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.copy, .check { transform-origin: center; transition: opacity 150ms ease-out, transform 150ms ease-out; }
+.check, .copied .copy { opacity: 0; transform: scale(0.5); }
+.copied .check { opacity: 1; transform: none; stroke-width: 2; }
+@media (prefers-reduced-motion: reduce) { .bar button, .copy, .check { transition: none; } }
 
 /* Documentation. */
 .docs .top { padding-inline: clamp(20px, 3vw, 40px); padding-block: 10px; }
