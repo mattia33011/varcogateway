@@ -462,9 +462,11 @@ describe("the request", () => {
     state.apis.find(({ name }) => name === "inventory")!.status = "deleting";
     await user.type(form.getByLabelText("Application name"), "fresh-one");
     await user.click(form.getByRole("button", { name: "Send request" }));
-    // The catalog is read again, and the page says why.
-    expect(await screen.findByText(/being retired/)).toBeInTheDocument();
-    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    // The catalog is read again: the form, that says it first, makes way for the page.
+    await waitFor(() =>
+      expect(screen.queryByRole("form")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText(/being retired/)).toBeInTheDocument();
   });
 
   it("says that the API is gone", async () => {
