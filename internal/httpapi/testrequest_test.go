@@ -244,3 +244,20 @@ func TestNothingOfATestRequestIsWrittenDown(t *testing.T) {
 		t.Errorf("written down: %s %s", logs, dumpHistory(t, p))
 	}
 }
+
+// The same cases as the panel shows, with the prefix alone too.
+func TestBackendPath(t *testing.T) {
+	for _, c := range []struct{ path, prefix, rewrite, want string }{
+		{"/meta/orders", "/meta/orders", "", "/meta/orders"},
+		{"/meta/orders/send", "/meta/orders", "", "/meta/orders/send"},
+		{"/meta/orders", "/meta/orders", "/", "/"},
+		{"/meta/orders/send", "/meta/orders", "/", "/send"},
+		{"/meta/orders", "/meta/orders", "/v2", "/v2"},
+		{"/meta/orders/send", "/meta/orders/", "/v2/", "/v2/send"},
+		{"/send", "/", "/v2", "/v2/send"},
+	} {
+		if got := backendPath(c.path, c.prefix, c.rewrite); got != c.want {
+			t.Errorf("backendPath(%q, %q, %q) = %q, want %q", c.path, c.prefix, c.rewrite, got, c.want)
+		}
+	}
+}

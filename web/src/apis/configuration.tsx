@@ -8,6 +8,7 @@ import { useLocation } from "react-router";
 
 import { ApiError, type Schemas } from "@/api/client";
 import { backendServicesQuery } from "@/api/queries";
+import { backendHost, examplePaths } from "@/apis/backend-path";
 import { capabilitiesFor, findGateway } from "@/apis/capabilities";
 import { Conflict } from "@/apis/conflict";
 import { DeployButton } from "@/apis/deploy-actions";
@@ -20,6 +21,7 @@ import {
   fieldOfPath,
   fields,
   gatewayKey,
+  pathModes,
   toForm,
   toSpec,
   validate,
@@ -404,6 +406,68 @@ function ServiceFields({ form }: { form: Fields }) {
   );
 }
 
+/** What the Backend receives of the path, with an example that follows it. */
+function PathToBackend({ form }: { form: Fields }) {
+  const { values } = form;
+  // Comes back when "replace" is chosen again; the form itself holds only what
+  // is in use, so that the first choice is no edit any more.
+  const [typed, setTyped] = useState("");
+  const { address, backend } = toSpec(values);
+  const { sent, received } = examplePaths(
+    address?.pathPrefix ?? "/…",
+    {
+      keep: undefined,
+      remove: "/",
+      replace: values.rewritePrefix.trim() || "/…",
+    }[values.pathMode],
+  );
+  return (
+    <>
+      <Choice
+        form={form}
+        name="pathMode"
+        options={Object.entries(pathModes).map(([value, label]) => ({
+          value,
+          label,
+        }))}
+        help={
+          values.pathMode === "keep"
+            ? undefined
+            : "Only the path of the request changes. Links, redirects and cookie paths that the application writes itself are not rewritten."
+        }
+        onChange={(mode) => {
+          const pathMode = mode as FormValues["pathMode"];
+          if (values.pathMode === "replace") {
+            setTyped(values.rewritePrefix);
+          }
+          form.change({
+            pathMode,
+            rewritePrefix: pathMode === "replace" ? typed : "",
+          });
+        }}
+      />
+      {values.pathMode === "replace" && (
+        <TextField form={form} name="rewritePrefix" placeholder="/v2" />
+      )}
+      <dl
+        aria-label="Example request"
+        className="grid gap-x-4 gap-y-1 rounded-md border bg-muted/40 px-4 py-3 text-[13px] sm:col-span-2 sm:grid-cols-[auto_1fr]"
+      >
+        <dt className="text-muted-foreground">A request to</dt>
+        <dd className="font-mono wrap-anywhere">
+          {address?.host ?? "…"}
+          {sent}
+        </dd>
+        <dt className="text-muted-foreground">reaches the Backend as</dt>
+        <dd className="font-mono wrap-anywhere">
+          {backendHost(backend)}
+          {received}
+        </dd>
+      </dl>
+    </>
+  );
+}
+
 function Backend({
   form,
   offered,
@@ -462,12 +526,7 @@ function Backend({
       ) : (
         <ServiceFields form={form} />
       )}
-      <TextField
-        form={form}
-        name="rewritePrefix"
-        placeholder="No rewrite"
-        help="Optional. Replaces the path prefix before forwarding."
-      />
+      <PathToBackend form={form} />
       <TextField
         form={form}
         name="timeoutSeconds"
@@ -664,6 +723,7 @@ const groups: Record<"address" | "backend" | "protection", Field[]> = {
     "externalHost",
     "externalPort",
     "externalTls",
+    "pathMode",
     "rewritePrefix",
     "timeoutSeconds",
   ],

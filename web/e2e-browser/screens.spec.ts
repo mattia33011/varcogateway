@@ -74,6 +74,22 @@ const screens: Screen[] = [
     heading: "payments",
   },
   {
+    name: "api edit prefix to replace",
+    path: "/apis/orders?tab=configuration",
+    heading: "orders",
+    prepare: async (page) => {
+      await page
+        .getByLabel("Path the Backend receives")
+        .selectOption("replace");
+      await page.getByLabel("New prefix").focus();
+      await page.getByLabel("New prefix").blur();
+      await page.getByRole("button", { name: "Save draft" }).click();
+      await expect(
+        page.getByText("Enter the path that replaces the prefix."),
+      ).toBeVisible();
+    },
+  },
+  {
     name: "api keys of a consumer",
     path: "/apis/orders",
     heading: "orders",

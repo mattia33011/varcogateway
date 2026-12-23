@@ -79,7 +79,7 @@ describe("draft and form", () => {
           serviceName: "",
           servicePort: "",
           limitRequests: "",
-          rewritePrefix: "",
+          pathMode: "keep",
           timeoutSeconds: "",
         }),
       ),
@@ -90,6 +90,55 @@ describe("draft and form", () => {
       },
       protection: "protected",
     });
+  });
+});
+
+describe("the path the backend receives", () => {
+  it.each([
+    [undefined, "keep", ""],
+    ["/", "remove", ""],
+    ["/v2", "replace", "/v2"],
+  ] as const)("opens %s as %s, and back", (rewrite, pathMode, prefix) => {
+    const { rewritePrefix: _, ...rest } = full;
+    const spec = rewrite ? { ...rest, rewritePrefix: rewrite } : rest;
+    const values = toForm(spec);
+    expect(values).toMatchObject({ pathMode, rewritePrefix: prefix });
+    expect(toSpec(values)).toEqual(spec);
+  });
+
+  it("asks for the path that replaces the prefix, and only then", () => {
+    expect(validate(form({ rewritePrefix: " " }))).toHaveProperty(
+      "rewritePrefix",
+    );
+    for (const pathMode of ["keep", "remove"] as const) {
+      expect(validate(form({ pathMode, rewritePrefix: "" }))).toEqual({});
+    }
+  });
+
+  it("takes a replacement with a slash for a removal", () => {
+    expect(
+      sameSpec(
+        form({ rewritePrefix: "/" }),
+        form({ pathMode: "remove", rewritePrefix: "" }),
+      ),
+    ).toBe(true);
+  });
+
+  it("carries the whole choice over a draft changed elsewhere", () => {
+    expect(
+      rebase(
+        form(),
+        form({ rewritePrefix: "/mine" }),
+        form({ pathMode: "remove", rewritePrefix: "" }),
+      ),
+    ).toEqual(form({ rewritePrefix: "/mine" }));
+  });
+
+  it("finds the field that is on the page", () => {
+    expect(fieldOfPath("draft.rewritePrefix", form())).toBe("rewritePrefix");
+    expect(
+      fieldOfPath("draft.rewritePrefix", form({ pathMode: "remove" })),
+    ).toBe("pathMode");
   });
 });
 

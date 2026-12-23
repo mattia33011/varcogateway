@@ -31,7 +31,7 @@ Optional fields of `draft`:
 |---|---|
 | `backend.service.namespace` | Without it, the namespace of Varco. Another namespace needs a `ReferenceGrant` there. |
 | `rateLimit` | `{requests: 100, unit: second}`, or `minute`. It counts for the whole API and per replica of the proxy, not per Consumer. |
-| `rewritePrefix` | Replaces the path prefix before the request is forwarded, for example `/`. |
+| `rewritePrefix` | The path the Backend receives. For an API on `/shop/orders` and a request to `/shop/orders/7`: absent keeps the path (`/shop/orders/7`), `/` removes the prefix (`/7`), `/v2` replaces it (`/v2/7`). Links, redirects and cookie paths written by the application are not rewritten. |
 | `timeoutSeconds` | Without it, the Gateway decides. |
 
 A Backend outside the cluster, only where the Gateway offers it (agentgateway does):
