@@ -198,6 +198,23 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: |
           printf '%s' "$TOKEN" | helm registry login ghcr.io --username "$ACTOR" --password-stdin
+          # A run repeated for a tag finds the version in the registry. The bytes of the
+          # package are never the same (the dates of the files are those of the checkout) and
+          # the registry refuses to tag a version again, so a version that is already there
+          # with the same files is kept, and its digest is used. Other files: push, and let it fail.
+          mkdir -p existing old new
+          if helm pull "$CHART/varco" --version "$VERSION" --destination existing >pull.txt 2>&1; then
+            tar -xzf "existing/varco-$VERSION.tgz" -C old
+            tar -xzf "dist/varco-$VERSION.tgz" -C new
+            if diff -r old new >/dev/null; then
+              echo "Version $VERSION is already in the registry with the same files: not pushed again."
+              digest=$(sed -n 's/^Digest: *//p' pull.txt)
+              [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::No digest in the output of helm pull"; exit 1; }
+              echo "digest=$digest" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::warning::Version $VERSION is in the registry with other files: pushing it again."
+          fi
           helm push "dist/varco-$VERSION.tgz" "$CHART" 2>&1 | tee push.txt
           digest=$(sed -n 's/^Digest: *//p' push.txt)
           [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::No digest in the output of helm push"; exit 1; }

@@ -147,9 +147,14 @@ written again by the next release, from the name of the repository.
 
 ### A bad release
 
-The registry does not refuse to push a version that exists, so running the
-workflow again for the same tag replaces that version. Do not reuse a tag that
-anybody has pulled. To undo a release that must not exist:
+Running the workflow again for the same tag builds and pushes the image again,
+which replaces the image of that version. The chart is different: the bytes of a
+package change at every run (the dates of the files), and the registry refuses to
+tag a chart version again (`failed to perform "Tag" on destination ... not found`).
+So when the version is already in the registry with the same files, the job keeps
+it and uses its digest; when the files differ, it pushes and the registry refuses:
+delete that chart version in the package settings, then run the job again. Do not
+reuse a tag that anybody has pulled. To undo a release that must not exist:
 
 1. Delete the tag: `git push origin :refs/tags/v0.1.0` and `git tag -d v0.1.0`.
 2. Delete the package versions in the GitHub page of each package
