@@ -3,6 +3,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { useAskAgain } from "@/api/ask-again";
 import { api, body, type Schemas } from "@/api/client";
 import { consumerQuery, consumersQuery, inTime } from "@/api/queries";
 import { useRereadAccess } from "@/apis/use-access";
@@ -24,12 +25,13 @@ export function useConsumerList() {
   });
   const old = useOlderThan(query.dataUpdatedAt, trustedFor);
   const failed = query.isError || query.failureCount > 0;
+  const refetch = useAskAgain(query, consumersQuery.queryKey);
   return {
     consumers: query.data,
     error: query.error ?? query.failureReason,
     failed,
     outdated: failed || old,
-    refetch: () => void query.refetch(),
+    refetch,
   };
 }
 
@@ -46,12 +48,13 @@ export function useConsumer(consumerName: string) {
   });
   const old = useOlderThan(query.dataUpdatedAt, trustedFor);
   const failed = query.isError || query.failureCount > 0;
+  const refetch = useAskAgain(query, consumerQuery(consumerName).queryKey);
   return {
     consumer: query.data,
     error: query.error ?? query.failureReason,
     failed,
     outdated: failed || old,
-    refetch: () => void query.refetch(),
+    refetch,
   };
 }
 
