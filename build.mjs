@@ -229,6 +229,11 @@ export function build() {
   const addresses = [site, ...pages.map((page) => `${site}docs/${page.slug}/`)];
   write("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${addresses.map((a) => `  <url><loc>${a}</loc></url>\n`).join("")}</urlset>\n`);
   cpSync(join(here, "src/og.png"), join(dist, "assets/og.png"));
+  // The icon of the Helm chart: its Chart.yaml in `main` has this address.
+  cpSync(join(here, "src/icon.svg"), join(dist, "assets/icon.svg"));
+  const hub = src("artifacthub-repo.yml");
+  if (!/^repositoryID: [0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/m.test(hub)) throw new Error("src/artifacthub-repo.yml lacks the repositoryID that Artifact Hub gives");
+  write("artifacthub-repo.yml", hub);
   for (const name of ["style.css", "site.js"]) write(`assets/${name}`, src(name));
   cpSync(join(repo, "web/public/favicon.svg"), join(dist, "assets/favicon.svg"));
   for (const font of ["inter", "jetbrains-mono", "space-grotesk"]) {
