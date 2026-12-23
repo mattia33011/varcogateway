@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://mattia33011.github.io/varcogateway/</loc></url>
+  <url><loc>https://mattia33011.github.io/varcogateway/docs/introduction/</loc></url>
+  <url><loc>https://mattia33011.github.io/varcogateway/docs/requirements/</loc></url>
+  <url><loc>https://mattia33011.github.io/varcogateway/docs/install/</loc></url>
+  <url><loc>https://mattia33011.github.io/varcogateway/docs/open-the-panel/</loc></url>
+  <url><loc>https://mattia33011.github.io/varcogateway/docs/first-api/</loc></url>
+  <url><loc>https://mattia33011.github.io/varcogateway/docs/manage-apis/</loc></url>
+  <url><loc>https://mattia33011.github.io/varcogateway/docs/consumers-and-keys/</loc></url>
+  <url><loc>https://mattia33011.github.io/varcogateway/docs/access-requests/</loc></url>
+  <url><loc>https://mattia33011.github.io/varcogateway/docs/gitops/</loc></url>
+  <url><loc>https://mattia33011.github.io/varcogateway/docs/troubleshooting/</loc></url>
+  <url><loc>https://mattia33011.github.io/varcogateway/docs/https-hosts/</loc></url>
+  <url><loc>https://mattia33011.github.io/varcogateway/docs/dedicated-hosts/</loc></url>
+  <url><loc>https://mattia33011.github.io/varcogateway/docs/upgrade/</loc></url>
+  <url><loc>https://mattia33011.github.io/varcogateway/docs/uninstall/</loc></url>
+  <url><loc>https://mattia33011.github.io/varcogateway/docs/security-and-limits/</loc></url>
+  <url><loc>https://mattia33011.github.io/varcogateway/docs/limits/</loc></url>
+  <url><loc>https://mattia33011.github.io/varcogateway/docs/helm-chart/</loc></url>
+  <url><loc>https://mattia33011.github.io/varcogateway/docs/k3d/</loc></url>
+</urlset>
