@@ -8,7 +8,7 @@ for (const code of document.querySelectorAll("pre[data-copy], .prose pre")) {
   const language = code.dataset.copy ?? /language-(\w+)/.exec(code.firstElementChild?.className)?.[1];
   const box = document.createElement("div");
   box.className = "code";
-  box.innerHTML = `<div class="bar"><span>${languages[language] ?? "Text"}</span><button type="button">${icons}<span aria-live="polite">Copy</span></button></div>`;
+  box.innerHTML = `<div class="bar"><span>${code.dataset.label ?? languages[language] ?? "Text"}</span><button type="button">${icons}<span aria-live="polite">Copy</span></button></div>`;
   code.replaceWith(box);
   code.tabIndex = 0;
   box.append(code);
