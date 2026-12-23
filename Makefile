@@ -1,7 +1,7 @@
 # Copyright Mattia Iaria
 # SPDX-License-Identifier: Apache-2.0
 
-.PHONY: site generate check-generated test test-go test-cluster test-browser envtest-version test-web lint lint-contract lint-go lint-web lint-chart lint-release build build-web build-bin image
+.PHONY: generate check-generated test test-go test-cluster test-browser envtest-version test-web lint lint-contract lint-go lint-web lint-chart lint-release build build-web build-bin image
 
 # Installed again when the lockfile changes.
 WEB_DEPS := web/node_modules/.package-lock.json
@@ -102,8 +102,3 @@ build-bin:
 
 image:
 	docker build --build-arg VERSION=$(VERSION) -t $(IMAGE) .
-
-# The website (site/): the landing page and the documentation, made from the
-# Markdown of this repository. Written to site/dist.
-site:
-	cd site && npm ci && npm run build

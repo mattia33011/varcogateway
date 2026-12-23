@@ -11,9 +11,8 @@ tokens for end users, and it does not keep your configuration in a database: the
 Kubernetes resources, so they work with `kubectl` and GitOps too. The database only holds panel sessions and
 the history.
 
-**Status: pre-release.** The first version is `0.1.0-rc.3`. There are no stable releases yet, the packages are
-private, and the features listed under [Limits](#security-and-limits) are not there. License:
-[Apache-2.0](LICENSE).
+**Status: early.** The first stable version is `0.1.0`. What is not there yet is listed under
+[Limits](#security-and-limits). License: [Apache-2.0](LICENSE).
 
 - [Requirements](#requirements)
 - [Install](#install)
@@ -86,9 +85,7 @@ kubectl -n gateway wait gateway/public --for=condition=Programmed --timeout=120s
 ```
 
 > The narrower form, `from: Selector` with `matchLabels: {kubernetes.io/metadata.name: varco}`, is the one
-> to prefer, and it works from `0.1.0-rc.2`. `from: All`, used above, works with every version: with
-> `0.1.0-rc.1` it is the only one that does, because a deploy to a Gateway with `from: Selector` stays
-> `Waiting` with `list the namespaces: no kind is registered` in the log.
+> to prefer: only the namespace of Varco can attach routes. `from: All`, used above, lets every namespace.
 
 **OIDC provider.** Any provider that supports the authorization code flow with PKCE and publishes its
 discovery document (`<issuer>/.well-known/openid-configuration`). Register a **confidential client** with:
@@ -106,27 +103,15 @@ CA needs `config.oidc.caBundle`.
 
 ## Install
 
-The image and the chart are published on `ghcr.io` as private packages (the repository is private), so you
-need a pull secret and to log in to the registry. This is needed **only while the packages are private**: with
-public packages skip the token and the `imagePullSecrets`.
-
-Make a token: a personal access token (classic) of a person who can read the package, with **only** the scope
-`read:packages` (GitHub, Settings, Developer settings). Put it in a file `ghcr-token`, nothing else in it.
-`<user>` is the GitHub user of the token. `HELM_REGISTRY_CONFIG` points to a file made for this one login, so
-that the pull secret holds no other credential:
+The image and the chart are public on `ghcr.io`: there is no account to make and nothing to log in to. Create the
+namespace and the secret of the OIDC client (its value in the file `oidc-client-secret`, nothing else in it):
 
 ```sh
 kubectl create namespace varco
-
-export HELM_REGISTRY_CONFIG="$PWD/ghcr-docker-config.json"
-helm registry login ghcr.io -u <user> --password-stdin < ghcr-token
-kubectl -n varco create secret generic ghcr --type=kubernetes.io/dockerconfigjson \
-  --from-file=.dockerconfigjson="$HELM_REGISTRY_CONFIG"
-
 kubectl -n varco create secret generic varco-oidc --from-file=clientSecret=./oidc-client-secret
 ```
 
-Keep `ghcr-docker-config.json` and `ghcr-token` out of git, and delete them when you are done. Save the
+Keep `oidc-client-secret` out of git, and delete it when you are done. Save the
 configuration as `values.yaml`. `publicURL` is the address of the panel: for the `port-forward` of the next
 section it is `http://localhost:8080`. `issuerURL` is that of your provider:
 
@@ -150,8 +135,6 @@ config:
               protocol: HTTP
 oidcClientSecret:
   name: varco-oidc
-imagePullSecrets:
-  - name: ghcr
 ```
 
 Every other field has a default (the chart README lists them). A wrong value fails at `helm install` with the
@@ -160,13 +143,13 @@ field and the reason. Install:
 ```sh
 helm repo add varcogateway https://mattia33011.github.io/varcogateway
 helm repo update varcogateway
-helm install varco varcogateway/varco --version 0.2.0 -n varco -f values.yaml
+helm install varco varcogateway/varco --version 0.1.0 -n varco -f values.yaml
 kubectl -n varco rollout status deployment/varco
 kubectl -n varco logs deployment/varco
 ```
 
 `helm search repo varcogateway --versions` lists the versions. The same chart is also the OCI package
-`oci://ghcr.io/mattia33011/charts/varco`: `helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.2.0 ...`.
+`oci://ghcr.io/mattia33011/charts/varco`: `helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.1.0 ...`.
 
 The log shows `configuration loaded`, `database open`, `gateway available` for each Gateway of the
 configuration and `Starting workers`. Varco does not start with a configuration it cannot read: the log says
@@ -358,7 +341,6 @@ Warnings:
   panel and the log never show a Key.
 - **The history is not a security log.** It records what was done through the panel and the sign-ins, not
   `kubectl` or GitOps changes.
-- **The packages are private** and the pull secret holds a token: give it `read:packages` only.
 - **Changing the address.** A new deploy that changes the Gateway, host or path prefix writes a new route and
   policy beside the old ones, and removes the old ones only once the new ones are verified (statuses good and, for
   a protected API, a request without a key answered 401); the panel shows the previous address meanwhile, and for
@@ -476,7 +458,7 @@ several Gateways, HTTPS beyond what the list above says.
 - [`docs/dedicated-hosts.md`](docs/dedicated-hosts.md): why a host given to Varco must be served by nothing else.
 - [`docs/install-k3d.md`](docs/install-k3d.md): everything above on a local k3d cluster, from nothing.
 - [`deploy/chart/README.md`](deploy/chart/README.md): the chart, its values, the permissions, upgrade and uninstall.
-- [`docs/release.md`](docs/release.md): how a release and the private packages work.
+- [`docs/release.md`](docs/release.md): how a release works.
 - [`dev/cluster/README.md`](dev/cluster/README.md): the development cluster (Italian).
 - [`docs/adr/`](docs/adr/) (decisions, Italian), [`GLOSSARY.md`](GLOSSARY.md) (vocabulary, Italian),
   [`docs/research/`](docs/research/) (the research behind them, Italian).
