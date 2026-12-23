@@ -27,12 +27,12 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.3.0</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.4.0</span></nav>
 </header>
 </div>
 <div class="layout">
 <details class="sidebar" data-narrow="860" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/" aria-current="page">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../ai-assistant/">From an AI assistant</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li><li><a href="../limits/">Limits in detail</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
-<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#draft-and-deploy">Draft and deploy</a></li><li><a href="#states">States</a></li><li><a href="#change-the-address">Change the address</a></li><li><a href="#withdraw-or-delete">Withdraw or delete</a></li></ul></nav></details>
+<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#draft-and-deploy">Draft and deploy</a></li><li><a href="#states">States</a></li><li><a href="#change-the-address">Change the address</a></li><li><a href="#duplicate">Duplicate</a></li><li><a href="#withdraw-or-delete">Withdraw or delete</a></li><li><a href="#send-a-test-request">Send a test request</a></li><li><a href="#warnings">Warnings</a></li><li><a href="#see-the-traffic">See the traffic</a></li></ul></nav></details>
 <main id="content">
 <h1>Manage APIs</h1>
 <div class="prose"><p>An API is a host and a path prefix on a Gateway, forwarded to one Backend. The <strong>APIs</strong> page lists them with their
@@ -115,12 +115,57 @@ pending changes and the deployed version keeps answering until you deploy again.
 <p>Change the Gateway, host or path prefix, save and deploy. Varco prepares the new address beside the old one and
 removes the old one only once the new one is verified. Meanwhile the panel shows both, and Keys work on both. If the
 new address cannot be prepared, the old one keeps answering.</p>
+<h2 id="duplicate">Duplicate</h2>
+<p><strong>Duplicate</strong>, at the bottom of the page of an API, creates a draft with the same settings. You choose its name and its
+path prefix. The copy is always <strong>Protected</strong>, even if the original is Public, and Accesses are not copied. Only what is
+saved is copied, so save your edits first.</p>
 <h2 id="withdraw-or-delete">Withdraw or delete</h2>
 <p><strong>Withdraw</strong> takes the API off its address and keeps the draft and the Accesses, so you can deploy it again.
 <strong>Delete</strong> also removes the draft and the Accesses. Consumers and Keys stay in both cases.</p>
+<h2 id="send-a-test-request">Send a test request</h2>
+<p><strong>Test</strong>, on the page of a deployed API, sends a real request and shows the answer: status, headers, body and time. It
+goes from Varco to the Gateway, so it does not check your DNS, a load balancer in front of the Gateway or a firewall.</p>
+<ul>
+<li><strong>It reaches the real Backend.</strong> A <code>POST</code> or a <code>DELETE</code> does what it says.</li>
+<li>It uses the deployed version, not a draft.</li>
+<li>To call a Protected API, paste a Key, or choose <strong>Try it</strong> in the window that shows a new one. Varco uses it once and
+does not keep it. Without a Key you see how the Gateway refuses the call.</li>
+<li>The page tells a refusal of the Gateway from an answer that came from somewhere else.</li>
+<li>A request waits 30 seconds at most, and the first 256 KB of an answer are shown. A redirect is not followed.</li>
+</ul>
+<p>It needs the permission to update the API. The history keeps who sent it, the method and the status, and nothing else.</p>
+<h2 id="warnings">Warnings</h2>
+<p>Some things are not an error yet, or not an error of the API. The API stays Ready, and its page says what to look at:</p>
+<div class="table" tabindex="0"><table><thead>
+<tr>
+<th>Warning</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No ready endpoints</td>
+<td>The Service of the Backend has no Pod that is ready, or no longer exists. Callers are probably getting errors.</td>
+</tr>
+<tr>
+<td>The certificate expires soon</td>
+<td>Less than a sixth of its life is left, and 14 days at most. Renew the Secret that the page names.</td>
+</tr>
+</tbody>
+</table></div><p>You see the same before you deploy a draft, and you can deploy all the same. External hosts are not checked: send a test
+request instead.</p>
+<h2 id="see-the-traffic">See the traffic</h2>
+<p><strong>Traffic</strong>, on the page of a deployed API, shows its requests, the errors of the Backend, what the Gateway refused and
+the latency, over the last hour, day or week. The Gateway measures them and Prometheus stores them, so it needs:</p>
+<ol>
+<li>a Prometheus that scrapes the pods of the Gateway;</li>
+<li>its address in <code>config.prometheus.url</code>, in the <a href="../helm-chart/#values">values of the chart</a>.</li>
+</ol>
+<p>Varco works without it, and does not look for one by itself. When there are no figures the page says why, and never
+shows a zero for something it does not know. The numbers are estimates of Prometheus, not an exact count to bill from.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../first-api/"><span>Previous</span><b>A first API</b></a><a class="next" href="../consumers-and-keys/"><span>Next</span><b>Consumers and Keys</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.3.0/docs/using-varco.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.4.0/docs/using-varco.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>

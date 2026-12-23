@@ -27,7 +27,7 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.3.0</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.4.0</span></nav>
 </header>
 </div>
 <div class="layout">
@@ -72,13 +72,15 @@ makes only the TLS handshake, <strong>once per host</strong> in an interval, how
 only after a handshake whose certificate verified.</li>
 <li>The interval is <code>config.probe.certificateIntervalSeconds</code>: 60 by default, 10 at least, with a little jitter.
 Detection takes up to about one interval, and an API in error is looked at again within the interval.</li>
-<li>Not there: a warning before the certificate expires (a certificate that is about to expire is <code>Ready</code>
-until it has), another port than 443 or the standard one, and <code>probePort</code> applies to every host of the
+<li>Before a certificate expires the panel warns, once per host over the list and on the page of each API: when less
+than a sixth of its life is left, and at most 14 days before (for one of 90 days, all of the last 14). A certificate
+that renews by itself should never get there. The APIs stay <code>Ready</code> until it has expired.</li>
+<li>Not there: another port than 443 or the standard one, and <code>probePort</code> applies to every host of the
 Gateway, so a Gateway with HTTP and HTTPS hosts needs both on their standard ports for the check to reach them.</li>
 </ul>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../troubleshooting/"><span>Previous</span><b>Troubleshooting</b></a><a class="next" href="../dedicated-hosts/"><span>Next</span><b>Dedicated hosts</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.3.0/README.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.4.0/README.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>

@@ -27,12 +27,12 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.3.0</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.4.0</span></nav>
 </header>
 </div>
 <div class="layout">
 <details class="sidebar" data-narrow="860" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../ai-assistant/">From an AI assistant</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/" aria-current="page">Security and limits</a></li><li><a href="../limits/">Limits in detail</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
-<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#know-this-before-production">Know this before production</a></li><li><a href="#people-and-permissions">People and permissions</a></li><li><a href="#keys">Keys</a></li><li><a href="#policies-of-others">Policies of others</a></li><li><a href="#changing-the-address">Changing the address</a></li><li><a href="#rate-limit">Rate limit</a></li><li><a href="#external-backends">External Backends</a></li><li><a href="#history">History</a></li></ul></nav></details>
+<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#know-this-before-production">Know this before production</a></li><li><a href="#people-and-permissions">People and permissions</a></li><li><a href="#keys">Keys</a></li><li><a href="#policies-of-others">Policies of others</a></li><li><a href="#changing-the-address">Changing the address</a></li><li><a href="#rate-limit">Rate limit</a></li><li><a href="#external-backends">External Backends</a></li><li><a href="#backends-metrics-and-traffic">Backends, metrics and traffic</a></li><li><a href="#history">History</a></li></ul></nav></details>
 <main id="content">
 <h1>Security and limits</h1>
 <div class="prose"><p>What Varco protects, what it does not, and what was tested. The measurements behind this page are in
@@ -70,7 +70,10 @@ Varco writes only in its own namespace. Every rule and its reason are in the
 <a href="../helm-chart/#permissions">chart README</a>.</p>
 <h2 id="keys">Keys</h2>
 <p>A Key is shown once. Varco keeps only a hash, in the cluster, and the Gateway checks it. The panel and the log never
-show a Key.</p>
+show a Key again.</p>
+<p>A Key may have an expiry. Varco enforces it by taking the hash away from the Gateway, so <strong>while Varco is not running a
+Key does not expire</strong>. A Key pasted in a test request goes through Varco once and is not kept.
+<a href="../limits/#keys">More on Keys</a>.</p>
 <h2 id="policies-of-others">Policies of others</h2>
 <p>Varco never edits or deletes a policy it does not own. If one could open a protected API, Varco takes its own route
 away and puts the API in Error, with <code>foreignPolicy</code> and the name of the policy.
@@ -78,7 +81,7 @@ away and puts the API in Error, with <code>foreignPolicy</code> and the name of 
 <h2 id="changing-the-address">Changing the address</h2>
 <p>Varco writes the new route beside the old one, and removes the old one only once the new one is verified. Both
 answer for at least 10 seconds, and the same Keys work on both.</p>
-<p>Varco never holds a Key, so it cannot try a valid one on the new address. It checks the status of the Gateway and
+<p>Varco keeps no Key, so it cannot try a valid one on the new address. It checks the status of the Gateway and
 the 401 without a Key. <a href="../limits/#changing-the-address">What we measured</a>.</p>
 <h2 id="rate-limit">Rate limit</h2>
 <p>The limit is for the whole API, per second or per minute. After it, the Gateway answers 429. A request without a
@@ -88,12 +91,18 @@ valid Key gets 401 and does not use the limit up. <a href="../limits/#rate-limit
 the certificate.</p>
 <p>Varco refuses localhost, loopback and link-local addresses, but accepts private ranges. That is not a defence
 against SSRF. <a href="../limits/#external-backends">What we measured</a>.</p>
+<h2 id="backends-metrics-and-traffic">Backends, metrics and traffic</h2>
+<p>Varco tells you when a Service has no ready endpoints. It does not check external hosts, and &quot;ready&quot; is what Kubernetes
+says: it does not call the Backend.</p>
+<p>Varco works without Prometheus. With one, it shows the traffic of each API, and it can expose
+<a href="../helm-chart/#metrics-and-dashboard">metrics of its own</a>, with a dashboard for Grafana. Both are off by
+default.</p>
 <h2 id="history">History</h2>
 <p>The history records what was done in the panel, and who signed in. It is not a security log: <code>kubectl</code> and GitOps
 changes are not in it.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../uninstall/"><span>Previous</span><b>Uninstall</b></a><a class="next" href="../limits/"><span>Next</span><b>Limits in detail</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.3.0/README.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.4.0/README.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>

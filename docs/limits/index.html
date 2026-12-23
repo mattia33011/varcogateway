@@ -27,12 +27,12 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.3.0</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.4.0</span></nav>
 </header>
 </div>
 <div class="layout">
 <details class="sidebar" data-narrow="860" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../ai-assistant/">From an AI assistant</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li><li><a href="../limits/" aria-current="page">Limits in detail</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
-<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#permissions">Permissions</a></li><li><a href="#people">People</a></li><li><a href="#keys">Keys</a></li><li><a href="#history">History</a></li><li><a href="#changing-the-address">Changing the address</a></li><li><a href="#policies-of-others">Policies of others</a></li><li><a href="#rate-limit">Rate limit</a></li><li><a href="#external-backends">External Backends</a></li><li><a href="#https">HTTPS</a></li><li><a href="#what-was-checked">What was checked</a></li></ul></nav></details>
+<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#permissions">Permissions</a></li><li><a href="#people">People</a></li><li><a href="#keys">Keys</a></li><li><a href="#test-requests">Test requests</a></li><li><a href="#backends">Backends</a></li><li><a href="#metrics-and-traffic">Metrics and traffic</a></li><li><a href="#history">History</a></li><li><a href="#changing-the-address">Changing the address</a></li><li><a href="#policies-of-others">Policies of others</a></li><li><a href="#rate-limit">Rate limit</a></li><li><a href="#external-backends">External Backends</a></li><li><a href="#https">HTTPS</a></li><li><a href="#what-was-checked">What was checked</a></li></ul></nav></details>
 <main id="content">
 <h1>Limits in detail</h1>
 <div class="prose"><p>What Varco does in the cases that matter for security, what was measured, and what was not tried. The short version
@@ -48,6 +48,30 @@ cookie (<code>HttpOnly</code>, <code>SameSite=Lax</code>, 8 hours, no refresh to
 <h2 id="keys">Keys</h2>
 <p>Keys are shown once, at creation. Varco keeps only a hash, in the cluster, and the Gateway checks it; the
 panel and the log never show a Key.</p>
+<p>A Key may expire. The Gateway knows no expiry: Varco takes the hash of an expired Key away from it, as for a
+revoked one. So <strong>an expiry is not enforced while Varco is not running</strong>, and is once it runs again. It
+takes effect in the time of a revocation, some seconds after the moment. <code>config.keys.maxLifetimeDays</code> is a rule of the panel:
+a Key made with <code>kubectl</code> can have any expiry, or none. The Kubernetes API refuses to postpone or remove the
+expiry of a Key, whoever asks.</p>
+<p>Varco does not know which Key a request used, so it cannot say whether an old Key is still in use.</p>
+<h2 id="test-requests">Test requests</h2>
+<p>A test request goes through Varco with the Key that a person pasted. Varco keeps the Key, the headers, the query
+and the bodies in memory for that request only: not in the log, the history or the database. The browser holds
+the Key only in the page. The person chooses the path below the prefix, never the host or where the connection
+goes. One request at a time for each person, 30 seconds, 64 KB sent and 256 KB read. On a host served over HTTP
+the Key travels unencrypted inside the cluster, as it does for any caller, and the panel says so. The
+certificate of an HTTPS host is always verified.</p>
+<h2 id="backends">Backends</h2>
+<p>An API with no ready endpoint behind its Service is still <code>Ready</code>: <code>Ready</code> is about the route and its protection.
+Varco reads the <code>EndpointSlice</code>s at every round, 30 seconds at most, and reports what Kubernetes says. It does
+not call the Backend. External hosts and Services of type <code>ExternalName</code> are not checked.</p>
+<h2 id="metrics-and-traffic">Metrics and traffic</h2>
+<p><code>/metrics</code> is off by default. It has no authentication and tells the names of APIs and hosts. It has a port and a
+Service of its own, so that a NetworkPolicy can limit it.</p>
+<p>The traffic of an API is read from Prometheus with a few fixed queries: the panel never sends a query. A person who can
+see an API can see its traffic. The names of the metrics are those of agentgateway 1.8.1; another version
+may change them, and the panel then says that there are no metrics. The requests that Varco sends to
+check a Protected API are counted among those without a valid Key, about two a minute.</p>
 <h2 id="history">History</h2>
 <p>The history is not a security log. It records what was done through the panel and the sign-ins, not
 <code>kubectl</code> or GitOps changes.</p>
@@ -70,7 +94,7 @@ moves between an HTTP and an HTTPS host is a change of host like any other, with
 <p>A policy that Varco does not own can open a protected API, and Varco never edits or
 deletes it: it takes its own route away and puts the API in error (<code>foreignPolicy</code>, naming the policy) until
 the policy is gone. Tried on k3d with agentgateway 1.8.1 (74 cases, requests every 5 ms, see
-<a href="https://github.com/mattia33011/varcogateway/blob/v0.3.0/docs/research/agentgateway.md">the research</a>): only <code>apiKeyAuthentication</code> that does not refuse (for example
+<a href="https://github.com/mattia33011/varcogateway/blob/v0.4.0/docs/research/agentgateway.md">the research</a>): only <code>apiKeyAuthentication</code> that does not refuse (for example
 <code>Permissive</code>) opens a route, on the route itself, on the <code>ListenerSet</code> or on the <code>Gateway</code> with
 <code>strategy.inheritance: Override</code>; a <code>PreRouting</code> <code>transformation</code> on the Gateway or the <code>ListenerSet</code> that sets
 the <code>Authorization</code> header opens it too. Basic, JWT, <code>extAuth</code>, <code>directResponse</code>, <code>authorization</code>, CORS, headers,
@@ -133,7 +157,7 @@ reached this way, outside <code>backendNamespaces</code>). That is not a defence
 reach with a NetworkPolicy. IPv6 addresses are not offered. Varco does not check that the host answers: a Protected
 API is ready and refuses a request without a Key with 401 whatever the host does (the Gateway asks for the Key
 before it connects), and a request with a Key gets a 503 from the Gateway when the host does not resolve
-or does not accept the connection; the panel says &quot;Varco does not check that the host answers&quot; and no probe is
+or does not accept the connection; the panel says &quot;Varco does not check external hosts&quot; and no probe is
 made. Measured on k3d with agentgateway 1.8.1
 (<code>TestExternalBackendsOnAgentgateway</code>, a Service of another namespace by its DNS name as the host): 401 without
 a Key, 200 from the host with one; Service to host and back with requests every 5 ms, 1,458 and 1,959 requests
@@ -167,7 +191,7 @@ provider (only Dex), Gateway implementations other than agentgateway, other Kube
 several Gateways, HTTPS beyond what the list above says.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../security-and-limits/"><span>Previous</span><b>Security and limits</b></a><a class="next" href="../helm-chart/"><span>Next</span><b>Helm chart</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.3.0/docs/limits.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.4.0/docs/limits.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>
