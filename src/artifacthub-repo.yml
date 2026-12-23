@@ -1,4 +1,4 @@
 # Tells Artifact Hub that the Helm repository is ours (the badge "Verified
 # publisher"). It is served next to index.yaml. The ID is on the card of the
 # repository in the control panel of Artifact Hub.
-repositoryID:
+repositoryID: e6a9c362-1a23-4395-a798-f1face5ae5b4
