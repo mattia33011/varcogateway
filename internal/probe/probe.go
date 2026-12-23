@@ -155,6 +155,16 @@ type Result struct {
 	// The request is sent in either case, so that the protection is judged
 	// whatever the certificate is: nothing is sent that a key could open.
 	Certificate *Fault
+	// Validity is that of the certificate, zero when no handshake was made.
+	Validity Validity
+}
+
+// Validity is the life of the certificate that ends first in a chain that was
+// verified, without the root: the chain stops being good with it.
+type Validity struct {
+	NotBefore, NotAfter time.Time
+	// Intermediate is set when it is not the certificate of the host.
+	Intermediate bool
 }
 
 // CertificateResult is what looking at the certificate of a host found.
@@ -163,8 +173,8 @@ type CertificateResult struct {
 	Reached bool
 	// Fault is nil if the certificate is good.
 	Fault *Fault
-	// NotAfter is the last day of the certificate that was served.
-	NotAfter time.Time
+	// Validity is zero when no certificate was served.
+	Validity Validity
 }
 
 // Prober sends a request without a key.
@@ -235,13 +245,13 @@ func (p *HTTP) handshake(ctx context.Context, hostPort string, t Target) Certifi
 		return CertificateResult{}
 	}
 	_ = conn.Close()
-	return CertificateResult{Reached: true, Fault: seen.fault, NotAfter: seen.notAfter}
+	return CertificateResult{Reached: true, Fault: seen.fault, Validity: seen.validity}
 }
 
 // seen is what the check of a certificate found, written during the handshake.
 type seen struct {
 	fault    *Fault
-	notAfter time.Time
+	validity Validity
 }
 
 // tlsConfig makes the handshake complete whatever the certificate is, and
@@ -256,7 +266,7 @@ func (p *HTTP) tlsConfig(host string, found *seen) *tls.Config {
 		// handshake, resumed ones included.
 		InsecureSkipVerify: true, //nolint:gosec // see above: the certificate is verified there
 		VerifyConnection: func(state tls.ConnectionState) error {
-			found.fault, found.notAfter = p.verify(state.PeerCertificates, host, time.Now())
+			found.fault, found.validity = p.verify(state.PeerCertificates, host, time.Now())
 			return nil
 		},
 	}
@@ -264,18 +274,18 @@ func (p *HTTP) tlsConfig(host string, found *seen) *tls.Config {
 
 // verify checks a chain as a client does: the name, the dates and the chain up
 // to the system authorities and the configured one.
-func (p *HTTP) verify(chain []*x509.Certificate, host string, now time.Time) (*Fault, time.Time) {
+func (p *HTTP) verify(chain []*x509.Certificate, host string, now time.Time) (*Fault, Validity) {
 	if len(chain) == 0 {
-		return &Fault{Problem: Unusable, Detail: "the server sent no certificate"}, time.Time{}
+		return &Fault{Problem: Unusable, Detail: "the server sent no certificate"}, Validity{}
 	}
 	leaf := chain[0]
 	intermediates := x509.NewCertPool()
 	for _, c := range chain[1:] {
 		intermediates.AddCert(c)
 	}
-	_, err := leaf.Verify(x509.VerifyOptions{DNSName: host, Roots: p.roots, Intermediates: intermediates, CurrentTime: now})
+	chains, err := leaf.Verify(x509.VerifyOptions{DNSName: host, Roots: p.roots, Intermediates: intermediates, CurrentTime: now})
 	if err == nil {
-		return nil, leaf.NotAfter
+		return nil, firstToEnd(chains, leaf)
 	}
 	fault := &Fault{Problem: Unusable, NotBefore: leaf.NotBefore, NotAfter: leaf.NotAfter, Detail: err.Error()}
 	var invalid x509.CertificateInvalidError
@@ -300,7 +310,26 @@ func (p *HTTP) verify(chain []*x509.Certificate, host string, now time.Time) (*F
 		// gives no typed error.
 		fault.Problem = UnknownAuthority
 	}
-	return fault, leaf.NotAfter
+	return fault, Validity{NotBefore: leaf.NotBefore, NotAfter: leaf.NotAfter}
+}
+
+// firstToEnd finds the certificate that ends first in the chain that lasts the
+// longest: a client may use any of them. The root is left out, as it is in the
+// store of whoever verifies.
+func firstToEnd(chains [][]*x509.Certificate, leaf *x509.Certificate) Validity {
+	var best Validity
+	for _, chain := range chains {
+		first := Validity{NotBefore: leaf.NotBefore, NotAfter: leaf.NotAfter}
+		for i := 1; i < len(chain)-1; i++ {
+			if c := chain[i]; c.NotAfter.Before(first.NotAfter) {
+				first = Validity{NotBefore: c.NotBefore, NotAfter: c.NotAfter, Intermediate: true}
+			}
+		}
+		if first.NotAfter.After(best.NotAfter) {
+			best = first
+		}
+	}
+	return best
 }
 
 // send makes the request to a connection address: the only one a request is
@@ -323,7 +352,7 @@ func (p *HTTP) send(ctx context.Context, scheme, hostPort string, t Target) Resu
 	response, err := client.Do(request)
 	if err != nil {
 		// A certificate that was seen is told even if no answer came after it.
-		return Result{Certificate: found.fault}
+		return Result{Certificate: found.fault, Validity: found.validity}
 	}
 	// The body matters only to tell the 401 of the Gateway from that of a
 	// backend, and it could be large: no more than the refusal is read.
@@ -333,7 +362,7 @@ func (p *HTTP) send(ctx context.Context, scheme, hostPort string, t Target) Resu
 	}
 	_ = response.Body.Close()
 	result := classify(response.StatusCode, body, t.RefusalBody, t.ThrottleBody)
-	result.Certificate = found.fault
+	result.Certificate, result.Validity = found.fault, found.validity
 	return result
 }
 

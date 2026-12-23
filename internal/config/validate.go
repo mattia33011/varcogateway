@@ -180,9 +180,32 @@ func (c *Config) validate() error {
 	if c.Permissions.ListCacheSeconds < 0 || c.Permissions.ListCacheSeconds > MaxListCacheSeconds {
 		p.add("permissions.listCacheSeconds", "must be from 0 to %d", MaxListCacheSeconds)
 	}
+	if c.Keys.MaxLifetimeDays < 0 {
+		p.add("keys.maxLifetimeDays", "must be at least 1, or 0 for no maximum")
+	}
+	c.validateMetrics(&p)
 	c.validateGatewayClasses(&p)
 
 	return errors.Join(p...)
+}
+
+func (c *Config) validateMetrics(p *problems) {
+	if c.Metrics.ListenAddress != "" {
+		_, port, err := net.SplitHostPort(c.Metrics.ListenAddress)
+		if n, atoiErr := strconv.Atoi(port); err != nil || atoiErr != nil || n < 1 || n > 65535 {
+			p.add("metrics.listenAddress", "%q is not a valid address: use host:port or :port", c.Metrics.ListenAddress)
+		} else if _, panel, err := net.SplitHostPort(c.ListenAddress); err == nil && panel == port {
+			p.add("metrics.listenAddress", "must not use the port of the panel")
+		}
+	}
+	if c.Prometheus.URL == "" {
+		if c.Prometheus.TokenFile != "" || c.Prometheus.CABundle != "" {
+			p.add("prometheus.url", "required with the other settings of Prometheus")
+		}
+	} else if _, err := parseWebURL(c.Prometheus.URL); err != nil {
+		p.add("prometheus.url", "%v", err)
+	}
+	p.caBundle("prometheus.caBundle", c.Prometheus.CABundle)
 }
 
 func (c *Config) validateOIDC(p *problems) {

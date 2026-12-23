@@ -5,6 +5,13 @@ metadata:
   labels:
     {{- include "varco.labels" . | nindent 4 }}
 data:
-  # The file Varco reads, as it is in `config`.
+  # The file Varco reads: `config` as it is, with the port of the metrics.
   config.yaml: |
     {{- toYaml .Values.config | nindent 4 }}
+    {{- if .Values.metrics.enabled }}
+    {{- if eq (include "varco.port" .) (toString .Values.metrics.port) }}
+    {{- fail "metrics.port is the port of the panel (config.listenAddress): choose another" }}
+    {{- end }}
+    metrics:
+      listenAddress: ":{{ .Values.metrics.port }}"
+    {{- end }}

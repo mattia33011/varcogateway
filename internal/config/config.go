@@ -52,6 +52,8 @@ type Config struct {
 	Requests          Requests       `json:"requests"`
 	Keys              Keys           `json:"keys"`
 	Permissions       Permissions    `json:"permissions"`
+	Metrics           Metrics        `json:"metrics"`
+	Prometheus        Prometheus     `json:"prometheus"`
 	GatewayClasses    []GatewayClass `json:"gatewayClasses"`
 }
 
@@ -111,6 +113,27 @@ type Keys struct {
 	// DefaultLimit is how many Keys, not counting those revoked or being
 	// revoked, a Consumer with an owner may hold when it sets no limit itself.
 	DefaultLimit int `json:"defaultLimit"`
+	// MaxLifetimeDays is the longest life of a Key made in the panel, which then
+	// needs an expiry. Zero means no maximum. Keys that exist already, and those
+	// made with kubectl, are not touched.
+	MaxLifetimeDays int `json:"maxLifetimeDays"`
+}
+
+// Metrics configures what Varco exposes to Prometheus.
+type Metrics struct {
+	// ListenAddress is where /metrics is served, without authentication. Empty
+	// means nowhere. It cannot be the address of the panel.
+	ListenAddress string `json:"listenAddress"`
+}
+
+// Prometheus locates the Prometheus that scrapes the Gateways, for the traffic of
+// the APIs. It is optional: nothing else needs it.
+type Prometheus struct {
+	URL string `json:"url"`
+	// TokenFile holds a bearer token, read at every query.
+	TokenFile string `json:"tokenFile"`
+	// CABundle is an optional PEM bundle.
+	CABundle string `json:"caBundle"`
 }
 
 // Bounds of Keys.DefaultLimit: the default, and the least that is accepted.

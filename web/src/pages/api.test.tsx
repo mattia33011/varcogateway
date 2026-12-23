@@ -671,7 +671,7 @@ describe("configuration", () => {
     await close();
     expect(
       screen.getByText(
-        /No credentials are sent. Varco does not check that the host answers./,
+        /No credentials are sent. Varco does not check external hosts/,
       ),
     ).toBeInTheDocument();
   });

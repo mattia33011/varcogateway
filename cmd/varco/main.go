@@ -148,6 +148,10 @@ func serve(ctx context.Context, logger *slog.Logger, configPath string) error {
 		return err
 	}
 	watched := newWatching(ctx, logger, cfg, cluster)
+	prometheus, err := trafficReader(cfg.Prometheus)
+	if err != nil {
+		return err
+	}
 
 	files, err := web.Dist()
 	if err != nil {
@@ -170,6 +174,9 @@ func serve(ctx context.Context, logger *slog.Logger, configPath string) error {
 
 		MaxPendingRequests: cfg.Requests.MaxPending,
 		DefaultKeyLimit:    cfg.Keys.DefaultLimit,
+		KeyMaxLifetimeDays: cfg.Keys.MaxLifetimeDays,
+		Sender:             watched.sender(),
+		Traffic:            prometheus,
 	})
 	if err != nil {
 		return err
@@ -181,6 +188,11 @@ func serve(ctx context.Context, logger *slog.Logger, configPath string) error {
 		return fmt.Errorf("listen: %w", err)
 	}
 
+	exposed, err := listenMetrics(ctx, logger, cfg, panel)
+	if err != nil {
+		return errors.Join(err, listener.Close())
+	}
+
 	// A database that cannot be opened does not prevent startup.
 	ctx, stopBackground := context.WithCancel(ctx)
 	var background sync.WaitGroup
@@ -189,6 +201,7 @@ func serve(ctx context.Context, logger *slog.Logger, configPath string) error {
 		records.KeepPruning(ctx, cfg.History.RetentionDays, historyPruning, historyPruningRetry)
 	})
 	background.Go(func() { watched.run(ctx) })
+	background.Go(func() { exposed.serve(ctx) })
 	err = srv.Serve(ctx, listener)
 	stopBackground()
 	background.Wait()

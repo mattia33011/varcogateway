@@ -14,6 +14,7 @@ const looks: Record<Status, string> = {
   error: "bg-danger-soft text-destructive",
   // Being revoked: struck through, the Key is going but still accepted.
   revoking: "bg-badge-public text-muted-foreground line-through",
+  expired: "bg-badge-public text-muted-foreground line-through",
 };
 
 /** The prefix of a Key in the monospace font, tinted by its state. */

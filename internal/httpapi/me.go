@@ -35,5 +35,7 @@ func (o operations) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeRespo
 		CanEnter: access.CanEnter,
 		Level:    level,
 		Actions:  actions,
+
+		KeyMaxLifetimeDays: optional(o.keyMaxLifetimeDays),
 	}, nil
 }

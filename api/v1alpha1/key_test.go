@@ -9,8 +9,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -106,7 +108,7 @@ func TestKeySchemaIsClosed(t *testing.T) {
 	root := definition.Spec.Versions[0].Schema.OpenAPIV3Schema
 	spec := root.Properties["spec"]
 	got := slices.Sorted(maps.Keys(spec.Properties))
-	if want := []string{"consumerName", "createdBy", "hash", "note", "prefix"}; !slices.Equal(got, want) {
+	if want := []string{"consumerName", "createdBy", "expiresAt", "hash", "note", "prefix", "replaces"}; !slices.Equal(got, want) {
 		t.Errorf("fields of the spec = %v, want %v", got, want)
 	}
 	var walk func(path string, s apiextensionsv1.JSONSchemaProps)
@@ -142,6 +144,7 @@ func TestKeyIsImmutable(t *testing.T) {
 		"removed note":   {full, func(s *v1alpha1.KeySpec) { s.Note = "" }},
 		"changed author": {full, func(s *v1alpha1.KeySpec) { s.CreatedBy = "someone" }},
 		"removed author": {full, func(s *v1alpha1.KeySpec) { s.CreatedBy = "" }},
+		"added origin":   {bare, func(s *v1alpha1.KeySpec) { s.Replaces = "old" }},
 	}
 	for name, tt := range changes {
 		t.Run(name, func(t *testing.T) {
@@ -185,4 +188,35 @@ func TestKeyStatus(t *testing.T) {
 	key.Status.State = v1alpha1.KeyStateError
 	key.Status.Reason.Message = ""
 	rejected(t, kube.Status().Update(ctx, key), "status.reason.message")
+}
+
+// The expiry of a Key is a promise to whoever trusts it: it can only come
+// sooner, whoever writes.
+func TestKeyExpiryOnlyComesSooner(t *testing.T) {
+	at := func(days int) *metav1.Time {
+		return new(metav1.NewTime(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, days)))
+	}
+	k := newKey("expiring")
+	k.Spec.Replaces = "older"
+	mustCreate(t.Context(), t, k)
+	for _, step := range []struct {
+		name string
+		to   *metav1.Time
+		ok   bool
+	}{
+		{"added", at(90), true}, {"the same", at(90), true}, {"later", at(91), false},
+		{"taken away", nil, false}, {"sooner", at(30), true}, {"back", at(90), false},
+	} {
+		changed := k.DeepCopy()
+		changed.Spec.ExpiresAt = step.to
+		err := kube.Update(t.Context(), changed)
+		if !step.ok {
+			rejected(t, err, "can only be brought forward")
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		k = changed
+	}
 }

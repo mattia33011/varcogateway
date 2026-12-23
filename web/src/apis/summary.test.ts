@@ -44,6 +44,7 @@ function gateway(
       protectedApis: true,
       externalBackends: true,
       rateLimitUnits: ["second"],
+      trafficMetrics: false,
       rateLimitPerReplica: perReplica,
     },
     ...rest,

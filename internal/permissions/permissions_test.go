@@ -44,7 +44,7 @@ var (
 	readGrants = permissionstest.Read
 	editGrants = permissionstest.Edit
 	allActions = []Action{
-		ApisCreate, ApisUpdate, ApisDeploy, ApisDelete, ApisManageAccess, ApisAddKey,
+		ApisCreate, ApisUpdate, ApisDeploy, ApisDelete, ApisManageAccess, ApisAddKey, ApisTest,
 		ConsumersCreate, ConsumersUpdate, ConsumersDelete, RequestsDecide, KeysCreate, KeysRevoke,
 	}
 )
@@ -83,6 +83,12 @@ var required = map[string][]string{
 	"withdrawRequest":     {},
 	"approveRequest":      {"create keys"},
 	"rejectRequest":       {"create keys"},
+	"duplicateApi":        {"create apis"},
+	"sendTestRequest":     {"update apis"},
+	"getDeployNotes":      {},
+	"getApiTraffic":       {},
+	"replaceKey":          {"create keys"},
+	"updateKey":           {"delete keys"},
 }
 
 func contract(t *testing.T) *openapi3.T {
@@ -249,7 +255,7 @@ func TestAccess(t *testing.T) {
 			[]string{"create apis", "update apis", "delete apis"}, Access{Actions: []Action{}},
 		},
 		"no key creation": {without("create keys"), Access{CanEnter: true, Level: LevelOperator, Actions: []Action{
-			ApisCreate, ApisUpdate, ApisDeploy, ApisDelete, ApisManageAccess,
+			ApisCreate, ApisUpdate, ApisDeploy, ApisDelete, ApisManageAccess, ApisTest,
 			ConsumersCreate, ConsumersUpdate, ConsumersDelete, KeysRevoke,
 		}}},
 		"no update of APIs": {without("update apis"), Access{CanEnter: true, Level: LevelOperator, Actions: []Action{

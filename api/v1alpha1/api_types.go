@@ -215,6 +215,45 @@ type AccessStatus struct {
 	Reason *Reason `json:"reason,omitempty"`
 }
 
+// The conditions of an Api. They say what the operator should look at and never
+// change the state: a ready API stays ready.
+const (
+	// ConditionBackendReady tells whether the Service of the deployed backend has
+	// a ready endpoint on its port.
+	ConditionBackendReady = "BackendReady"
+	// ConditionCertificateValid tells whether the certificate of the HTTPS host
+	// is good. It stays true, with the reason ExpiringSoon, for one that is about
+	// to expire.
+	ConditionCertificateValid = "CertificateValid"
+)
+
+// The reasons of the conditions of an Api.
+const (
+	ConditionReasonEndpointsReady    = "EndpointsReady"
+	ConditionReasonNoReadyEndpoints  = "NoReadyEndpoints"
+	ConditionReasonServiceNotFound   = "ServiceNotFound"
+	ConditionReasonNotChecked        = "NotChecked"
+	ConditionReasonPermissionMissing = "PermissionMissing"
+	ConditionReasonValid             = "Valid"
+	ConditionReasonExpiringSoon      = "ExpiringSoon"
+	ConditionReasonInvalid           = "Invalid"
+	ConditionReasonUnreachable       = "GatewayUnreachable"
+)
+
+// CertificateDates are those of the certificate that ends first in the chain the
+// host serves, without the root.
+type CertificateDates struct {
+	// Host is the host they are about.
+	Host      Hostname    `json:"host"`
+	NotBefore metav1.Time `json:"notBefore"`
+	NotAfter  metav1.Time `json:"notAfter"`
+	// Intermediate is true when that is not the certificate of the host but one
+	// of the chain above it.
+	//
+	// +optional
+	Intermediate bool `json:"intermediate,omitempty"`
+}
+
 // ApiStatus is what the controller observed.
 type ApiStatus struct {
 	// ObservedGeneration is the generation the status describes. An older one
@@ -246,6 +285,18 @@ type ApiStatus struct {
 	// +listMapKey=consumerName
 	// +optional
 	Access []AccessStatus `json:"access,omitempty"`
+	// Conditions describe what is deployed, never the pending changes. A draft
+	// has none.
+	//
+	// +listType=map
+	// +listMapKey=type
+	// +optional
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+	// Certificate holds the dates last seen of the certificate of the HTTPS host,
+	// also while the Gateway cannot be reached.
+	//
+	// +optional
+	Certificate *CertificateDates `json:"certificate,omitempty"`
 }
 
 // Api is a host and a path prefix exposed on a Gateway, forwarding to a single

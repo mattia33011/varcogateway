@@ -20,6 +20,7 @@ import (
 	"github.com/mattia33011/varcogateway/internal/driver/agentgateway"
 	"github.com/mattia33011/varcogateway/internal/driver/core"
 	"github.com/mattia33011/varcogateway/internal/gateways"
+	"github.com/mattia33011/varcogateway/internal/httpapi"
 	"github.com/mattia33011/varcogateway/internal/probe"
 )
 
@@ -37,6 +38,15 @@ type watching struct {
 	restConfig *rest.Config
 	checker    *gateways.Checker
 	controller controller.Options
+	prober     *probe.HTTP
+}
+
+// sender sends the test requests, with the authorities that the checks trust.
+func (w *watching) sender() httpapi.Sender {
+	if w.prober == nil {
+		return nil
+	}
+	return w.prober
 }
 
 // newWatching prepares the checks of the configured Gateways and the
@@ -53,13 +63,15 @@ func newWatching(ctx context.Context, logger *slog.Logger, cfg *config.Config, r
 	})
 	// Without a prober a Protected API only waits: nothing opens by mistake.
 	var prober probe.Prober
-	if p, err := probe.New(cfg.Probe.CABundle); err != nil {
+	sending, err := probe.New(cfg.Probe.CABundle)
+	if err != nil {
+		sending = nil
 		logger.ErrorContext(ctx, "no request without a key can be sent: Protected APIs will wait", "error", err)
 	} else {
-		prober = p
+		prober = sending
 	}
 	return &watching{
-		logger: logger, restConfig: restConfig, checker: checker,
+		logger: logger, restConfig: restConfig, checker: checker, prober: sending,
 		controller: controller.Options{
 			Logger: logger, Namespace: cfg.Namespace, BackendNamespaces: cfg.BackendNamespaces,
 			Gateways: checker, Drivers: available, Confirmations: controller.NewConfirmations(),

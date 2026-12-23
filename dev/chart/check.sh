@@ -71,6 +71,17 @@ grep -q 'resourceNames: \["agentgateway","core"\]' "$OUT/full.yaml" || fail "ful
 outside=$(awk -v RS='---' '/kind: Role\n/ && /app.kubernetes.io\/name: varco/ && !/namespace: apim\n/' "$OUT/full.yaml" | grep -E 'verbs: \[.*(create|update|patch|delete)' || true)
 [[ -z $outside ]] || fail "full: a write outside the release namespace: $outside"
 
+echo "== metrics, dashboard and Prometheus"
+for r in minimal storage; do
+  ! grep -Eq 'metrics|grafana_dashboard|prometheus-token' <(grep -v '^ *#' "$OUT/$r.yaml" | sed '/kind: CustomResourceDefinition/,/^---$/d') || fail "$r: metrics or dashboard that nobody asked for"
+done
+grep -q '^      listenAddress: ":9090"$' "$OUT/full.yaml" || fail "full: Varco does not open the port of the metrics"
+grep -q '^  name: varco-metrics$' "$OUT/full.yaml" || fail "full: no Service of the metrics"
+[[ $(grep -c 'targetPort: metrics' "$OUT/full.yaml") -eq 1 ]] || fail "full: the metrics are on the Service of the panel"
+grep -q '^kind: ServiceMonitor$' "$OUT/full.yaml" && grep -q '^    release: prometheus$' "$OUT/full.yaml" || fail "full: no ServiceMonitor"
+grep -q 'grafana_dashboard: "1"' "$OUT/full.yaml" && grep -q '"uid": "varco"' "$OUT/full.yaml" || fail "full: no dashboard"
+grep -q 'secretName: prometheus-token' "$OUT/full.yaml" && grep -q 'mountPath: /etc/varco/prometheus$' "$OUT/full.yaml" || fail "full: the token of Prometheus is not mounted"
+
 echo "== a change of the configuration restarts the pod"
 a=$(render -f "$CI/minimal.yaml" | grep 'checksum/config')
 b=$(render -f "$CI/minimal.yaml" --set config.history.retentionDays=10 | grep 'checksum/config')
@@ -112,5 +123,10 @@ refused "a protocol that does not exist" "protocol" \
 refused "a namespace that is not a name" "backendNamespaces" --set-json 'config.backendNamespaces=["Shop"]'
 refused "a list cache that is too long" "listCacheSeconds" --set config.permissions.listCacheSeconds=301
 refused "a negative list cache" "listCacheSeconds" --set config.permissions.listCacheSeconds=-1
+refused "metrics in config" "metrics" --set config.metrics.listenAddress=:9090
+refused "metrics on the port of the panel" "metrics.port" --set metrics.enabled=true --set metrics.port=8080
+refused "a ServiceMonitor without metrics" "metrics.enabled" --set metrics.serviceMonitor.enabled=true
+refused "a token without its file" "tokenFile" --set prometheusToken.name=x
+refused "an address of Prometheus that is not one" "url" --set config.prometheus.url=prometheus:9090
 refused "a pull secret without a name" "name" --set-json 'imagePullSecrets=[{}]'
 echo "the chart is fine"

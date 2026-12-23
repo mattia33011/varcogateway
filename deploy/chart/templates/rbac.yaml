@@ -37,7 +37,7 @@ rules:
   # The panel writes Api, Consumer and Key; the controller finishes what they
   # start. `patch` is the finalizer and the annotation of the last author, which
   # is written before a delete. `update` on apis is the panel (create, draft,
-  # deploy, access) and the cascade of a Consumer.
+  # deploy, access) and the cascade of a Consumer; on keys, it is their expiry.
   - apiGroups: [varcogateway.dev]
     resources: [apis]
     verbs: [get, list, watch, create, update, patch, delete]
@@ -46,7 +46,7 @@ rules:
     verbs: [update]
   - apiGroups: [varcogateway.dev]
     resources: [keys]
-    verbs: [get, list, watch, create, patch, delete]
+    verbs: [get, list, watch, create, update, patch, delete]
   # `update` on consumers: the panel changes the owner and the limit of Keys.
   - apiGroups: [varcogateway.dev]
     resources: [consumers]
@@ -95,6 +95,10 @@ rules:
   - apiGroups: [""]
     resources: [services]
     verbs: [get, list]
+  # Whether a backend has a ready endpoint. Read now and then, not watched.
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [list]
 {{- if ne $namespace $release }}
   # Varco never writes a ReferenceGrant: it reads them to tell what to apply.
   - apiGroups: [gateway.networking.k8s.io]

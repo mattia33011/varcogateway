@@ -385,7 +385,8 @@ function Facts({ api, gateways }: Props) {
         <Fact label="To the Backend">
           {backend.external.tls === false ? "Without TLS" : "With TLS"}
           <span className={note}>
-            No credentials are sent. Varco does not check that the host answers.
+            No credentials are sent. Varco does not check external hosts: send a
+            test request to try it.
           </span>
         </Fact>
       )}
@@ -414,6 +415,9 @@ function CallIt({ api, outdated }: Props) {
         label={outdated ? "Shell, address at the last read" : "Shell"}
         text={open ? `curl "${api.url}"` : callExample(api.url, "$VARCO_KEY")}
       />
+      <Button asChild variant="outline" className="self-start">
+        <Link to={{ search: "?tab=test" }}>Send a test request</Link>
+      </Button>
     </section>
   );
 }

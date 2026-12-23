@@ -17,7 +17,7 @@ import (
 
 // keysOf returns the Keys that open a Protected API: those of the Consumers it
 // gives an Access, that exist. Nothing is remembered: they are read from the
-// cluster each time, so a Key revoked, a Consumer deleted or an Access removed
+// cluster each time, so a Key revoked or expired, a Consumer deleted or an Access removed
 // takes effect at the next round whatever happened before. The value of a Key
 // is not known, only its hash.
 //
@@ -37,6 +37,7 @@ func (r *reconciler) keysOf(ctx context.Context, api *v1alpha1.Api) ([]driver.Ke
 		return nil, fmt.Errorf("list the Keys: %w", err)
 	}
 	accepted := held(keys.Items)
+	now := r.now()
 	var result []driver.Key
 	for _, access := range api.Spec.Access {
 		if !slices.ContainsFunc(consumers.Items, func(c v1alpha1.Consumer) bool {
@@ -45,7 +46,7 @@ func (r *reconciler) keysOf(ctx context.Context, api *v1alpha1.Api) ([]driver.Ke
 			continue
 		}
 		for _, key := range keys.Items {
-			if key.Spec.ConsumerName == access.ConsumerName && accepted[key.Name] && hasFinalizer(&key, KeyFinalizer) {
+			if key.Spec.ConsumerName == access.ConsumerName && accepted[key.Name] && hasFinalizer(&key, KeyFinalizer) && !key.Expired(now) {
 				result = append(result, driver.Key{
 					Name: key.Name, Consumer: string(key.Spec.ConsumerName), Hash: key.Spec.Hash,
 				})
@@ -61,7 +62,8 @@ func (r *reconciler) keysOf(ctx context.Context, api *v1alpha1.Api) ([]driver.Ke
 // among the Keys not being deleted that share a hash only the oldest is held,
 // by creation time and then by name, which a restart does not change. The
 // others are in error until the one before them is revoked. A Key being
-// deleted is no longer accepted.
+// deleted is no longer accepted. An expired Key still counts among them: its
+// value must never be accepted again under another name.
 func held(keys []v1alpha1.Key) map[string]bool {
 	byHash := map[string][]v1alpha1.Key{}
 	for _, k := range keys {

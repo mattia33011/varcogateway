@@ -130,6 +130,12 @@ var validRequests = map[string]struct{ method, path, body string }{
 	"approveRequest":      {"POST", "/requests/req-1/approve", `{"reason":"ok"}`},
 	"rejectRequest":       {"POST", "/requests/req-1/reject", ""},
 	"listMyApplications":  {"GET", "/me/applications", ""},
+	"duplicateApi":        {"POST", "/apis/orders/duplicate", `{"name":"orders-v2"}`},
+	"sendTestRequest":     {"POST", "/apis/orders/test-request", `{"method":"POST","path":"/secret-path","key":"secret-key"}`},
+	"getDeployNotes":      {"GET", "/apis/orders/deploy-notes", ""},
+	"getApiTraffic":       {"GET", "/apis/orders/traffic?period=1h", ""},
+	"replaceKey":          {"POST", "/consumers/shop/keys/abc/replace", `{"oldExpiresAt":"2030-01-02T03:04:05Z"}`},
+	"updateKey":           {"PATCH", "/consumers/shop/keys/abc", `{"expiresAt":"2030-01-02T03:04:05Z"}`},
 }
 
 // fitsContract checks that the contract allows an answer to a request.

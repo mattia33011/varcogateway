@@ -275,7 +275,7 @@ func testPanel(t *testing.T, checker *permissions.Checker) {
 		actions     int
 		read, write int
 	}{
-		"editor": {[]string{"editors"}, true, 12, allowed, allowed},
+		"editor": {[]string{"editors"}, true, 13, allowed, allowed},
 		"viewer": {[]string{"viewers"}, true, 0, allowed, refused},
 		"nobody": {nil, false, 0, refused, refused},
 	} {
@@ -348,7 +348,7 @@ func testRevocation(t *testing.T, kube client.Client, checker *permissions.Check
 	binding := bind(varcoNamespace, "for-a-while", "varco-edit", rbacv1.Subject{Kind: rbacv1.UserKind, Name: "oidc:guest@example.com"})
 	create(t, kube, binding)
 	call := panelFor(t, checker, "guest@example.com", nil)
-	eventually(t, func() bool { return len(readMe(t, call).Actions) == 12 })
+	eventually(t, func() bool { return len(readMe(t, call).Actions) == 13 })
 	if err := kube.Delete(context.Background(), binding); err != nil {
 		t.Fatal(err)
 	}

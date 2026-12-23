@@ -22,7 +22,12 @@ export function lookOf(application: Application): {
   if (keys.length === 0) {
     return { gate: "draft", word: "No Key yet" };
   }
-  const states = [...accesses, ...keys].map(({ status }) => status);
+  // Expired is final: it says nothing about the Keys that work.
+  const live = keys.filter(({ status }) => status !== "expired");
+  if (live.length === 0) {
+    return { gate: "draft", word: "Keys expired" };
+  }
+  const states = [...accesses, ...live].map(({ status }) => status);
   if (states.includes("error")) {
     return { gate: "error", word: "Error" };
   }
@@ -34,7 +39,9 @@ export function lookOf(application: Application): {
 /** Something is left to do, or wrong. */
 export const needsYou = (application: Application) =>
   lookOf(application).gate === "error" ||
-  (application.accesses.length > 0 && application.keys.length === 0);
+  (application.accesses.length > 0 &&
+    application.keys.every(({ status }) => status === "expired")) ||
+  application.keys.some(({ expiringSoon }) => expiringSoon);
 
 /** What an application can call, and what it waits for, in a sentence. */
 export function sentenceOf(application: Application, requests: Request[]) {

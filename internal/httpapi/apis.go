@@ -139,6 +139,46 @@ func (o operations) CreateApi(ctx context.Context, request CreateApiRequestObjec
 	return CreateApi201JSONResponse(o.detail(api, append(rest.apis, *api), rest.keys)), nil
 }
 
+// DuplicateApi creates a draft from the saved settings of an API, in one write.
+// What decides who may call the new API, and where, is not copied: it has no path
+// prefix, it is Protected and it has no Access.
+func (o operations) DuplicateApi(ctx context.Context, request DuplicateApiRequestObject) (DuplicateApiResponseObject, error) {
+	name := request.Body.Name
+	cluster, err := o.reader()
+	if err != nil {
+		return nil, err
+	}
+	original, err := o.readAPI(ctx, cluster, request.ApiName)
+	if err != nil {
+		return nil, err
+	}
+	if !original.DeletionTimestamp.IsZero() {
+		return nil, refuse(http.StatusConflict, ProblemCodeResourceDeleting, "The API to duplicate is being deleted.")
+	}
+	rest, err := o.surroundings(ctx, cluster)
+	if err != nil {
+		return nil, err
+	}
+	draft := *original.Spec.Draft.DeepCopy()
+	draft.Protection = v1alpha1.ProtectionProtected
+	if draft.Address != nil {
+		draft.Address.PathPrefix = ""
+	}
+	api := &v1alpha1.Api{
+		ObjectMeta: metav1.ObjectMeta{Namespace: o.namespace, Name: name},
+		Spec:       v1alpha1.ApiSpec{Draft: draft},
+	}
+	switch err := cluster.Create(ctx, api); {
+	case apierrors.IsAlreadyExists(err):
+		return nil, o.taken(ctx, cluster, name)
+	case apierrors.IsInvalid(err):
+		return nil, refusedByCluster(err)
+	case err != nil:
+		return nil, clusterFailure("create the API "+name, err)
+	}
+	return DuplicateApi201JSONResponse(o.detail(api, append(rest.apis, *api), rest.keys)), nil
+}
+
 // taken tells why a name cannot be used: an API holds it, or one that is being
 // deleted still does.
 func (o operations) taken(ctx context.Context, cluster *history.Client, name string) error {

@@ -3,6 +3,7 @@
 
 import type { Schemas } from "@/api/client";
 import { lookOf, needsYou, selectApis } from "@/apis/list";
+import { HostCertificates } from "@/apis/notices";
 import type { useApiList } from "@/apis/use-api-list";
 import { Wrapping } from "@/components/gate";
 import {
@@ -14,6 +15,8 @@ import {
   ListSearch,
   NoMatch,
 } from "@/components/list-pane";
+
+import { Tag } from "@/components/tag";
 
 type Api = Schemas["ApiSummary"];
 
@@ -75,6 +78,7 @@ export function ApiListContent({
       {outdated && (
         <ListOutdated error={failed ? error : null} onRetry={refetch} />
       )}
+      <HostCertificates apis={apis} />
       {apis.length > 0 && (
         <ListSearch label="Find an API" value={search} onChange={onSearch} />
       )}
@@ -92,6 +96,12 @@ export function ApiListContent({
                 >
                   <Address api={api} oneHost={oneHost} />
                   {remarks(api)}
+                  {api.status === "ready" && !outdated && api.backendDown && (
+                    <>
+                      {" "}
+                      <Tag tone="caution">No ready endpoints</Tag>
+                    </>
+                  )}
                 </ListRow>
               ))}
             </ListGroup>

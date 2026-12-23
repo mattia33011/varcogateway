@@ -1,0 +1,86 @@
+// Copyright Mattia Iaria
+// SPDX-License-Identifier: Apache-2.0
+
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"math"
+	"net/http"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/mattia33011/varcogateway/api/v1alpha1"
+	"github.com/mattia33011/varcogateway/internal/driver"
+	"github.com/mattia33011/varcogateway/internal/traffic"
+)
+
+type fakeTraffic struct {
+	target traffic.Target
+	period traffic.Period
+	answer traffic.Traffic
+	err    error
+}
+
+func (f *fakeTraffic) Read(_ context.Context, t traffic.Target, p traffic.Period) (traffic.Traffic, error) {
+	f.target, f.period = t, p
+	return f.answer, f.err
+}
+
+func TestApiTraffic(t *testing.T) {
+	reader := &fakeTraffic{answer: traffic.Traffic{
+		Requests: 99.6, BackendErrors: 3.2, P50: 0.01234, P95: math.NaN(),
+		Points: []traffic.Point{{Time: time.Unix(1000, 0), Requests: 4, BackendErrors: 1}},
+	}}
+	build := func(measured bool, r TrafficReader) *panel {
+		p := newPanel(t, func(o *Options) {
+			g := testGateways()
+			if measured {
+				g[0].Capabilities.Traffic = &driver.TrafficMetrics{}
+			}
+			o.Gateways, o.Traffic = g, r
+		})
+		e := p.exposure("/orders", v1alpha1.ProtectionPublic)
+		p.api("orders", v1alpha1.ApiSpec{Draft: *e, Deployed: e})
+		return p
+	}
+	read := func(p *panel, query string) Traffic {
+		t.Helper()
+		var out Traffic
+		p.call("GET", "/apis/orders/traffic"+query, "", http.StatusOK, &out)
+		return out
+	}
+	p := build(true, reader)
+	got := read(p, "?period=7d")
+	if got.State != Ok || got.Figures.Requests != 100 || got.Figures.BackendErrors != 3 || *got.Figures.LatencyP50Ms != 12.3 ||
+		got.Figures.LatencyP95Ms != nil || len(*got.Points) != 1 || got.Period != N7d {
+		t.Errorf("traffic = %+v %+v", got, got.Figures)
+	}
+	if reader.period != traffic.Week || reader.target.Namespace != p.namespace || reader.target.GatewayName != "public" ||
+		!slices.Contains(reader.target.Routes, "varco-orders") || len(reader.target.Routes) != 2 {
+		t.Errorf("asked = %+v", reader.target)
+	}
+	if read(p, ""); reader.period != traffic.Day {
+		t.Errorf("period = %+v", reader.period)
+	}
+	for err, want := range map[error]TrafficState{
+		traffic.ErrNoRequests: NoRequests, traffic.ErrNoMetrics: NoMetrics, errors.New("gone"): Unreachable,
+	} {
+		reader.err = err
+		if got := read(p, ""); got.State != want || got.Figures != nil {
+			t.Errorf("%v: %+v", err, got)
+		}
+	}
+	p.refused("GET", "/apis/orders/traffic?period=2h", "", http.StatusUnprocessableEntity, ProblemCodeValidationFailed)
+	p.api("sketch", v1alpha1.ApiSpec{Draft: *p.exposure("/s", v1alpha1.ProtectionPublic)})
+	p.refused("GET", "/apis/sketch/traffic", "", http.StatusConflict, ProblemCodeNotDeployed)
+
+	if got := read(build(false, reader), ""); got.State != Unsupported {
+		t.Errorf("state = %s", got.State)
+	}
+	if got := read(build(true, nil), ""); got.State != NotConfigured {
+		t.Errorf("state = %s", got.State)
+	}
+}

@@ -93,7 +93,7 @@ describe("the keyboard order of the screens", () => {
     open("/applications/checkout-web", "developer");
     await screen.findByRole("list", { name: "Requests of checkout-web" });
     const user = userEvent.setup();
-    const order = await tabOrder(user, 19);
+    const order = await tabOrder(user, 23);
     expect(order.slice(6, 8)).toEqual([
       "Find an application",
       expect.stringMatching(/^checkout-web /),
@@ -103,7 +103,11 @@ describe("the keyboard order of the screens", () => {
       "← My applications",
       "Create Key for checkout-web",
       "inventory",
+      "Replace key vk_8f3aQ of checkout-web",
+      "Set expiry: key vk_8f3aQ of checkout-web",
       "Revoke key vk_8f3aQ of checkout-web",
+      "Replace key vk_c91dX of checkout-web",
+      "Set expiry: key vk_c91dX of checkout-web",
       "Revoke key vk_c91dX of checkout-web",
       "Withdraw request of checkout-web for orders",
     ]);
@@ -141,10 +145,12 @@ describe("the keyboard order of the screens", () => {
     open("/consumers/web-shop");
     await screen.findByRole("list", { name: "Keys of web-shop" });
     const user = userEvent.setup();
-    const order = await tabOrder(user, 19);
+    const order = await tabOrder(user, 21);
     const page = order.slice(order.indexOf("Create Key"));
     expect(page).toEqual([
       "Create Key",
+      "Replace key vk_3fa9 of web-shop",
+      "Set expiry: key vk_3fa9 of web-shop",
       "Revoke key vk_3fa9 of web-shop",
       "orders",
       "payments",

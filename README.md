@@ -144,13 +144,13 @@ field and the reason. Install:
 ```sh
 helm repo add varcogateway https://mattia33011.github.io/varcogateway
 helm repo update varcogateway
-helm install varco varcogateway/varco --version 0.3.0 -n varco -f values.yaml
+helm install varco varcogateway/varco --version 0.4.0 -n varco -f values.yaml
 kubectl -n varco rollout status deployment/varco
 kubectl -n varco logs deployment/varco
 ```
 
 `helm search repo varcogateway --versions` lists the versions. The same chart is also the OCI package
-`oci://ghcr.io/mattia33011/charts/varco`: `helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.3.0 ...`.
+`oci://ghcr.io/mattia33011/charts/varco`: `helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.4.0 ...`.
 
 The log shows `configuration loaded`, `database open`, `gateway available` for each Gateway of the
 configuration and `Starting workers`. Varco does not start with a configuration it cannot read: the log says
@@ -210,8 +210,10 @@ from the status of the `ListenerSet`.
   only after a handshake whose certificate verified.
 - The interval is `config.probe.certificateIntervalSeconds`: 60 by default, 10 at least, with a little jitter.
   Detection takes up to about one interval, and an API in error is looked at again within the interval.
-- Not there: a warning before the certificate expires (a certificate that is about to expire is `Ready`
-  until it has), another port than 443 or the standard one, and `probePort` applies to every host of the
+- Before a certificate expires the panel warns, once per host over the list and on the page of each API: when less
+  than a sixth of its life is left, and at most 14 days before (for one of 90 days, all of the last 14). A certificate
+  that renews by itself should never get there. The APIs stay `Ready` until it has expired.
+- Not there: another port than 443 or the standard one, and `probePort` applies to every host of the
   Gateway, so a Gateway with HTTP and HTTPS hosts needs both on their standard ports for the check to reach them.
 
 ## Open the panel
@@ -407,7 +409,11 @@ Varco writes only in its own namespace. Every rule and its reason are in the
 ### Keys
 
 A Key is shown once. Varco keeps only a hash, in the cluster, and the Gateway checks it. The panel and the log never
-show a Key.
+show a Key again.
+
+A Key may have an expiry. Varco enforces it by taking the hash away from the Gateway, so **while Varco is not running a
+Key does not expire**. A Key pasted in a test request goes through Varco once and is not kept.
+[More on Keys](docs/limits.md#keys).
 
 ### Policies of others
 
@@ -420,7 +426,7 @@ away and puts the API in Error, with `foreignPolicy` and the name of the policy.
 Varco writes the new route beside the old one, and removes the old one only once the new one is verified. Both
 answer for at least 10 seconds, and the same Keys work on both.
 
-Varco never holds a Key, so it cannot try a valid one on the new address. It checks the status of the Gateway and
+Varco keeps no Key, so it cannot try a valid one on the new address. It checks the status of the Gateway and
 the 401 without a Key. [What we measured](docs/limits.md#changing-the-address).
 
 ### Rate limit
@@ -435,6 +441,15 @@ the certificate.
 
 Varco refuses localhost, loopback and link-local addresses, but accepts private ranges. That is not a defence
 against SSRF. [What we measured](docs/limits.md#external-backends).
+
+### Backends, metrics and traffic
+
+Varco tells you when a Service has no ready endpoints. It does not check external hosts, and "ready" is what Kubernetes
+says: it does not call the Backend.
+
+Varco works without Prometheus. With one, it shows the traffic of each API, and it can expose
+[metrics of its own](deploy/chart/README.md#metrics-and-dashboard), with a dashboard for Grafana. Both are off by
+default.
 
 ### History
 

@@ -24,26 +24,38 @@ export function RevokeKey({
   /** `owner` for the owner of an application, who needs no action. */
   action?: Gate;
 }) {
+  // An expired one works nowhere: only its row goes.
+  const expired = item.status === "expired";
+  const [verb, doing] = expired
+    ? ["Remove", "Removing"]
+    : ["Revoke", "Revoking"];
   return (
     <Confirm
       action={action}
       // The name starts with the text on the button (WCAG 2.5.3).
-      label={`${revoking ? "Revoking" : "Revoke"} key ${item.prefix} of ${consumerName}`}
-      title={`Revoke key ${item.prefix}…?`}
+      label={`${revoking ? doing : verb} key ${item.prefix} of ${consumerName}`}
+      title={`${verb} key ${item.prefix}…?`}
       description={
-        <>
-          The key {item.prefix}…{item.note ? ` (${item.note})` : ""} of{" "}
-          {consumerName} stops being accepted by every API, for good. A revoked
-          key cannot be used again: whoever uses it needs a new one. The
-          revocation shows as pending until the Gateway refuses the key, about
-          12 seconds.
-        </>
+        expired ? (
+          <>
+            The key {item.prefix}…{item.note ? ` (${item.note})` : ""} of{" "}
+            {consumerName} has expired: no API accepts it. It leaves the list.
+          </>
+        ) : (
+          <>
+            The key {item.prefix}…{item.note ? ` (${item.note})` : ""} of{" "}
+            {consumerName} stops being accepted by every API, for good. A
+            revoked key cannot be used again: whoever uses it needs a new one.
+            The revocation shows as pending until the Gateway refuses the key,
+            about 12 seconds.
+          </>
+        )
       }
-      confirm="Revoke key"
+      confirm={`${verb} key`}
       disabled={revoking}
       onConfirm={onRevoke}
     >
-      {revoking ? "Revoking…" : "Revoke"}
+      {revoking ? `${doing}…` : verb}
     </Confirm>
   );
 }

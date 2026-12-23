@@ -52,6 +52,12 @@ requests:
   maxPending: 3
 keys:
   defaultLimit: 8
+  maxLifetimeDays: 90
+metrics:
+  listenAddress: ":9090"
+prometheus:
+  url: http://prometheus.monitoring.svc:9090
+  tokenFile: /tmp/token
 permissions:
   listCacheSeconds: 0
 gatewayClasses:
@@ -154,6 +160,10 @@ func TestLoadFull(t *testing.T) {
 		got.OIDC.ClaimPrefix != "corp:" || got.Database.Path != "/data/varco.db" {
 		t.Errorf("explicit values not kept: %+v", got)
 	}
+	if got.Keys.MaxLifetimeDays != 90 || got.Metrics.ListenAddress != ":9090" ||
+		got.Prometheus.URL != "http://prometheus.monitoring.svc:9090" || got.Prometheus.TokenFile != "/tmp/token" {
+		t.Errorf("explicit values not kept: %+v", got)
+	}
 	if !reflect.DeepEqual(got.BackendNamespaces, []string{"shop", "billing"}) {
 		t.Errorf("backendNamespaces = %v", got.BackendNamespaces)
 	}
@@ -240,6 +250,12 @@ gatewayClasses:
 		"short request retention": {minimal + "requests:\n  retentionDays: 6\n", "requests.retentionDays"},
 		"no pending requests":     {minimal + "requests:\n  maxPending: 0\n", "requests.maxPending"},
 		"no default key limit":    {minimal + "keys:\n  defaultLimit: 0\n", "keys.defaultLimit"},
+		"negative key life":       {minimal + "keys:\n  maxLifetimeDays: -1\n", "keys.maxLifetimeDays"},
+		"metrics without a port":  {minimal + "metrics:\n  listenAddress: localhost\n", "metrics.listenAddress"},
+		"metrics with the panel":  {minimal + "metrics:\n  listenAddress: \":8080\"\n", "metrics.listenAddress"},
+		"prometheus address":      {minimal + "prometheus:\n  url: prometheus:9090\n", "prometheus.url"},
+		"token without address":   {minimal + "prometheus:\n  tokenFile: /tmp/token\n", "prometheus.url"},
+		"prometheus CA":           {minimal + "prometheus:\n  url: https://p.example.com\n  caBundle: nothing\n", "prometheus.caBundle"},
 		"negative list cache":     {minimal + "permissions:\n  listCacheSeconds: -1\n", "permissions.listCacheSeconds"},
 		"long list cache":         {minimal + "permissions:\n  listCacheSeconds: 301\n", "permissions.listCacheSeconds"},
 		"bad backend ns":          {minimal + "backendNamespaces: [\"a.b\"]\n", "backendNamespaces[0]"},

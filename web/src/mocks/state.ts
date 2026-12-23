@@ -11,6 +11,8 @@ export const scenarios = [
   "read-only",
   /** Consumers with Keys in every state, one with none, and several Accesses. */
   "key-states",
+  /** What to look at although it works: Backends, certificates, Keys. */
+  "warnings",
   /** APIs in each state of an address change: preparing, verifying, failed. */
   "address-change",
   /** Dana, a Developer: the catalog, her applications with Keys, her requests. */
@@ -44,6 +46,8 @@ export interface MockState {
   keyLimit: number;
   /** Requests that one person may have pending. */
   maxPending: number;
+  /** What Prometheus has to say about any deployed API. */
+  traffic: Schemas["Traffic"]["state"];
   /** Newest first. */
   history: Schemas["HistoryEntry"][];
 }
@@ -189,6 +193,7 @@ function createMe(scenario: MockScenario): Schemas["Me"] {
       "apis.delete",
       "apis.manageAccess",
       "apis.addKey",
+      "apis.test",
       "consumers.create",
       "consumers.update",
       "consumers.delete",
@@ -302,6 +307,55 @@ function addressChanges(): Schemas["Api"][] {
   ];
 }
 
+const day = 86_400_000;
+
+/** APIs that work and still want a look, and Keys at each point of their life. */
+function addWarnings(state: MockState) {
+  const from = (days: number) =>
+    new Date(Date.now() + days * day).toISOString();
+  for (const api of state.apis) {
+    if (api.deployed && api.address?.host === "api.example.com") {
+      api.certificateExpiring = {
+        host: "api.example.com",
+        gateway,
+        expiresAt: from(12),
+        intermediate: false,
+        secret: "api-example-com",
+        secretNamespace: "varco",
+      };
+    }
+    if (api.name === "orders") {
+      api.backendDown = {
+        namespace: "shop",
+        service: "orders",
+        port: 8080,
+        since: from(-0.02),
+        missing: false,
+      };
+    }
+  }
+  const at = (
+    id: string,
+    created: number,
+    rest: Partial<Schemas["Key"]>,
+  ): Schemas["Key"] => ({ ...key(id, from(created)), ...rest });
+  state.consumers.push({
+    name: "partner-acme",
+    deleting: false,
+    keys: [
+      at("Ab12", -85, { expiresAt: from(5), expiringSoon: true }),
+      at("Cd34", -40, {
+        note: "Integration key",
+        expiresAt: from(50),
+        replacedBy: { id: "Ef56", prefix: "vk_Ef56", createdAt: from(-1) },
+      }),
+      at("Ef56", -1, { note: "Integration key", expiresAt: from(89) }),
+      at("Gh78", -120, { status: "expired", expiresAt: from(-30) }),
+    ],
+    apis: [{ apiName: "orders", status: "active" }],
+  });
+}
+
 /** Example data; a new copy on every call. */
 export function createState(scenario: MockScenario = "editor"): MockState {
   const webShop = key("3fa9", "2026-10-02T09:12:00Z");
@@ -330,6 +384,7 @@ export function createState(scenario: MockScenario = "editor"): MockState {
           externalBackends: true,
           rateLimitUnits: ["second", "minute"],
           rateLimitPerReplica: true,
+          trafficMetrics: true,
         },
       },
       // Only what the standard resources can do.
@@ -345,6 +400,7 @@ export function createState(scenario: MockScenario = "editor"): MockState {
           externalBackends: false,
           rateLimitUnits: [],
           rateLimitPerReplica: false,
+          trafficMetrics: false,
         },
       },
     ],
@@ -478,6 +534,7 @@ export function createState(scenario: MockScenario = "editor"): MockState {
     requests: [],
     keyLimit: 5,
     maxPending: 10,
+    traffic: "ok",
     history: [
       // Written before a change and never closed.
       {
@@ -533,6 +590,9 @@ export function createState(scenario: MockScenario = "editor"): MockState {
       },
     ],
   };
+  if (scenario === "warnings") {
+    addWarnings(state);
+  }
   if (scenario === "key-states") {
     state.consumers.push(...keyStates());
   }

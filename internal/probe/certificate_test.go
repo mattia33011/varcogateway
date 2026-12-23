@@ -105,7 +105,7 @@ func TestEveryCertificateProblemIsTold(t *testing.T) {
 			if requests.Load() != before {
 				t.Error("a handshake sends no request: a Public API must not be called to look at its certificate")
 			}
-			if tt.want == 0 && seen.NotAfter.IsZero() {
+			if tt.want == 0 && seen.Validity.NotAfter.IsZero() {
 				t.Error("the last day of a good certificate is told")
 			}
 		})
@@ -142,7 +142,50 @@ func TestTheFaultCarriesTheDates(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := p.handshake(t.Context(), address, Target{Address: "gateway.test", Host: apiHost, TLS: true})
-	if got.Fault == nil || got.Fault.Problem != Expired || !got.Fault.NotAfter.Equal(end) || !got.NotAfter.Equal(end) {
+	if got.Fault == nil || got.Fault.Problem != Expired || !got.Fault.NotAfter.Equal(end) || !got.Validity.NotAfter.Equal(end) {
 		t.Errorf("fault = %+v", got)
+	}
+}
+
+// The date that counts is that of the certificate that ends first, with its own
+// life: a renewed certificate under an intermediate that is about to end fails
+// with it. The root is nobody's business but that of who verifies.
+func TestTheChainEndsWithItsFirstCertificateToEnd(t *testing.T) {
+	root := certtest.NewAuthority(t, "root")
+	inter := root.Intermediate(t, "intermediate")
+	p, err := New(string(root.PEM()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		leaf         certtest.Leaf
+		end          time.Time
+		intermediate bool
+	}{
+		"the certificate ends first": {inter.Issue(t, certtest.Options{
+			Names: []string{apiHost}, NotAfter: time.Now().Add(time.Hour),
+		}), time.Now().Add(time.Hour), false},
+		"the intermediate ends first": {inter.Issue(t, certtest.Options{
+			Names: []string{apiHost}, NotAfter: time.Now().Add(72 * time.Hour),
+		}), inter.Cert.NotAfter, true},
+		"the root ends first": {root.Issue(t, certtest.Options{
+			Names: []string{apiHost}, NotAfter: time.Now().Add(72 * time.Hour),
+		}), time.Now().Add(72 * time.Hour), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			address, _ := serve(t, c.leaf)
+			target := Target{Address: "gateway.test", Host: apiHost, TLS: true, PathPrefix: "/"}
+			for what, got := range map[string]Validity{
+				"handshake": p.handshake(t.Context(), address, target).Validity,
+				"request":   p.send(t.Context(), "https", address, target).Validity,
+			} {
+				if got.Intermediate != c.intermediate || got.NotAfter.Sub(c.end).Abs() > 5*time.Second {
+					t.Errorf("%s: validity = %+v, want the end %s", what, got, c.end)
+				}
+				if got.NotBefore.IsZero() {
+					t.Errorf("%s: no start", what)
+				}
+			}
+		})
 	}
 }

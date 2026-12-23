@@ -20,8 +20,12 @@ type Entry struct {
 	ResourceType string
 	// ResourceName is empty for sessions.
 	ResourceName string
-	// RelatedName is the consumer of an access or of a key, if any.
+	// RelatedName is the consumer of an access or of a key, or the API that was
+	// duplicated, if any.
 	RelatedName string
+	// Method and Status are those of a test request; no Status means no answer.
+	Method string
+	Status int
 	// Outcome is Failure for an entry that is not confirmed: Confirmed tells
 	// those apart.
 	Outcome Outcome
@@ -64,7 +68,8 @@ func (s *Store) List(ctx context.Context, q Query) (Page, error) {
 	}
 	// One more than asked tells whether there is a next page.
 	rows, err := db.QueryContext(ctx, `SELECT id, created_at, actor, action, resource_type,
-			COALESCE(resource_name, ''), COALESCE(related_name, ''), outcome, completed_at IS NOT NULL
+			COALESCE(resource_name, ''), COALESCE(related_name, ''), outcome, completed_at IS NOT NULL,
+			COALESCE(method, ''), COALESCE(status, 0)
 		FROM history
 		WHERE (? = 0 OR id < ?)
 			AND (? = '' OR resource_type = ?)
@@ -86,7 +91,7 @@ func (s *Store) List(ctx context.Context, q Query) (Page, error) {
 			outcome string
 		)
 		if err := rows.Scan(&e.ID, &created, &e.Actor, &action, &e.ResourceType,
-			&e.ResourceName, &e.RelatedName, &outcome, &e.Confirmed); err != nil {
+			&e.ResourceName, &e.RelatedName, &outcome, &e.Confirmed, &e.Method, &e.Status); err != nil {
 			return Page{}, fmt.Errorf("read history: %w", err)
 		}
 		e.Time, e.Action, e.Outcome = time.UnixMilli(created).UTC(), Action(action), Outcome(outcome)

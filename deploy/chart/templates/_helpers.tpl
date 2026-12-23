@@ -29,6 +29,11 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- last (splitList ":" .Values.config.listenAddress) -}}
 {{- end -}}
 
+{{/* The Service of the metrics, whose name has room for its ending. */}}
+{{- define "varco.metricsName" -}}
+{{- printf "%s-metrics" (include "varco.fullname" . | trunc 55 | trimSuffix "-") -}}
+{{- end -}}
+
 {{/* Claim of the database: the one given, or the one the chart creates. */}}
 {{- define "varco.claim" -}}
 {{- default (include "varco.fullname" .) .Values.persistence.existingClaim -}}

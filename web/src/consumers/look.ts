@@ -36,7 +36,7 @@ export function lookOf(
     case "waiting":
       return {
         gate: "waiting",
-        word: keys.some(({ status }) => status !== "active")
+        word: liveOrGoing(keys).some(({ status }) => status !== "active")
           ? "Key changing"
           : "Access changing",
       };
@@ -45,6 +45,9 @@ export function lookOf(
       if (keys.length === 0) {
         return { gate: "draft", word: "No Key yet" };
       }
+      if (liveKeys(consumer).length === 0) {
+        return { gate: "draft", word: "Keys expired" };
+      }
       if (apis.length === 0) {
         return { gate: "draft", word: "No API yet" };
       }
@@ -52,6 +55,23 @@ export function lookOf(
         ? { gate: "draft", word: "Unknown" }
         : { gate: "ready", word: "Active" };
   }
+}
+
+const liveOrGoing = (keys: Consumer["keys"]) =>
+  keys.filter(({ status }) => status !== "expired");
+
+/** How many Keys are close to their end and were not replaced. */
+export const expiringKeys = (keys: { expiringSoon?: boolean }[]) =>
+  keys.filter(({ expiringSoon }) => expiringSoon).length;
+
+/** ", a Key expires soon": what stands after the line of the list. */
+export function expiryRemark(keys: { expiringSoon?: boolean }[]) {
+  const count = expiringKeys(keys);
+  return count === 0
+    ? ""
+    : count === 1
+      ? ", a Key expires soon"
+      : `, ${count} Keys expire soon`;
 }
 
 /** Something is wrong or under way, and it is not only going away. */

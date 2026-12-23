@@ -10,23 +10,25 @@
 #   varco.sh --context C --namespace N withdraw API [--confirm CODE]
 #   varco.sh --context C --namespace N wait     API
 #   varco.sh --context C --namespace N new-key  CONSUMER --out FILE [--note TEXT]
+#                                       [--expires TIME] [--replaces KEY]
 #
 # change, deploy and withdraw write nothing without --confirm: they show the
 # difference and the code that confirms exactly that difference.
 # JQ_FILTER works on the spec of the API, for example: .draft.timeoutSeconds = 5
 #
 # new-key writes the value of the Key to FILE, which must not exist, and never
-# prints it.
+# prints it. TIME is in UTC, for example 2027-03-31T23:59:59Z; KEY is the name of
+# the resource that the new Key takes the place of: it goes on working.
 set -euo pipefail
 
 die() { echo "error: $*" >&2; exit 1; }
-usage() { sed -n '/^# Changes/,/^# prints/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '/^# Changes/,/goes on working\.$/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-context='' namespace='' confirm='' out='' note=''
+context='' namespace='' confirm='' out='' note='' expires='' replaces=''
 args=()
 while (($#)); do
   case $1 in
-    --context | --namespace | --confirm | --out | --note)
+    --context | --namespace | --confirm | --out | --note | --expires | --replaces)
       (($# >= 2)) || die "$1 needs a value"
       case $1 in
         --context) context=$2 ;;
@@ -34,6 +36,8 @@ while (($#)); do
         --confirm) confirm=$2 ;;
         --out) out=$2 ;;
         --note) note=$2 ;;
+        --expires) expires=$2 ;;
+        --replaces) replaces=$2 ;;
       esac
       shift 2
       ;;
@@ -141,6 +145,15 @@ new_key() {
   [[ -n $out ]] || die "--out is required"
   k get consumers.varcogateway.dev "$name" -o json >"$work/consumer.json"
   jq -e '.metadata.deletionTimestamp == null' "$work/consumer.json" >/dev/null || die "the Consumer $name is being deleted"
+  if [[ -n $expires ]]; then
+    [[ $expires =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || die "--expires wants a time like 2027-03-31T23:59:59Z"
+    # In this form the order of the text is the order of time.
+    [[ $expires > $(date -u +%Y-%m-%dT%H:%M:%SZ) ]] || die "--expires has passed already"
+  fi
+  if [[ -n $replaces ]]; then
+    k get keys.varcogateway.dev "$replaces" -o json >"$work/old.json"
+    [[ $(jq -r .spec.consumerName "$work/old.json") == "$name" ]] || die "the Key $replaces is not of the Consumer $name"
+  fi
   # As the panel does: 52 characters of base32, 260 bits.
   value=vk_$(head -c 4096 /dev/urandom | LC_ALL=C tr -dc 'A-Z2-7' | cut -c1-52)
   [[ $value =~ ^vk_[A-Z2-7]{52}$ ]] || die "no Key was generated"
@@ -148,9 +161,12 @@ new_key() {
   # noclobber: an existing file, or a link, is never written over.
   (umask 077 && set -o noclobber && printf '%s' "$value" >"$out") 2>/dev/null || die "cannot create $out (does it exist?)"
   hash=$(printf '%s' "$value" | sha256)
-  jq -n --arg key "$key" --arg consumer "$name" --arg hash "sha256:$hash" --arg prefix "${value:0:8}" --arg note "$note" '
+  jq -n --arg key "$key" --arg consumer "$name" --arg hash "sha256:$hash" --arg prefix "${value:0:8}" --arg note "$note" \
+    --arg expires "$expires" --arg replaces "$replaces" '
     {apiVersion: "varcogateway.dev/v1alpha1", kind: "Key", metadata: {name: $key},
-     spec: ({consumerName: $consumer, hash: $hash, prefix: $prefix} + if $note == "" then {} else {note: $note} end)}' \
+     spec: ({consumerName: $consumer, hash: $hash, prefix: $prefix} + if $note == "" then {} else {note: $note} end
+       + if $expires == "" then {} else {expiresAt: $expires} end
+       + if $replaces == "" then {} else {replaces: $replaces} end)}' \
     >"$work/key.json"
   unset value
   if ! k create -f "$work/key.json"; then

@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -89,8 +90,9 @@ func (o operations) consumerView(c *v1alpha1.Consumer, apis []v1alpha1.Api, keys
 		}
 	}
 	out.Keys = []Key{}
-	for _, k := range ownKeys(name, keys) {
-		out.Keys = append(out.Keys, keyAcross(k, accepting))
+	own := ownKeys(name, keys)
+	for _, k := range own {
+		out.Keys = append(out.Keys, o.keyAcross(k, own, accepting))
 	}
 	return out
 }
@@ -98,11 +100,11 @@ func (o operations) consumerView(c *v1alpha1.Consumer, apis []v1alpha1.Api, keys
 // keyAcross summarises a Key over the APIs that should accept it: `error` if it
 // or any of them fails, else `waiting` if any lags or there is none, else
 // `active`.
-func keyAcross(k v1alpha1.Key, accepting []Access) Key {
-	item := keyItem(k)
+func (o operations) keyAcross(k v1alpha1.Key, own []v1alpha1.Key, accepting []Access) Key {
+	item := o.keyItem(k, own)
 	switch {
-	case !k.DeletionTimestamp.IsZero():
-		item.Status = KeyStatusRevoking
+	case o.over(k):
+		item.Status = ending(k)
 		return item
 	case k.Status.State == v1alpha1.KeyStateError:
 		item.Status, item.Reason = KeyStatusError, toReasonPointer(k.Status.Reason)
@@ -298,6 +300,42 @@ func (o operations) seesAnAccess(ctx context.Context, who session.Identity, c *v
 	return false, nil
 }
 
+// consumerForNewKey reads a Consumer for a person who wants a Key of it.
+func (o operations) consumerForNewKey(ctx context.Context, cluster *history.Client, who session.Identity, name string) (*v1alpha1.Consumer, error) {
+	operator, err := o.permissions.Can(ctx, who, permissions.KeysCreate)
+	if err != nil {
+		return nil, unchecked(err)
+	}
+	var c *v1alpha1.Consumer
+	if operator {
+		c, err = o.readConsumer(ctx, cluster, name)
+	} else {
+		c, err = o.ownedConsumer(ctx, cluster, who, name)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !c.DeletionTimestamp.IsZero() {
+		return nil, refuse(http.StatusConflict, ProblemCodeResourceDeleting, "The consumer is being deleted.")
+	}
+	if operator {
+		return c, nil
+	}
+	apis, err := o.readAPIs(ctx, cluster)
+	if err != nil {
+		return nil, err
+	}
+	ok, err := o.seesAnAccess(ctx, who, c, apis)
+	switch {
+	case err != nil:
+		return nil, err
+	case !ok:
+		return nil, refuse(http.StatusForbidden, ProblemCodeForbidden,
+			"This application has no Access to an API that you see.")
+	}
+	return c, nil
+}
+
 // CreateKey creates a Key for a Consumer and answers with its value, which is
 // shown only here. An Operator with the permission creates it for any Consumer;
 // the owner creates it for theirs, if they see an API that it has Access to. A
@@ -308,63 +346,58 @@ func (o operations) CreateKey(ctx context.Context, request CreateKeyRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	operator, err := o.permissions.Can(ctx, who, permissions.KeysCreate)
-	if err != nil {
-		return nil, unchecked(err)
-	}
-	var c *v1alpha1.Consumer
-	if operator {
-		c, err = o.readConsumer(ctx, cluster, request.ConsumerName)
-	} else {
-		c, err = o.ownedConsumer(ctx, cluster, who, request.ConsumerName)
-	}
+	c, err := o.consumerForNewKey(ctx, cluster, who, request.ConsumerName)
 	if err != nil {
 		return nil, err
 	}
-	if !c.DeletionTimestamp.IsZero() {
-		return nil, refuse(http.StatusConflict, ProblemCodeResourceDeleting, "The consumer is being deleted.")
+	var wanted newKey
+	if request.Body != nil {
+		wanted = newKey{note: value(request.Body.Note), expiresAt: request.Body.ExpiresAt}
 	}
-	if !operator {
-		apis, err := o.readAPIs(ctx, cluster)
-		if err != nil {
-			return nil, err
-		}
-		ok, err := o.seesAnAccess(ctx, who, c, apis)
-		switch {
-		case err != nil:
-			return nil, err
-		case !ok:
-			return nil, refuse(http.StatusForbidden, ProblemCodeForbidden,
-				"This application has no Access to an API that you see.")
-		}
-	}
-	var note string
-	if request.Body != nil && request.Body.Note != nil {
-		note = *request.Body.Note
+	if err := o.checkLifetime(wanted.expiresAt); err != nil {
+		return nil, err
 	}
 
 	// The Keys are counted as they are now, with nobody else making one.
 	o.keys.Lock()
 	defer o.keys.Unlock()
-	if c.Spec.Owner != "" {
-		live, err := o.readKeys(ctx, cluster)
-		if err != nil {
-			return nil, err
-		}
-		if limit := o.keyLimit(c); keyCount(v1alpha1.ConsumerName(c.Name), live) >= limit {
-			return nil, refuse(http.StatusConflict, ProblemCodeKeyLimitReached,
-				fmt.Sprintf("This application has %d keys, which is the most allowed: revoke one first.", limit))
-		}
-	}
-	key, value, err := o.issue(ctx, cluster, c.Name, note)
+	live, err := o.readKeys(ctx, cluster)
 	if err != nil {
 		return nil, err
 	}
-	return CreateKey201JSONResponse{keyCreated(c.Name, key, value)}, nil
+	if err := o.checkLimit(c, live); err != nil {
+		return nil, err
+	}
+	key, value, err := o.issue(ctx, cluster, c.Name, wanted)
+	if err != nil {
+		return nil, err
+	}
+	return CreateKey201JSONResponse{o.keyCreated(c.Name, key, value)}, nil
+}
+
+// checkLimit refuses one more Key to a Consumer with an owner that has as many as
+// it may.
+func (o operations) checkLimit(c *v1alpha1.Consumer, live []v1alpha1.Key) error {
+	if c.Spec.Owner == "" {
+		return nil
+	}
+	if limit := o.keyLimit(c); keyCount(v1alpha1.ConsumerName(c.Name), live) >= limit {
+		return refuse(http.StatusConflict, ProblemCodeKeyLimitReached,
+			fmt.Sprintf("This application has %d keys, which is the most allowed: revoke one first.", limit))
+	}
+	return nil
+}
+
+// newKey is what is chosen for a Key that is made.
+type newKey struct {
+	note      string
+	expiresAt *time.Time
+	// replaces is the name of the Key it takes the place of.
+	replaces string
 }
 
 // issue generates a key and writes the resource that identifies it.
-func (o operations) issue(ctx context.Context, cluster *history.Client, consumer, note string) (*v1alpha1.Key, keyValue, error) {
+func (o operations) issue(ctx context.Context, cluster *history.Client, consumer string, wanted newKey) (*v1alpha1.Key, keyValue, error) {
 	issued := issueKey()
 	var author string
 	if change, ok := history.FromContext(ctx); ok {
@@ -375,8 +408,11 @@ func (o operations) issue(ctx context.Context, cluster *history.Client, consumer
 			ObjectMeta: metav1.ObjectMeta{Namespace: o.namespace, Name: newKeyName()},
 			Spec: v1alpha1.KeySpec{
 				ConsumerName: v1alpha1.ConsumerName(consumer), Hash: issued.hash, Prefix: issued.prefix,
-				Note: note, CreatedBy: author,
+				Note: wanted.note, CreatedBy: author, Replaces: wanted.replaces,
 			},
+		}
+		if wanted.expiresAt != nil {
+			key.Spec.ExpiresAt = new(metav1.NewTime(*wanted.expiresAt))
 		}
 		switch err := cluster.Create(ctx, key); {
 		case err == nil:
@@ -394,9 +430,9 @@ func (o operations) issue(ctx context.Context, cluster *history.Client, consumer
 
 // keyCreated is the answer that shows a value, with the header that keeps it
 // out of every cache.
-func keyCreated(consumer string, key *v1alpha1.Key, value keyValue) KeyCreatedJSONResponse {
+func (o operations) keyCreated(consumer string, key *v1alpha1.Key, value keyValue) KeyCreatedJSONResponse {
 	return KeyCreatedJSONResponse{
-		Body:    KeyCreated{ConsumerName: consumer, Key: keyItem(*key), Value: value.reveal()},
+		Body:    KeyCreated{ConsumerName: consumer, Key: o.keyItem(*key, nil), Value: value.reveal()},
 		Headers: KeyCreatedResponseHeaders{CacheControl: new("no-store")},
 	}
 }
@@ -412,36 +448,18 @@ func (o operations) RevokeKey(ctx context.Context, request RevokeKeyRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	operator, err := o.permissions.Can(ctx, who, permissions.KeysRevoke)
+	if err := o.mayEndKeys(ctx, cluster, who, request.ConsumerName); err != nil {
+		return nil, err
+	}
+	key, err := o.readKey(ctx, cluster, request.ConsumerName, request.KeyId)
 	if err != nil {
-		return nil, unchecked(err)
-	}
-	if !operator {
-		// The Keys of someone else are not looked at, whatever their names.
-		if _, err := o.ownedConsumer(ctx, cluster, who, request.ConsumerName); err != nil {
-			return nil, err
-		}
-	}
-	// What is no name is not asked to the cluster. Nor is it repeated: it may be
-	// a key value pasted in place of an identifier.
-	if len(request.KeyId) > 253 || !resourceName.MatchString(request.KeyId) {
-		return nil, noSuchKey()
-	}
-	var key v1alpha1.Key
-	switch err := cluster.Get(ctx, client.ObjectKey{Namespace: o.namespace, Name: request.KeyId}, &key); {
-	case apierrors.IsNotFound(err):
-		return nil, noSuchKey()
-	case err != nil:
-		return nil, clusterFailure("read a key", err)
-	}
-	if string(key.Spec.ConsumerName) != request.ConsumerName {
-		return nil, noSuchKey()
+		return nil, err
 	}
 	if !key.DeletionTimestamp.IsZero() {
 		return RevokeKey202Response{}, nil
 	}
 	uid := key.UID
-	switch err := cluster.Delete(ctx, &key, client.Preconditions{UID: &uid}); {
+	switch err := cluster.Delete(ctx, key, client.Preconditions{UID: &uid}); {
 	case apierrors.IsNotFound(err):
 		return nil, noSuchKey()
 	case err != nil:

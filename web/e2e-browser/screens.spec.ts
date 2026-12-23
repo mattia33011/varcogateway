@@ -121,6 +121,80 @@ const screens: Screen[] = [
     path: "/apis",
     heading: "APIs",
   },
+  // What is close to breaking, before it breaks.
+  {
+    name: "list with warnings",
+    scenario: "warnings",
+    path: "/apis",
+    heading: "APIs",
+  },
+  {
+    name: "api with warnings",
+    scenario: "warnings",
+    path: "/apis/orders",
+    heading: "orders",
+  },
+  {
+    name: "consumer with keys that end",
+    scenario: "warnings",
+    path: "/consumers/partner-acme",
+    heading: "partner-acme",
+  },
+  {
+    name: "replace key dialog",
+    scenario: "warnings",
+    path: "/consumers/partner-acme",
+    heading: "partner-acme",
+    prepare: async (page) => {
+      await page.getByRole("button", { name: /^Replace key vk_Ab12/ }).click();
+      await dialog(page)
+        .getByLabel("Expiry of the new Key")
+        .selectOption("date");
+    },
+  },
+  {
+    name: "expiry dialog",
+    scenario: "warnings",
+    path: "/consumers/partner-acme",
+    heading: "partner-acme",
+    prepare: async (page) => {
+      await page
+        .getByRole("button", { name: /^Expire sooner/ })
+        .first()
+        .click();
+      await expect(dialog(page)).toBeVisible();
+    },
+  },
+  {
+    name: "duplicate dialog",
+    path: "/apis/orders",
+    heading: "orders",
+    prepare: async (page) => {
+      await page.getByRole("button", { name: "Duplicate" }).click();
+      await expect(dialog(page)).toBeVisible();
+    },
+  },
+  {
+    name: "test request with its answer",
+    path: "/apis/orders?tab=test",
+    heading: "orders",
+    prepare: async (page) => {
+      await page.getByLabel("Method").selectOption("POST");
+      await page.getByRole("button", { name: "Add header" }).click();
+      await page.getByRole("button", { name: "Send", exact: true }).click();
+      await expect(page.getByText("The Gateway refused this.")).toBeVisible();
+    },
+  },
+  {
+    name: "traffic",
+    path: "/apis/orders?tab=traffic",
+    heading: "orders",
+    prepare: async (page) => {
+      await page.getByRole("slider", { name: "Requests in time" }).focus();
+      await page.getByText("Show as a table").click();
+      await page.getByRole("slider", { name: "Requests in time" }).focus();
+    },
+  },
   // Consumers, with Keys in every state.
   { name: "consumers", path: "/consumers", heading: "Consumers" },
   {

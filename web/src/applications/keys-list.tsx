@@ -3,6 +3,7 @@
 
 import type { Schemas } from "@/api/client";
 import { KeyRow } from "@/apis/access";
+import { createKeyReason } from "@/applications/key-reason";
 
 /**
  * The Keys of an application, each revoked on its own after asking: the same
@@ -36,15 +37,16 @@ export function KeysList({
             consumerName={name}
             item={item}
             action="owner"
+            held={createKeyReason(application)}
             revoking={revoking === item.id}
             onRevoke={() => onRevoke(item.id)}
           />
         ))}
       </ul>
       <p className="border-t pt-4 text-sm text-pretty text-text-2">
-        To rotate a Key: create the new one first, move your application to it,
-        then revoke the old one. A Key being revoked does not count for the
-        limit.
+        Replace makes a new Key while the old one still works: move your
+        application to it, then revoke the old one. A Key being revoked, or
+        expired, does not count for the limit.
         {keys.some(({ status }) => status === "error") &&
           " A Key in Error is not accepted yet by one of the APIs: if it does not recover, ask an Operator."}
       </p>

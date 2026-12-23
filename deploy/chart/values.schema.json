@@ -123,12 +123,26 @@
         "keys": {
           "type": "object",
           "additionalProperties": false,
-          "properties": {"defaultLimit": {"type": "integer", "minimum": 1}}
+          "properties": {
+            "defaultLimit": {"type": "integer", "minimum": 1},
+            "maxLifetimeDays": {"type": "integer", "minimum": 0}
+          }
         },
         "permissions": {
           "type": "object",
           "additionalProperties": false,
           "properties": {"listCacheSeconds": {"type": "integer", "minimum": 0, "maximum": 300}}
+        },
+        "metrics": false,
+        "prometheus": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["url"],
+          "properties": {
+            "url": {"$ref": "#/definitions/webURL"},
+            "tokenFile": {"type": "string", "pattern": "^(/([^/]+/)+[^/]+)?$"},
+            "caBundle": {"type": "string"}
+          }
         },
         "gatewayClasses": {"type": "array", "items": {"$ref": "#/definitions/gatewayClass"}}
       }
@@ -158,6 +172,45 @@
       "properties": {
         "name": {"$ref": "#/definitions/resourceName"},
         "key": {"type": "string", "minLength": 1}
+      }
+    },
+    "prometheusToken": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {"anyOf": [{"const": ""}, {"$ref": "#/definitions/resourceName"}]},
+        "key": {"type": "string", "minLength": 1}
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "port": {"type": "integer", "minimum": 1024, "maximum": 65535},
+        "serviceMonitor": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "interval": {"type": "string", "pattern": "^[1-9][0-9]*(s|m)$"},
+            "labels": {"type": "object", "additionalProperties": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "grafana": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dashboard": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "labels": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string"}}
+          }
+        }
       }
     },
     "persistence": {

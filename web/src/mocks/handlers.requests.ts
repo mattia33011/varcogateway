@@ -175,7 +175,9 @@ export function requestHandlers(
 
   /** Counts the Keys that the limit counts. */
   const counted = (consumer: Consumer) =>
-    consumer.keys.filter(({ status }) => status !== "revoking").length;
+    consumer.keys.filter(
+      ({ status }) => status !== "revoking" && status !== "expired",
+    ).length;
 
   function decide(
     request: AccessRequest,
@@ -413,12 +415,18 @@ export function requestHandlers(
                 note,
                 createdAt,
                 status,
+                expiresAt,
+                expiringSoon,
+                replacedBy,
               }): Schemas["DeveloperKey"] => ({
                 id,
                 prefix,
                 ...(note && { note }),
                 createdAt,
                 status,
+                ...(expiresAt && { expiresAt }),
+                ...(expiringSoon && { expiringSoon }),
+                ...(replacedBy && { replacedBy }),
               }),
             ),
             keyCount: counted(item),

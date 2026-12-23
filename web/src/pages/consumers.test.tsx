@@ -724,7 +724,9 @@ describe("the Keys and the APIs of a Consumer", () => {
     mock();
     open("/consumers/web-shop");
     expect(
-      await screen.findByText(/To replace a Key: create the new one/),
+      await screen.findByText(
+        /Replace makes a new Key while the old one still works/,
+      ),
     ).toHaveTextContent(/the Backend does not see it/);
     // A revoked Key does not get 401 at once: nothing says that it does.
     expect(document.body).not.toHaveTextContent("401");

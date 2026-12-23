@@ -61,6 +61,7 @@ const (
 	ApisDelete       Action = "apis.delete"
 	ApisManageAccess Action = "apis.manageAccess"
 	ApisAddKey       Action = "apis.addKey"
+	ApisTest         Action = "apis.test"
 	ConsumersCreate  Action = "consumers.create"
 	ConsumersUpdate  Action = "consumers.update"
 	ConsumersDelete  Action = "consumers.delete"
@@ -83,6 +84,9 @@ var actions = []struct {
 	{ApisDelete, []Permission{{"delete", apis}}},
 	{ApisManageAccess, []Permission{{"update", apis}}},
 	{ApisAddKey, []Permission{{"create", consumers}, {"create", keys}, {"update", apis}}},
+	// A test request reaches the real backend, with any method: reading is not
+	// enough.
+	{ApisTest, []Permission{{"update", apis}}},
 	// Deleting a Consumer: the controller removes its keys and accesses.
 	{ConsumersCreate, []Permission{{"create", consumers}}},
 	// The owner and the Key limit of a Consumer.
@@ -132,6 +136,8 @@ var operations = map[string]operation{
 	"listApis":            {},
 	"getApi":              {},
 	"getApiYaml":          {},
+	"getDeployNotes":      {},
+	"getApiTraffic":       {},
 	"listConsumers":       {},
 	"getConsumer":         {},
 	"listHistory":         {},
@@ -148,22 +154,27 @@ var operations = map[string]operation{
 	"approveRequest":     {action: RequestsDecide},
 	"rejectRequest":      {action: RequestsDecide},
 
-	"createApi":      {action: ApisCreate},
-	"saveDraft":      {action: ApisUpdate},
-	"discardChanges": {action: ApisUpdate},
-	"deployApi":      {action: ApisDeploy},
-	"withdrawApi":    {action: ApisDeploy},
-	"deleteApi":      {action: ApisDelete},
-	"grantAccess":    {action: ApisManageAccess},
-	"removeAccess":   {action: ApisManageAccess},
-	"addKeyToApi":    {action: ApisAddKey},
-	"createConsumer": {action: ConsumersCreate},
-	"updateConsumer": {action: ConsumersUpdate},
-	"deleteConsumer": {action: ConsumersDelete},
+	"createApi":       {action: ApisCreate},
+	"duplicateApi":    {action: ApisCreate},
+	"sendTestRequest": {action: ApisTest},
+	"saveDraft":       {action: ApisUpdate},
+	"discardChanges":  {action: ApisUpdate},
+	"deployApi":       {action: ApisDeploy},
+	"withdrawApi":     {action: ApisDeploy},
+	"deleteApi":       {action: ApisDelete},
+	"grantAccess":     {action: ApisManageAccess},
+	"removeAccess":    {action: ApisManageAccess},
+	"addKeyToApi":     {action: ApisAddKey},
+	"createConsumer":  {action: ConsumersCreate},
+	"updateConsumer":  {action: ConsumersUpdate},
+	"deleteConsumer":  {action: ConsumersDelete},
 	// An Operator needs the permission; a Developer who owns the Consumer is
 	// let in by what they see, and the operation decides who owns what.
 	"createKey": {action: KeysCreate, developers: true},
 	"revokeKey": {action: KeysRevoke, developers: true},
+	// The end of the old Key also takes KeysRevoke, which the operation checks.
+	"replaceKey": {action: KeysCreate, developers: true},
+	"updateKey":  {action: KeysRevoke, developers: true},
 }
 
 // Reviews creates SubjectAccessReviews, as the client of the API server does.

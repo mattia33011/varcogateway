@@ -28,6 +28,7 @@ const keyStates = [
   ["waiting", "waiting"],
   ["error", "in error"],
   ["revoking", "being revoked"],
+  ["expired", "expired"],
 ] as const;
 
 /**

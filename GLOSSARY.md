@@ -4,7 +4,7 @@ Vocabolario del pannello che gestisce API esposte tramite la Gateway API di Kube
 
 ## Language
 
-Nell'interfaccia, in inglese: API, Backend, Consumer, Key, Access, Draft (Bozza), Deploy, Withdraw (Ritiro), Pending changes (Modifiche in sospeso), Discard changes (Annulla modifiche), Waiting (In attesa), Withdrawing (Ritiro in corso), Revoking (Revoca in corso), Ready (Pronta), Error (Errore), Protected (Protetta), Public (Pubblica), History (Storico).
+Nell'interfaccia, in inglese: API, Backend, Consumer, Key, Access, Draft (Bozza), Deploy, Withdraw (Ritiro), Pending changes (Modifiche in sospeso), Discard changes (Annulla modifiche), Duplicate (Duplica), Waiting (In attesa), Withdrawing (Ritiro in corso), Revoking (Revoca in corso), Expired (Scaduta), Replace (Sostituisci), Ready (Pronta), Error (Errore), Protected (Protetta), Public (Pubblica), Warning (Avviso), History (Storico).
 
 **API**:
 Un host più un prefisso di percorso, esposto su un Gateway, che inoltra a un solo Backend. È Protetta o Pubblica.
@@ -24,6 +24,10 @@ _Avoid_: pubblicare (confonde con API Pubblica)
 **Ritiro**:
 L'azione con cui l'Operatore toglie dall'esposizione un'API Deployata, che torna in Bozza.
 _Avoid_: spegnere, disattivare
+
+**Duplicazione**:
+L'azione con cui l'Operatore crea una nuova Bozza dalle impostazioni salvate di un'altra API. La nuova è sempre Protetta, senza prefisso di percorso e senza Accessi, e da quel momento le due API sono indipendenti. Nell'interfaccia: Duplicate.
+_Avoid_: clone, copia, modello
 
 **Versione**:
 Una rotta di un'API con la sua policy e le sue Chiavi. Un Deploy che cambia Gateway, host o prefisso ne scrive una nuova accanto alla precedente: la precedente continua a rispondere (è il suo indirizzo precedente) finché la nuova non è verificata, poi viene rimossa. Un Deploy che cambia solo altro, protezione compresa, aggiorna l'unica versione.
@@ -66,6 +70,14 @@ _Avoid_: aperta
 La persona che usa il pannello e configura API, Consumatori e chiavi.
 _Avoid_: utente, amministratore, cliente
 
+**Richiesta di prova**:
+Una richiesta che l'Operatore invia dal pannello a un'API Deployata, nella sua configurazione attiva, per vederne la risposta. Raggiunge il Backend vero. Nell'interfaccia: Test request.
+_Avoid_: prova senza Chiave (è il controllo automatico di Varco), simulazione
+
+**Avviso**:
+Qualcosa da guardare su un'API Deployata o su una Chiave, per esempio un Backend senza endpoint pronti, un Certificato dell'host o una Chiave che sta per scadere. Non cambia mai lo stato: un'API Pronta resta Pronta.
+_Avoid_: errore (è uno stato), allarme
+
 **Storico**:
 L'elenco delle azioni compiute dal pannello e dei login, con il loro autore. Non comprende le modifiche fatte fuori dal pannello.
 _Avoid_: audit log (confonde con quello del cluster)
@@ -75,8 +87,16 @@ Un'applicazione che chiama le API con una chiave e non entra nel pannello.
 _Avoid_: client, utente, cliente
 
 **Chiave**:
-La credenziale con cui un Consumatore si fa riconoscere. Un Consumatore può averne più di una. Si può solo revocare, non riattivare; la revoca è compiuta quando la Chiave non è più accettata.
+La credenziale con cui un Consumatore si fa riconoscere. Un Consumatore può averne più di una. Si può solo revocare, non riattivare; la revoca è compiuta quando la Chiave non è più accettata. Può avere una Scadenza.
 _Avoid_: token, password
+
+**Scadenza**:
+Il momento, facoltativo, da cui una Chiave non è più accettata. Si può aggiungere o anticipare, mai rimandare o togliere. Una Chiave Scaduta resta nell'elenco finché qualcuno non la rimuove, e non torna mai valida.
+_Avoid_: revoca (è l'azione di una persona)
+
+**Sostituzione**:
+L'azione con cui si crea una nuova Chiave al posto di un'altra dello stesso Consumatore. Funzionano entrambe finché la vecchia non è revocata o non scade. Nell'interfaccia: Replace.
+_Avoid_: rotazione, rinnovo (la vecchia Chiave non si prolunga)
 
 **Accesso**:
 Il permesso dato a un Consumatore di chiamare una specifica API.
@@ -94,4 +114,4 @@ _Avoid_: ticket, ordine
 La persona a cui appartiene un Consumatore ottenuto con una Richiesta di accesso. Gestisce le Chiavi di quel Consumatore e di nessun altro. Un Consumatore creato da un Operatore non ha proprietario.
 
 **Tetto di Chiavi**:
-Il numero massimo di Chiavi di un Consumatore che ha un proprietario, senza contare quelle revocate o in revoca (così la nuova si crea prima di revocare la vecchia): 5 per predefinizione, e l'Operatore può alzarlo per un singolo Consumatore.
+Il numero massimo di Chiavi di un Consumatore che ha un proprietario, senza contare quelle revocate, in revoca o Scadute (così la nuova si crea prima di revocare la vecchia): 5 per predefinizione, e l'Operatore può alzarlo per un singolo Consumatore.

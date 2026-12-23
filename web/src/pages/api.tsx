@@ -15,6 +15,10 @@ import { DeployButton } from "@/apis/deploy-actions";
 import { forgetEdit } from "@/apis/kept-edits";
 import { LeaveGuard } from "@/apis/leave-guard";
 import { isStopped } from "@/apis/list";
+import { DuplicateApi } from "@/apis/duplicate-api";
+import { ApiNotices, DeployNotes } from "@/apis/notices";
+import { TestView } from "@/apis/test-request";
+import { TrafficView } from "@/apis/traffic";
 import { DeployFailure, Overview } from "@/apis/overview";
 import { sentenceOf } from "@/apis/sentence";
 import { useView } from "@/apis/view";
@@ -183,14 +187,18 @@ function ApiScreen({ apiName, user }: { apiName: string; user: string }) {
         );
       case "advanced":
         return <YamlView api={api} />;
+      case "test":
+        return <TestView api={api} gateways={gateways.data} />;
+      case "traffic":
+        return <TrafficView api={api} />;
     }
   }
 
   // Deploy is offered where there is something to deploy; for an API that was
   // stopped it is the second step of the way back, further down.
-  const toDeploy =
-    (!api.deployed || api.pendingChanges || api.status === "error") &&
-    !isStopped(api);
+  const deployable =
+    !api.deployed || api.pendingChanges || api.status === "error";
+  const toDeploy = deployable && !isStopped(api);
 
   return (
     <Page
@@ -201,7 +209,11 @@ function ApiScreen({ apiName, user }: { apiName: string; user: string }) {
           ? api.deployed
             ? "You are editing a draft. The live API stays as it is until you deploy."
             : "You are editing a draft. Nothing is exposed until you deploy."
-          : sentenceOf(api, outdated)
+          : view === "test"
+            ? "Sent from Varco to the Gateway. This does not check your DNS or anything in front of the Gateway."
+            : view === "traffic"
+              ? "What the Gateway counted, read from Prometheus."
+              : sentenceOf(api, outdated)
       }
       actions={
         view === "overview" ? (
@@ -210,6 +222,16 @@ function ApiScreen({ apiName, user }: { apiName: string; user: string }) {
             aria-label="Actions"
             className="flex flex-wrap gap-2"
           >
+            {api.deployed && (
+              <>
+                <Button asChild variant="outline">
+                  <Link to={{ search: "?tab=traffic" }}>Traffic</Link>
+                </Button>
+                <Button asChild variant="outline">
+                  <Link to={{ search: "?tab=test" }}>Test</Link>
+                </Button>
+              </>
+            )}
             <Button asChild variant="outline">
               <Link to={{ search: "?tab=configuration" }}>
                 {canEdit ? "Edit" : "See the settings"}
@@ -264,6 +286,10 @@ function ApiScreen({ apiName, user }: { apiName: string; user: string }) {
       )}
       <DeployFailure api={api} deploy={deploy} />
       <WithdrawDialog api={api} flow={withdraw} />
+      {view === "overview" && <ApiNotices api={api} />}
+      {(view === "overview" || view === "configuration") && deployable && (
+        <DeployNotes api={api} />
+      )}
       {view === "configuration" && (
         <AddressChangePanel
           api={api}
@@ -283,6 +309,7 @@ function ApiScreen({ apiName, user }: { apiName: string; user: string }) {
               History of this API
             </Link>
           </Button>
+          <DuplicateApi api={api} unsaved={form.edit !== null} />
           <span aria-hidden className="flex-1" />
           {api.status && <WithdrawButton api={api} flow={withdraw} />}
           <DeleteApi api={api} gone={isMissing(error)} />

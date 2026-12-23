@@ -26,5 +26,6 @@ export function capabilitiesFor(
     externalBackends: all.some((item) => item.externalBackends),
     rateLimitUnits: [...new Set(all.flatMap((item) => item.rateLimitUnits))],
     rateLimitPerReplica: all.some((item) => item.rateLimitPerReplica),
+    trafficMetrics: all.some((item) => item.trafficMetrics),
   };
 }

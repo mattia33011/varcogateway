@@ -49,6 +49,8 @@ const screens = [
   ["an API in error", "/apis/payments", "payments"],
   ["the configuration", "/apis/orders?tab=configuration", "orders"],
   ["the YAML", "/apis/orders?tab=advanced", "orders"],
+  ["a test request", "/apis/orders?tab=test", "orders"],
+  ["the traffic", "/apis/orders?tab=traffic", "orders"],
   ["the Consumer list", "/consumers", "Consumers"],
   ["a Consumer", "/consumers/web-shop", "web-shop"],
   ["the History", "/history", "History"],

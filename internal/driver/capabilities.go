@@ -6,6 +6,7 @@ package driver
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 )
@@ -34,6 +35,30 @@ type Capabilities struct {
 	// body: a backend answers 429 as well, and a route that is open to it must
 	// not be left in place for that.
 	ThrottleBody string
+	// Traffic names the metrics that tell the traffic of a route, nil when the
+	// implementation has none that Varco can read.
+	Traffic *TrafficMetrics
+}
+
+// TrafficMetrics are the metrics of an implementation, as Prometheus holds them.
+type TrafficMetrics struct {
+	// Requests is a counter, Duration a histogram in seconds, both with these
+	// labels: the route and the Gateway as namespace/name, the status, and the
+	// reason of the answer.
+	Requests, Duration                                 string
+	RouteLabel, GatewayLabel, StatusLabel, ReasonLabel string
+	// Answered is the reason of what the backend answered itself.
+	Answered string
+	// RefusedKey and RefusedRateLimit are those of what the Gateway refused.
+	RefusedKey, RefusedRateLimit string
+	// NotReached are those of requests that got no answer from the backend.
+	NotReached []string
+}
+
+// BackendFailed tells whether a request ended with an error of the backend: it
+// answered a 5xx, or was not reached.
+func (m *TrafficMetrics) BackendFailed(reason, status string) bool {
+	return slices.Contains(m.NotReached, reason) || reason == m.Answered && strings.HasPrefix(status, "5")
 }
 
 // Missing returns a reason for every setting of the exposure that needs

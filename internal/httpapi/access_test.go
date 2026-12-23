@@ -43,7 +43,7 @@ func TestMe(t *testing.T) {
 
 	_, got := me(t, h)
 	if got.User != "oidc:editor@example.com" || !slices.Equal(got.Groups, []string{"oidc:editors"}) ||
-		!got.CanEnter || got.Level != Operator || len(got.Actions) != 12 {
+		!got.CanEnter || got.Level != Operator || len(got.Actions) != 13 {
 		t.Errorf("editor = %+v", got)
 	}
 

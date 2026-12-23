@@ -3,7 +3,11 @@
 
 package v1alpha1
 
-import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+import (
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
 
 // KeySpec identifies a credential without holding it. The value of a key is
 // never stored.
@@ -29,12 +33,22 @@ type KeySpec struct {
 	// +kubebuilder:validation:MaxLength=1024
 	// +optional
 	CreatedBy string `json:"createdBy,omitempty"`
+	// ExpiresAt is when the key stops being accepted. It can be added or brought
+	// forward, never postponed or taken away. Absent means no expiry.
+	//
+	// +optional
+	ExpiresAt *metav1.Time `json:"expiresAt,omitempty"`
+	// Replaces is the name of the key this one was made in the place of.
+	//
+	// +kubebuilder:validation:MaxLength=253
+	// +optional
+	Replaces string `json:"replaces,omitempty"`
 }
 
 // KeyState tells whether a key is accepted by the deployed protected APIs of its
 // Consumer.
 //
-// +kubebuilder:validation:Enum=waiting;active;error;revoking
+// +kubebuilder:validation:Enum=waiting;active;error;revoking;expired
 type KeyState string
 
 // The states of a key.
@@ -43,6 +57,8 @@ const (
 	KeyStateActive   KeyState = "active"
 	KeyStateError    KeyState = "error"
 	KeyStateRevoking KeyState = "revoking"
+	// KeyStateExpired is final: no Gateway accepts the key any more.
+	KeyStateExpired KeyState = "expired"
 )
 
 // KeyStatus is what the controller observed.
@@ -55,8 +71,8 @@ type KeyStatus struct {
 	Reason *Reason `json:"reason,omitempty"`
 }
 
-// Key is a credential of a Consumer. It can be revoked, by deleting it, but not
-// changed.
+// Key is a credential of a Consumer. It can be revoked, by deleting it, and its
+// expiry can be brought forward: nothing else of it can be changed.
 //
 // +kubebuilder:object:root=true
 // +kubebuilder:resource:scope=Namespaced
@@ -65,16 +81,26 @@ type KeyStatus struct {
 // +kubebuilder:printcolumn:name="Consumer",type=string,JSONPath=`.spec.consumerName`
 // +kubebuilder:printcolumn:name="Prefix",type=string,JSONPath=`.spec.prefix`
 // +kubebuilder:printcolumn:name="State",type=string,JSONPath=`.status.state`
+// +kubebuilder:printcolumn:name="Expires",type=string,format=date-time,JSONPath=`.spec.expiresAt`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 type Key struct {
 	metav1.TypeMeta `json:",inline"`
 	// +optional
 	metav1.ObjectMeta `json:"metadata,omitzero"`
 
-	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="a key cannot be changed"
+	// +kubebuilder:validation:XValidation:rule="self.consumerName == oldSelf.consumerName && self.hash == oldSelf.hash && self.prefix == oldSelf.prefix",message="a key cannot be changed"
+	// +kubebuilder:validation:XValidation:rule="has(self.note) == has(oldSelf.note) && (!has(self.note) || self.note == oldSelf.note)",message="a key cannot be changed"
+	// +kubebuilder:validation:XValidation:rule="has(self.createdBy) == has(oldSelf.createdBy) && (!has(self.createdBy) || self.createdBy == oldSelf.createdBy)",message="a key cannot be changed"
+	// +kubebuilder:validation:XValidation:rule="has(self.replaces) == has(oldSelf.replaces) && (!has(self.replaces) || self.replaces == oldSelf.replaces)",message="a key cannot be changed"
+	// +kubebuilder:validation:XValidation:rule="!has(oldSelf.expiresAt) || (has(self.expiresAt) && self.expiresAt <= oldSelf.expiresAt)",message="the expiry of a key can only be brought forward"
 	Spec KeySpec `json:"spec"`
 	// +optional
 	Status KeyStatus `json:"status,omitzero"`
+}
+
+// Expired tells whether the expiry of a key has passed.
+func (k *Key) Expired(now time.Time) bool {
+	return k.Spec.ExpiresAt != nil && !now.Before(k.Spec.ExpiresAt.Time)
 }
 
 // KeyList is a list of Keys.

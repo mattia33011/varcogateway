@@ -1,4 +1,8 @@
 {{- $secretFile := .Values.config.oidc.clientSecretFile -}}
+{{- $tokenFile := "" -}}
+{{- if .Values.prometheusToken.name -}}
+{{- $tokenFile = required "prometheusToken needs config.prometheus.tokenFile: where the token is mounted" (dig "prometheus" "tokenFile" "" .Values.config) -}}
+{{- end -}}
 {{- $databaseDir := dir .Values.config.database.path -}}
 apiVersion: apps/v1
 kind: Deployment
@@ -46,6 +50,10 @@ spec:
           ports:
             - name: http
               containerPort: {{ include "varco.port" . }}
+            {{- if .Values.metrics.enabled }}
+            - name: metrics
+              containerPort: {{ .Values.metrics.port }}
+            {{- end }}
           livenessProbe:
             httpGet: {path: /healthz, port: http}
             periodSeconds: 20
@@ -76,6 +84,12 @@ spec:
             - name: oidc-client-secret
               mountPath: {{ dir $secretFile }}
               readOnly: true
+            {{- if .Values.prometheusToken.name }}
+            # A directory, not a subPath: a token that is rotated is seen.
+            - name: prometheus-token
+              mountPath: {{ dir $tokenFile }}
+              readOnly: true
+            {{- end }}
             - name: data
               mountPath: {{ $databaseDir }}
             # Scratch space, for the read-only root file system.
@@ -92,6 +106,15 @@ spec:
             items:
               - key: {{ .Values.oidcClientSecret.key }}
                 path: {{ base $secretFile }}
+        {{- if .Values.prometheusToken.name }}
+        - name: prometheus-token
+          secret:
+            secretName: {{ .Values.prometheusToken.name }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.prometheusToken.key }}
+                path: {{ base $tokenFile }}
+        {{- end }}
         - name: data
           persistentVolumeClaim:
             claimName: {{ include "varco.claim" . }}

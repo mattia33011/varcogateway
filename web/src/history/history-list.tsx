@@ -59,6 +59,20 @@ function sentence(entry: Entry): ReactNode {
           {what} was created by {who}
         </>
       );
+    case "api.duplicate":
+      return (
+        <>
+          {what} was created from {whose} by {who}
+        </>
+      );
+    case "api.test":
+      return (
+        <>
+          A test request {entry.method && <code>{entry.method}</code>} was sent
+          to {what} by {who}
+          {entry.status !== undefined && `, answered ${entry.status}`}
+        </>
+      );
     case "api.saveDraft":
       return (
         <>
@@ -118,6 +132,18 @@ function sentence(entry: Entry): ReactNode {
       return (
         <>
           The Key {what} of {whose} was revoked by {who}
+        </>
+      );
+    case "key.replace":
+      return (
+        <>
+          The Key {what} of {whose} was replaced by {who}
+        </>
+      );
+    case "key.changeExpiry":
+      return (
+        <>
+          The expiry of the Key {what} of {whose} was changed by {who}
         </>
       );
     case "request.create":

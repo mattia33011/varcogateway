@@ -23,14 +23,14 @@ Prerequisites, which the chart does not install:
 kubectl create namespace apim
 kubectl -n apim create secret generic varco-oidc --from-file=clientSecret=./oidc-client-secret
 
-helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.3.0 -n apim -f values.yaml
+helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.4.0 -n apim -f values.yaml
 ```
 
 Or from the Helm repository, with the same chart:
 
 ```sh
 helm repo add varcogateway https://mattia33011.github.io/varcogateway
-helm install varco varcogateway/varco --version 0.3.0 -n apim -f values.yaml
+helm install varco varcogateway/varco --version 0.4.0 -n apim -f values.yaml
 ```
 
 The chart is published by the release; until then use the directory
@@ -94,10 +94,20 @@ APIs that a Developer sees is kept for `config.permissions.listCacheSeconds`.
 | `config.oidc.clientSecretFile` | `/etc/varco/secrets/oidc-client-secret` | The Secret is mounted on its directory, with this file name. |
 | `config.requests.maxPending` | `10` | How many access requests a person may have pending at once: at least 1. Beyond that a new request is refused (`requestLimitReached`) until one is decided or withdrawn. |
 | `config.keys.defaultLimit` | `5` | How many Keys a Consumer with an owner may hold when it sets no limit of its own: at least 1. Revoked Keys and those being revoked do not count. Beyond that creating a Key is refused (`keyLimitReached`). |
+| `config.keys.maxLifetimeDays` | `0` | The longest life of a Key made in the panel, which then needs an expiry. `0`: no maximum, and the expiry is optional. Keys that exist already are not touched. |
+| `config.prometheus.url` | none | The Prometheus that scrapes the Gateways, for the **Traffic** tab of an API. Varco discovers none, and works in full without one. |
+| `config.prometheus.tokenFile` | none | File of a bearer token, read at every query. Set it with `prometheusToken`, for example `/etc/varco/prometheus/token`. |
+| `config.prometheus.caBundle` | none | PEM bundle of a private authority, for an `https` address. |
 | `config.permissions.listCacheSeconds` | `30` | How long the list of APIs that a Developer sees is kept for each person: from 0 (no cache) to 300. A permission taken away shows for at most this long in the list; opening an API and every action are checked live. |
 | `config.database.path` | `/var/lib/varco/varco.db` | The volume is mounted on its directory. |
 | `oidcClientSecret.name` | required | Existing Secret with the client secret of the provider. Never in values. |
 | `oidcClientSecret.key` | `clientSecret` | Key of that Secret. |
+| `prometheusToken.name`, `prometheusToken.key` | none, `token` | Existing Secret with the bearer token of Prometheus, mounted on the directory of `config.prometheus.tokenFile`. |
+| `metrics.enabled` | `false` | Opens `/metrics` on a port and a ClusterIP Service (`<name>-metrics`) of its own. **It has no authentication and tells the names of APIs and hosts**: limit who reaches it with a NetworkPolicy if that matters. |
+| `metrics.port` | `9090` | Not the port of the panel. |
+| `metrics.serviceMonitor.enabled` | `false` | A `ServiceMonitor` for the Prometheus operator, whose definitions must be installed. `interval` (`30s`) and `labels` are its own. |
+| `grafana.dashboard.enabled` | `false` | The dashboard in a ConfigMap, for the sidecar of Grafana. |
+| `grafana.dashboard.labels` | `grafana_dashboard: "1"` | The labels that the sidecar looks for. |
 | `image.repository` | `ghcr.io/mattia33011/varco` | A default: the one the release publishes. Override it for another registry. |
 | `image.tag` | the chart `appVersion` | |
 | `image.pullPolicy` | `IfNotPresent` | |
@@ -139,19 +149,20 @@ Role `<name>` in the **release namespace**:
 |---|---|
 | `apis`: get, list, watch, create, update, patch, delete | The panel creates, saves, deploys and deletes (`create`, `update`, `delete`); the controller watches, patches the finalizer `varcogateway.dev/exposure` and `spec.access` (cascade of a Consumer); `patch` also writes the annotation of the last author before a delete. |
 | `apis/status`, `keys/status`: update | The controller writes the status of an Api and of a Key. |
-| `keys`: get, list, watch, create, patch, delete | The panel creates and deletes them; the controller watches them, patches their finalizers and deletes the Keys of a deleted Consumer. Nothing updates them. |
+| `keys`: get, list, watch, create, update, patch, delete | The panel creates and deletes them, and brings their expiry forward (`update`: the definition refuses any other change); the controller watches them, patches their finalizers and deletes the Keys of a deleted Consumer. |
 | `consumers`: get, list, watch, create, update, patch, delete | As Keys, and `update`: the panel changes the owner and the limit of Keys of a Consumer. |
 | `accessrequests`: get, list, watch, create, update, delete; `accessrequests/status`: get, update | The panel creates and decides the requests; the controller applies the decision, closes a request whose API is gone and deletes the decided ones after `config.requests.retentionDays`. |
 | `httproutes`, `listenersets` (Gateway API): get, list, watch, create, update, delete | What the controller generates for an Api (#6, #7). No `patch`: they carry no finalizer. |
 | `agentgatewaypolicies`, `agentgatewaybackends` (agentgateway.dev): get, list, watch, create, update, patch, delete | Policies of the driver, and the backend of a route to an external host; they carry a finalizer. |
 | `configmaps`: get, list, watch, create, update, patch, delete | The ConfigMap with the hashes of Keys of a route, with a finalizer. `resourceNames` cannot restrict `create`, so it covers every ConfigMap of the namespace. |
 | `services`: get, list | Check before a deploy and suggestions (#16, #17), when the release namespace is a backend namespace. |
+| `endpointslices` (`discovery.k8s.io`): list | Whether a backend has a ready endpoint, when the release namespace is a backend namespace. |
 
 Role `<name>` in each **Gateway namespace** (read only): `gateways`: get, named
 (`resourceNames` are the configured Gateways); `agentgatewaypolicies`: list,
 watch (policies of others that can prevail, #9; the controller does not start
-without it). In each **backend namespace**: `services`: get, list; `referencegrants`:
-list (Varco never writes one, it tells you what to apply).
+without it). In each **backend namespace**: `services`: get, list; `endpointslices`:
+list; `referencegrants`: list (Varco never writes one, it tells you what to apply).
 
 ClusterRole `<name>-<namespace>` (what no namespace can hold):
 
@@ -169,6 +180,46 @@ namespaces) because the namespaces a Gateway admits are not known from `config`;
 the controller watches the kinds of every driver compiled in when the cluster serves
 them. `apis/finalizers` is not needed: generated resources are owned without
 `blockOwnerDeletion`.
+
+## Metrics and dashboard
+
+With `metrics.enabled`, Varco exposes to Prometheus:
+
+| Metric | Labels |
+|---|---|
+| `varco_build_info` | `version` |
+| `varco_api_state` | `api`, `state`, `reason`: 1 for the state the API is in |
+| `varco_api_backend_ready` | `api`: 1 or 0, absent when the backend is not checked |
+| `varco_certificate_expiry_timestamp_seconds` | `host` |
+| `varco_keys` | `state` |
+| `varco_keys_expiring_soon` | none: Keys about to expire that were not replaced |
+| `varco_access_requests` | `state` |
+| `controller_runtime_*` | those of the library |
+
+What cannot be read from the cluster is left out, never repeated from before.
+The chart has no alert rules, because the thresholds are yours. Some to start
+from:
+
+```yaml
+groups:
+  - name: varco
+    rules:
+      - alert: VarcoApiInError
+        expr: sum by (api, reason) (varco_api_state{state="error"}) > 0
+        for: 5m
+      - alert: VarcoBackendWithoutEndpoints
+        expr: varco_api_backend_ready == 0
+        for: 5m
+      - alert: VarcoCertificateExpiring
+        expr: varco_certificate_expiry_timestamp_seconds - time() < 7 * 86400
+      - alert: VarcoKeysExpiring
+        expr: varco_keys_expiring_soon > 0
+        for: 1h
+```
+
+`dashboards/varco.json` is a dashboard for Grafana: import it by hand, or set
+`grafana.dashboard.enabled`. Its traffic is that measured by agentgateway, so
+Prometheus must scrape the pods of the Gateways too.
 
 ## Upgrade
 

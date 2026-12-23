@@ -2,7 +2,7 @@
 # a registry that need a pull secret.
 config:
   publicURL: https://varco.example.com
-  listenAddress: ":9090"
+  listenAddress: ":9000"
   backendNamespaces: [shop, billing]
   oidc:
     issuerURL: https://id.example.com
@@ -13,6 +13,11 @@ config:
     retentionDays: 30
   requests:
     maxPending: 4
+  keys:
+    maxLifetimeDays: 90
+  prometheus:
+    url: https://prometheus.example.com/base
+    tokenFile: /etc/varco/prometheus/token
   gatewayClasses:
     - name: agentgateway
       driver: agentgateway
@@ -54,6 +59,16 @@ imagePullSecrets:
 oidcClientSecret:
   name: varco-oidc
   key: secret
+prometheusToken:
+  name: prometheus-token
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    labels: {release: prometheus}
+grafana:
+  dashboard:
+    enabled: true
 persistence:
   existingClaim: varco-data
 resources:
