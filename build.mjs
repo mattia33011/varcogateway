@@ -23,6 +23,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolvePath(process.env.VARCO_DIR ?? join(here, "varco"));
 const dist = join(here, "dist");
 const github = "https://github.com/mattia33011/varcogateway";
+// Where the site is served: search engines want whole addresses.
+const site = "https://mattia33011.github.io/varcogateway/";
 // The version of the documentation, for the links to its files on GitHub.
 const ref = process.env.DOCS_REF ?? "main";
 
@@ -86,6 +88,7 @@ function readPages() {
       const all = files.get(page.file);
       const sections = page.section === undefined ? all : all.filter((s) => s.title === page.section);
       if (!sections.length) throw new Error(`${page.file} has no section "${page.section}"`);
+      if (!page.head || !page.description) throw new Error(`${page.slug} lacks its head or description in pages.mjs`);
       return { ...page, group: group.title, title: page.title ?? page.section, sections };
     }),
   );
@@ -195,7 +198,18 @@ export function build() {
       `docs/${page.slug}/index.html`,
       fill(template, {
         root: "../../",
+        site,
+        url: `${site}docs/${page.slug}/`,
         title: escape(page.title),
+        head: escape(page.head),
+        description: escape(page.description),
+        breadcrumbs: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          itemListElement: [["Varco", site], ["Documentation", `${site}docs/${pages[0].slug}/`], [page.title, `${site}docs/${page.slug}/`]]
+            .slice(0, page === pages[0] ? 2 : 3)
+            .map(([name, item], n) => ({ "@type": "ListItem", position: n + 1, name, item })),
+        }).replace(/</g, "\\u003c"),
         version: ref === "main" ? "Unreleased" : `Version ${escape(ref.replace(/^v/, ""))}`,
         nav,
         body,
@@ -208,8 +222,13 @@ export function build() {
     );
   });
   write("docs/search.json", JSON.stringify(pages.flatMap(searchEntries)));
-  write("docs/index.html", `<!doctype html><html lang="en"><meta charset="utf-8"><title>Varco docs</title><meta http-equiv="refresh" content="0; url=${pages[0].slug}/"><a href="${pages[0].slug}/">Varco docs</a></html>\n`);
+  write("docs/index.html", `<!doctype html><html lang="en"><meta charset="utf-8"><title>Varco docs</title><link rel="canonical" href="${site}docs/${pages[0].slug}/"><meta http-equiv="refresh" content="0; url=${pages[0].slug}/"><a href="${pages[0].slug}/">Varco docs</a></html>\n`);
   write("index.html", src("index.html"));
+  // GitHub Pages serves it at any address that is not there: its links are whole.
+  write("404.html", fill(src("404.html"), { site }));
+  const addresses = [site, ...pages.map((page) => `${site}docs/${page.slug}/`)];
+  write("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${addresses.map((a) => `  <url><loc>${a}</loc></url>\n`).join("")}</urlset>\n`);
+  cpSync(join(here, "src/og.png"), join(dist, "assets/og.png"));
   for (const name of ["style.css", "site.js"]) write(`assets/${name}`, src(name));
   cpSync(join(repo, "web/public/favicon.svg"), join(dist, "assets/favicon.svg"));
   for (const font of ["inter", "jetbrains-mono", "space-grotesk"]) {
