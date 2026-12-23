@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Builds the website into dist/: the landing page (src/index.html) and the
-// documentation, made from the Markdown of the branch main (pages.mjs). Links are
-// relative, so the site works under any path. VARCO_DIR is a checkout of main; by
+// documentation, made from the Markdown of the repository (pages.mjs). Links are
+// relative, so the site works under any path. VARCO_DIR is a checkout of a version of Varco; by
 // default the folder varco/ next to this file.
 //
 //   node build.mjs           build once
@@ -23,6 +23,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolvePath(process.env.VARCO_DIR ?? join(here, "varco"));
 const dist = join(here, "dist");
 const github = "https://github.com/mattia33011/varcogateway";
+// The version of the documentation, for the links to its files on GitHub.
+const ref = process.env.DOCS_REF ?? "main";
 
 if (!existsSync(join(repo, "README.md"))) {
   console.error(`No checkout of main in ${repo}: set VARCO_DIR to one.`);
@@ -109,7 +111,7 @@ function resolve(href, page, pages) {
     const top = !anchor || (target.section !== undefined && target.sections[0].anchors[0] === anchor);
     return target === page && !top ? `#${anchor}` : `../${target.slug}/${top ? "" : `#${anchor}`}`;
   }
-  return `${github}/blob/main/${file}${anchor ? `#${anchor}` : ""}`;
+  return `${github}/blob/${ref}/${file}${anchor ? `#${anchor}` : ""}`;
 }
 
 function renderPage(page, pages) {
@@ -174,7 +176,7 @@ export function build() {
         contents: contents.length > 1
           ? `<nav class="contents" aria-label="On this page"><p>On this page</p><ul>${contents.map((c) => `<li><a href="#${c.id}">${escape(c.text)}</a></li>`).join("")}</ul></nav>`
           : "",
-        source: `${github}/blob/main/${page.file}`,
+        source: `${github}/blob/${ref}/${page.file}`,
         steps: step(pages[i - 1], "Previous", "previous") + step(pages[i + 1], "Next", "next"),
       }),
     );

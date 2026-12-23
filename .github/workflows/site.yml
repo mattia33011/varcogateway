@@ -1,13 +1,10 @@
 # Copyright Mattia Iaria
 # SPDX-License-Identifier: Apache-2.0
 
-# The website of Varco. This branch holds the website alone; the documentation is
-# the Markdown of `main`. A push here builds it and publishes it to the branch
-# `release`, next to the packages and the index of the Helm repository, which are
-# never touched. GitHub Pages serves that branch.
-#
-# After a change of the documentation in `main`, run the last run again: it reads
-# `main` as it is then.
+# The website of Varco. A push to this branch builds it and publishes it to the
+# branch `release`, which GitHub Pages serves (publish.sh). A stable release of
+# Varco does the same, from release.yml of main, with the documentation of the new
+# version.
 name: Website
 
 on:
@@ -30,43 +27,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: The documentation, from main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          path: varco
-          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-      - run: npm ci && npm run build
-      - name: Push to the branch release
+      - run: ./publish.sh
         env:
           TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-        run: |
-          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          echo "::add-mask::$auth"
-          git config --global http.https://github.com/.extraheader "Authorization: basic $auth"
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # A release may push to the same branch meanwhile: start again from what it left.
-          for attempt in 1 2 3; do
-            branch=$(mktemp -d)
-            if git ls-remote --exit-code --heads "https://github.com/$REPOSITORY" release >/dev/null; then
-              git clone --quiet --depth 1 --branch release "https://github.com/$REPOSITORY" "$branch"
-              # The pages of the website before this one. The Helm repository stays.
-              git -C "$branch" rm -r --quiet --ignore-unmatch docs assets
-            else
-              git init --quiet --initial-branch release "$branch"
-              git -C "$branch" remote add origin "https://github.com/$REPOSITORY"
-            fi
-            cp -R dist/. "$branch/"
-            touch "$branch/.nojekyll"
-            git -C "$branch" add -A
-            if git -C "$branch" diff --cached --quiet; then echo "The website has not changed."; exit 0; fi
-            git -C "$branch" commit --quiet -m "Website of ${GITHUB_SHA::7}"
-            if git -C "$branch" push origin release; then exit 0; fi
-            sleep $((attempt * 5))
-          done
-          echo "::error::The branch release could not be pushed"; exit 1
