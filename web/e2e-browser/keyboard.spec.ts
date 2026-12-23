@@ -115,7 +115,10 @@ test.describe("keyboard only", () => {
 
     // Deploy.
     await press(page, page.getByRole("button", { name: "Deploy" }).first());
-    await press(page, page.getByRole("link", { name: "Close", exact: true }));
+    // The page of the API follows by itself, and says how the deploy goes.
+    await expect(
+      page.getByRole("heading", { level: 1, name: "bookings" }),
+    ).toBeFocused();
     await expect(page.getByText(/^Ready\./)).toBeVisible({ timeout: 15_000 });
 
     // Add a Key: it creates a Consumer with the first key, shown once.

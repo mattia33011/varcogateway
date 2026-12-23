@@ -1,6 +1,7 @@
 // Copyright Mattia Iaria
 // SPDX-License-Identifier: Apache-2.0
 
+import { useEffect, useRef } from "react";
 import { useMutation } from "@tanstack/react-query";
 
 import { api, body } from "@/api/client";
@@ -10,8 +11,14 @@ import { useWrites } from "@/apis/writes";
 /**
  * Deploy and discard. Both carry the revision of the draft that was on screen:
  * what changed since is refused, not deployed or thrown away unseen.
+ * `onDeployed` hears of a deploy that was accepted while the page is still open.
  */
-export function useDeploy(apiName: string) {
+export function useDeploy(apiName: string, onDeployed: () => void) {
+  // The one of the page as it is when the answer comes, not at the click.
+  const latest = useRef(onDeployed);
+  useEffect(() => {
+    latest.current = onDeployed;
+  });
   const writes = useWrites(apiName);
   const params = { path: { apiName } };
 
@@ -42,7 +49,11 @@ export function useDeploy(apiName: string) {
       }
       deploy.reset();
       discard.reset();
-      (action === "deploy" ? deploy : discard).mutate(draftRevision);
+      if (action === "deploy") {
+        deploy.mutate(draftRevision, { onSuccess: () => latest.current() });
+      } else {
+        discard.mutate(draftRevision);
+      }
     },
   };
 }
