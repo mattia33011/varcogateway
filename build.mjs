@@ -73,11 +73,15 @@ function parse(file) {
   return sections;
 }
 
+function has({ file, section }) {
+  return existsSync(join(repo, file)) && (section === undefined || parse(file).some((s) => s.title === section));
+}
+
 function readPages() {
   const files = new Map();
   const pages = groups.flatMap((group) =>
-    // A page of a file that older versions do not have says since which one it is there.
-    group.pages.filter((page) => !page.since || existsSync(join(repo, page.file))).map((page) => {
+    // A page that older versions do not have, for its file or its section, says since which one it is there.
+    group.pages.filter((page) => !page.since || has(page)).map((page) => {
       if (!files.has(page.file)) files.set(page.file, parse(page.file));
       const all = files.get(page.file);
       const sections = page.section === undefined ? all : all.filter((s) => s.title === page.section);

@@ -4,7 +4,7 @@
 // The pages of the documentation. `file` is a Markdown file of the repository;
 // `section` is one of its second-level headings (`""` is the text before the
 // first one), and without it the page is the whole file. `since` is the version that
-// brought the file: the site of an older one is built without the page.
+// brought the file or the section: the site of an older one is built without the page.
 export const groups = [
   {
     title: "Get started",
@@ -23,6 +23,7 @@ export const groups = [
       { slug: "consumers-and-keys", file: "docs/using-varco.md", section: "Consumers and Keys" },
       { slug: "access-requests", file: "docs/using-varco.md", section: "Access requests" },
       { slug: "gitops", file: "docs/using-varco.md", section: "kubectl and GitOps" },
+      { slug: "ai-assistant", file: "docs/using-varco.md", section: "From an AI assistant", since: "0.3.0" },
       { slug: "troubleshooting", file: "docs/using-varco.md", section: "Troubleshooting" },
     ],
   },
@@ -48,4 +49,4 @@ export const groups = [
 
 // Second-level headings left out on purpose. Any other heading that no page
 // shows fails the build, so a new section cannot go missing.
-export const skipped = { "README.md": ["More documentation"] };
+export const skipped = { "README.md": ["More documentation", "Manage it from an AI assistant"] };

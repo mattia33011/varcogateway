@@ -14,7 +14,7 @@
 <div class="mint">
 <header class="top wrap">
 <a class="brand" href="./"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
-<nav aria-label="Main"><a href="#how">How it works</a><a href="docs/introduction/">Docs</a><a href="#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a></nav>
+<nav aria-label="Main"><a href="#how">How it works</a><a href="#ask">AI skill</a><a href="docs/introduction/">Docs</a><a class="wide" href="#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a></nav>
 </header>
 </div>
 <main id="content">
@@ -149,6 +149,37 @@ spec:
 NAME     STATE   PROTECTION   HOST               PATH
 orders   <b>ready</b>   protected    api.example.test   /orders</pre>
 </div>
+</section>
+
+<section class="wrap ask" id="ask">
+<div class="lead"><h2>Or just ask.</h2><p>The Varco skill teaches Claude Code, and other assistants that read skills, to run Varco with your own kubectl. It proposes. The gate is your yes.</p></div>
+<div class="asked">
+<div class="chat">
+<p class="you">Let shop call orders.</p>
+<p>This gives <strong>shop</strong> access to <strong>orders</strong>, in the context <strong>staging</strong>. The Keys of shop will open it, without a deploy.</p>
+<pre tabindex="0" aria-label="The change that the assistant proposes"> {
+<b>+  "access": [
++    { "consumerName": "shop" }
++  ],</b>
+   "deployed": {</pre>
+<p>Apply this change?</p>
+<p class="you">Yes</p>
+</div>
+<div class="through">
+<p><span>Your assistant</span><strong>Shows the change</strong></p>
+<span class="wire"></span>
+<svg viewBox="2 4 60 56" role="img" aria-label="The Varco mark as a gate between the assistant and the cluster"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>
+<span class="wire two"></span>
+<p><span>Your cluster</span><strong>Changes after your yes</strong></p>
+</div>
+</div>
+<pre data-copy="sh" data-label="Add the skill">npx skills add mattia33011/varcogateway</pre>
+<div class="columns facts">
+<div><h3>Explains what is wrong</h3><p>Ask why an API is in error. It reads the reason Varco found in the cluster and tells you what to do next.</p></div>
+<div><h3>Keeps Keys out of the chat</h3><p>A new Key goes to a file that only you can read. The assistant gives you the path, not the value.</p></div>
+<div><h3>Stays within your permissions</h3><p>It uses your kubeconfig, so Kubernetes RBAC has the last word. It names the context before it changes anything.</p></div>
+</div>
+<p class="more"><a href="https://github.com/mattia33011/varcogateway/tree/main/skills/varco">Read the skill before you add it</a></p>
 </section>
 
 <section class="raised">
