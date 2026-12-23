@@ -57,8 +57,87 @@ entries:
           url: https://github.com/mattia33011/varcogateway/issues
       artifacthub.io/operator: "true"
     apiVersion: v2
+    appVersion: 0.4.0
+    created: "2026-12-23T16:32:42.965334441Z"
+    description: Panel and controller that publish APIs on the Kubernetes Gateway
+      API and protect them with API keys.
+    digest: 4cd3596d76180d799a8d53f93a11e4fca299283e74bba3d861be81ee3d149538
+    home: https://mattia33011.github.io/varcogateway/
+    icon: https://mattia33011.github.io/varcogateway/assets/icon.svg
+    keywords:
+    - gateway-api
+    - api-gateway
+    - api-keys
+    - api-management
+    - agentgateway
+    - authentication
+    - rate-limiting
+    kubeVersion: '>=1.30.0-0'
+    name: varco
+    sources:
+    - https://github.com/mattia33011/varcogateway
+    type: application
+    urls:
+    - https://mattia33011.github.io/varcogateway/varco-0.4.0.tgz
+    version: 0.4.0
+  - annotations:
+      artifacthub.io/category: networking
+      artifacthub.io/crds: |
+        - kind: Api
+          version: v1alpha1
+          name: apis.varcogateway.dev
+          displayName: API
+          description: A host and a path prefix exposed on a Gateway, forwarding to a single backend.
+        - kind: Consumer
+          version: v1alpha1
+          name: consumers.varcogateway.dev
+          displayName: Consumer
+          description: An application that calls the protected APIs with its Keys.
+        - kind: Key
+          version: v1alpha1
+          name: keys.varcogateway.dev
+          displayName: Key
+          description: A credential of a Consumer, stored as a hash. It can be revoked, not changed.
+        - kind: AccessRequest
+          version: v1alpha1
+          name: accessrequests.varcogateway.dev
+          displayName: Access request
+          description: The request of a Developer to call an API with an application.
+      artifacthub.io/crdsExamples: |
+        - apiVersion: varcogateway.dev/v1alpha1
+          kind: Consumer
+          metadata:
+            name: shop
+            namespace: varco
+        - apiVersion: varcogateway.dev/v1alpha1
+          kind: Api
+          metadata:
+            name: orders
+            namespace: varco
+          spec:
+            draft: &exposure
+              address:
+                gateway: {namespace: gateway, name: public}
+                host: api.example.test
+                pathPrefix: /orders
+              backend:
+                type: service
+                service: {name: echo, port: 80}
+              protection: protected
+              rateLimit: {requests: 100, unit: second}
+            deployed: *exposure
+            access:
+              - consumerName: shop
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Documentation
+          url: https://mattia33011.github.io/varcogateway/docs/introduction/
+        - name: support
+          url: https://github.com/mattia33011/varcogateway/issues
+      artifacthub.io/operator: "true"
+    apiVersion: v2
     appVersion: 0.3.0
-    created: "2026-12-23T14:20:13.659332077Z"
+    created: "2026-12-23T16:32:42.964600279Z"
     description: Panel and controller that publish APIs on the Kubernetes Gateway
       API and protect them with API keys.
     digest: e0eaeea15b4d3dd4127263c3d741ca0b47723d61f05ad03ca91c32f073889ddb
@@ -82,7 +161,7 @@ entries:
     version: 0.3.0
   - apiVersion: v2
     appVersion: 0.2.0
-    created: "2026-12-23T14:20:13.658552586Z"
+    created: "2026-12-23T16:32:42.964020656Z"
     description: Varco, a panel and controller that publish and protect APIs on Gateway
       API.
     digest: 9f772f549a8af62ebdb7de5f77dc0652470827a6bc05cf97e6bf0b6c6a6efe5d
@@ -97,7 +176,7 @@ entries:
     version: 0.2.0
   - apiVersion: v2
     appVersion: 0.1.0
-    created: "2026-12-23T14:20:13.657909246Z"
+    created: "2026-12-23T16:32:42.963485941Z"
     description: Varco, a panel and controller that publish and protect APIs on Gateway
       API.
     digest: 8387368f5bc931ff3b2fd6d654ab33cc92c3bb689b0224a779f4b5502829b3c7
@@ -110,4 +189,4 @@ entries:
     urls:
     - https://mattia33011.github.io/varcogateway/varco-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-23T14:20:13.657073462Z"
+generated: "2026-12-23T16:32:42.962709655Z"
