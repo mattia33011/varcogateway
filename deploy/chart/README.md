@@ -23,14 +23,14 @@ Prerequisites, which the chart does not install:
 kubectl create namespace apim
 kubectl -n apim create secret generic varco-oidc --from-file=clientSecret=./oidc-client-secret
 
-helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.2.0 -n apim -f values.yaml
+helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.3.0 -n apim -f values.yaml
 ```
 
 Or from the Helm repository, with the same chart:
 
 ```sh
 helm repo add varcogateway https://mattia33011.github.io/varcogateway
-helm install varco varcogateway/varco --version 0.2.0 -n apim -f values.yaml
+helm install varco varcogateway/varco --version 0.3.0 -n apim -f values.yaml
 ```
 
 The chart is published by the release; until then use the directory
