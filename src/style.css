@@ -45,7 +45,8 @@ button { font: 600 15px "Inter", sans-serif; cursor: pointer; }
 .top nav, footer nav { display: flex; flex-wrap: wrap; gap: 0 28px; font-size: 16px; font-weight: 500; }
 .top nav a, footer nav a { display: flex; align-items: center; min-height: 44px; }
 .brand { display: flex; align-items: center; gap: 10px; min-height: 44px; font: 700 28px var(--display); letter-spacing: -0.04em; }
-.brand svg { width: 32px; height: 32px; }
+/* The mark has a dark tile of its own: its two colors do not stand out on mint. */
+.brand svg { flex: none; width: 44px; height: 44px; padding: 7px; border-radius: 11px; background: var(--ink); }
 .button { display: inline-flex; align-items: center; min-height: 56px; padding: 0 28px; border-radius: 12px; background: var(--ink); color: #fff; font-weight: 600; text-decoration: none; }
 .button:hover { background: #1c3528; color: #fff; }
 
