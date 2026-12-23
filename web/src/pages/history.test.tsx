@@ -67,6 +67,52 @@ describe("the History page", () => {
     );
   });
 
+  it("leads from a copy to the API it was made from, and tells a test request", async () => {
+    const state = mock();
+    const entry = {
+      time: "2026-11-28T10:00:00Z",
+      actor: "oidc:ada@example.com",
+      resourceType: "api",
+      resourceName: "shop",
+      confirmed: true,
+    } as const;
+    state.history = [
+      {
+        ...entry,
+        id: "3",
+        action: "api.duplicate",
+        relatedName: "orders",
+        outcome: "success",
+      },
+      {
+        ...entry,
+        id: "2",
+        action: "api.test",
+        method: "POST",
+        status: 201,
+        outcome: "success",
+      },
+      {
+        ...entry,
+        id: "1",
+        action: "api.test",
+        method: "GET",
+        outcome: "failure",
+      },
+    ];
+    open();
+    const [copy, answered, silent] = await entries();
+    expect(within(copy!).getByRole("link", { name: "orders" })).toHaveAttribute(
+      "href",
+      "/apis/orders",
+    );
+    expect(answered!.querySelector("p")).toHaveTextContent(
+      "A test request POST was sent to shop by oidc:ada@example.com, answered 201",
+    );
+    expect(silent!.querySelector("p")).not.toHaveTextContent("answered");
+    expect(within(silent!).getByText("Failed")).toBeInTheDocument();
+  });
+
   it("groups the entries by day, newest first", async () => {
     mock().history.push({
       id: "older",
@@ -89,6 +135,19 @@ describe("the History page", () => {
   it.each([
     ["session.logout", undefined, undefined, "WHO signed out"],
     ["api.create", "shop", undefined, "shop was created by WHO"],
+    [
+      "api.duplicate",
+      "shop-v2",
+      "shop",
+      "shop-v2 was created from shop by WHO",
+    ],
+    ["key.replace", "k1", "app", "The Key k1 of app was replaced by WHO"],
+    [
+      "key.changeExpiry",
+      "k1",
+      "app",
+      "The expiry of the Key k1 of app was changed by WHO",
+    ],
     ["api.saveDraft", "shop", undefined, "The draft of shop was saved by WHO"],
     ["api.withdraw", "shop", undefined, "shop was withdrawn by WHO"],
     [

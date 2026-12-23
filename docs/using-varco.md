@@ -43,10 +43,53 @@ Change the Gateway, host or path prefix, save and deploy. Varco prepares the new
 removes the old one only once the new one is verified. Meanwhile the panel shows both, and Keys work on both. If the
 new address cannot be prepared, the old one keeps answering.
 
+### Duplicate
+
+**Duplicate**, at the bottom of the page of an API, creates a draft with the same settings. You choose its name and its
+path prefix. The copy is always **Protected**, even if the original is Public, and Accesses are not copied. Only what is
+saved is copied, so save your edits first.
+
 ### Withdraw or delete
 
 **Withdraw** takes the API off its address and keeps the draft and the Accesses, so you can deploy it again.
 **Delete** also removes the draft and the Accesses. Consumers and Keys stay in both cases.
+
+### Send a test request
+
+**Test**, on the page of a deployed API, sends a real request and shows the answer: status, headers, body and time. It
+goes from Varco to the Gateway, so it does not check your DNS, a load balancer in front of the Gateway or a firewall.
+
+- **It reaches the real Backend.** A `POST` or a `DELETE` does what it says.
+- It uses the deployed version, not a draft.
+- To call a Protected API, paste a Key, or choose **Try it** in the window that shows a new one. Varco uses it once and
+  does not keep it. Without a Key you see how the Gateway refuses the call.
+- The page tells a refusal of the Gateway from an answer that came from somewhere else.
+- A request waits 30 seconds at most, and the first 256 KB of an answer are shown. A redirect is not followed.
+
+It needs the permission to update the API. The history keeps who sent it, the method and the status, and nothing else.
+
+### Warnings
+
+Some things are not an error yet, or not an error of the API. The API stays Ready, and its page says what to look at:
+
+| Warning | Meaning |
+|---|---|
+| No ready endpoints | The Service of the Backend has no Pod that is ready, or no longer exists. Callers are probably getting errors. |
+| The certificate expires soon | Less than a sixth of its life is left, and 14 days at most. Renew the Secret that the page names. |
+
+You see the same before you deploy a draft, and you can deploy all the same. External hosts are not checked: send a test
+request instead.
+
+### See the traffic
+
+**Traffic**, on the page of a deployed API, shows its requests, the errors of the Backend, what the Gateway refused and
+the latency, over the last hour, day or week. The Gateway measures them and Prometheus stores them, so it needs:
+
+1. a Prometheus that scrapes the pods of the Gateway;
+2. its address in `config.prometheus.url`, in the [values of the chart](../deploy/chart/README.md#values).
+
+Varco works without it, and does not look for one by itself. When there are no figures the page says why, and never
+shows a zero for something it does not know. The numbers are estimates of Prometheus, not an exact count to bill from.
 
 ## Consumers and Keys
 
@@ -71,13 +114,30 @@ curl https://api.example.test/orders -H "Authorization: Bearer $KEY"
 
 | Answer | Meaning |
 |---|---|
-| 401 | The Key is missing, unknown or revoked. |
+| 401 | The Key is missing, unknown, expired or revoked. |
 | 429 | The rate limit of the API is spent. |
 
-### Rotate or revoke a Key
+### Give a Key an expiry
 
-A Key cannot be changed. To rotate it, create a new one, move the application to it, then revoke the old one. A
-revoked Key cannot be restored.
+When you create a Key you can choose how long it lasts: a number of days, or a date. After that no API accepts it. You
+can also add an expiry later, or bring it forward, but never postpone it: replace the Key instead.
+
+The panel says when a Key is about to expire, with the same rule as certificates. An expired Key stays in the list until
+you remove it, and does not count for the limit.
+
+An administrator can set a longest life with `config.keys.maxLifetimeDays`: then every new Key needs an expiry. It
+applies to Keys made in the panel, not to those that exist already or that are made with `kubectl`.
+
+### Replace or revoke a Key
+
+**Replace** makes a new Key for the same application, while the old one goes on working:
+
+1. Choose **Replace** and copy the new Key.
+2. Move the application to it.
+3. Revoke the old one, or let it end on the day you chose when you replaced it.
+
+Varco cannot see which Key an application uses, so check that it has moved before you revoke the old one. A revoked Key
+cannot be restored.
 
 **Remove access** stops a Consumer from calling one API and leaves its Keys working on the others. Deleting a
 Consumer revokes all its Keys.

@@ -15,7 +15,13 @@ import {
   Needs,
   NoMatch,
 } from "@/components/list-pane";
-import { briefOf, lookOf, needsYou, selectConsumers } from "@/consumers/look";
+import {
+  briefOf,
+  expiryRemark,
+  lookOf,
+  needsYou,
+  selectConsumers,
+} from "@/consumers/look";
 import type { useConsumerList } from "@/consumers/use-consumers";
 
 type Consumer = Schemas["Consumer"];
@@ -70,6 +76,7 @@ export function ConsumerListContent({
                   {...lookOf(consumer, outdated)}
                 >
                   {briefOf(consumer)}
+                  {expiryRemark(consumer.keys)}
                 </ListRow>
               ))}
             </ListGroup>

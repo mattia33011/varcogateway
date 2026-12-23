@@ -3,17 +3,15 @@
 
 import { useId, useState, type ReactNode } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueries } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
 import type { Schemas } from "@/api/client";
 import { nameSchema } from "@/api/name";
-import { apiQuery } from "@/api/queries";
-import { callAddress, callExample } from "@/apis/call-example";
+import { noteSchema } from "@/apis/key-note";
 import { refusalOfKey } from "@/apis/key-refusal";
+import { ShownKey } from "@/apis/shown-key";
 import { useIssueKey } from "@/apis/use-access";
-import { OneTimeKey } from "@/components/one-time-key";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -26,151 +24,18 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import {
+  dayChoices,
+  endOf,
+  firstLifetime,
+  maxEnd,
+  useMaxLifetime,
+} from "@/consumers/expiry";
+import { ExpiryField } from "@/consumers/expiry-field";
 import { ActionButton } from "@/session/action-button";
 import { useCan, type Gate } from "@/session/permissions";
 
-const noteSchema = z
-  .string()
-  .max(200, { error: "Use at most 200 characters." });
-
 type Created = Schemas["KeyCreated"];
-type Copied = "key" | "example" | "failed" | undefined;
-
-/**
- * The API an example call is for. From an API page it is that API. From a
- * Consumer page it is one of the APIs the Consumer has an Access to, read for
- * the occasion: the first deployed one, or the one the person picks.
- */
-function useCallTarget(
-  api: Schemas["Api"] | undefined,
-  apiNames: string[] | undefined,
-) {
-  const reads = useQueries({
-    queries: (api ? [] : (apiNames ?? [])).map(apiQuery),
-  });
-  const [picked, pick] = useState<string>();
-  const known = reads.flatMap(({ data }) => (data ? [data] : []));
-  const target =
-    api ??
-    known.find(({ name }) => name === picked) ??
-    known.find(({ deployed }) => deployed) ??
-    known[0];
-  return { target, known, pick };
-}
-
-/**
- * The value of a Key, once. It lives in the state of this component and
- * nowhere else: not in the address, the storage, the cache, a log or an error.
- * The dialog that holds it unmounts it when it closes.
- */
-function ShownKey({
-  created,
-  api,
-  apiNames,
-  onDone,
-}: {
-  created: Created;
-  api: Schemas["Api"] | undefined;
-  apiNames: string[] | undefined;
-  onDone: () => void;
-}) {
-  const [copied, setCopied] = useState<Copied>();
-  const { target, known, pick } = useCallTarget(api, apiNames);
-  const pickerId = useId();
-  const { address, deployed } = callAddress(target);
-  const example = callExample(address, created.value);
-
-  async function copy(text: string, what: "key" | "example") {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(what);
-    } catch {
-      setCopied("failed");
-    }
-  }
-
-  return (
-    <>
-      <DialogHeader>
-        <DialogTitle>Key of {created.consumerName}</DialogTitle>
-        <DialogDescription>
-          Key {created.key.prefix}… was created.
-        </DialogDescription>
-      </DialogHeader>
-      <OneTimeKey
-        value={created.value}
-        copied={copied === "key"}
-        message={
-          copied === "key"
-            ? "Key copied."
-            : copied === "failed"
-              ? "The browser did not allow copying: select the text and copy it by hand."
-              : ""
-        }
-        onCopy={() => void copy(created.value, "key")}
-      />
-      <p className="text-[13px] text-muted-foreground">
-        Escape and a click outside do not close this window: choose Done when
-        you have copied the key.
-      </p>
-      <div className="flex flex-col gap-1.5">
-        <span className="text-[13px] font-medium">Example call</span>
-        {known.length > 1 && (
-          <div className="flex items-center gap-2 text-[13px]">
-            <label htmlFor={pickerId} className="text-muted-foreground">
-              For the API
-            </label>
-            <NativeSelect
-              id={pickerId}
-              value={target?.name}
-              onChange={(event) => pick(event.target.value)}
-              className="h-9 w-auto text-[13px]"
-            >
-              {known.map(({ name }) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
-        )}
-        <pre
-          tabIndex={0}
-          aria-label="Example call"
-          className="overflow-auto rounded-md border bg-code px-3 py-2 font-mono text-[12.5px]"
-        >
-          {example}
-        </pre>
-        {!deployed && (
-          <p className="text-[13px] text-muted-foreground">
-            This API is not deployed: it answers once you deploy it.
-          </p>
-        )}
-        {target?.deployedSpec?.protection === "public" && (
-          <p className="text-[13px] text-muted-foreground">
-            This API is public: it answers without a key.
-          </p>
-        )}
-      </div>
-      <p role="status" className="sr-only">
-        {copied === "example" && "Example copied."}
-      </p>
-      <DialogFooter>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => void copy(example, "example")}
-        >
-          {copied === "example" ? "Example copied" : "Copy example"}
-        </Button>
-        <Button type="button" onClick={onDone}>
-          Done
-        </Button>
-      </DialogFooter>
-    </>
-  );
-}
 
 /** What is asked before a Key exists: the name of a new Consumer, or a note. */
 function KeyForm({
@@ -184,9 +49,12 @@ function KeyForm({
   consumerName: string | undefined;
   pending: boolean;
   failure: { field: boolean; message: string } | undefined;
-  onSubmit: (value: string) => void;
+  onSubmit: (value: string, expiresAt: string | undefined) => void;
 }) {
   const id = useId();
+  const maxDays = useMaxLifetime();
+  const [lifetime, setLifetime] = useState(() => firstLifetime(maxDays));
+  const [problem, setProblem] = useState<string>();
   const {
     register,
     handleSubmit,
@@ -206,7 +74,13 @@ function KeyForm({
       noValidate
       className="flex flex-col gap-4"
       onSubmit={(event) =>
-        void handleSubmit(({ value }) => onSubmit(value))(event)
+        void handleSubmit(({ value }) => {
+          const end = endOf(lifetime, maxEnd(maxDays));
+          setProblem(end.problem);
+          if (!end.problem) {
+            onSubmit(value, end.expiresAt);
+          }
+        })(event)
       }
     >
       <div className="flex flex-col gap-1.5">
@@ -239,6 +113,23 @@ function KeyForm({
             : "A new Consumer is created with its first key and an Access to this API. Lowercase letters, digits and hyphens. It cannot be changed later."}
         </p>
       </div>
+      <ExpiryField
+        value={lifetime}
+        onChange={(next) => {
+          setProblem(undefined);
+          setLifetime(next);
+        }}
+        days={dayChoices(maxDays)}
+        none={maxDays ? undefined : "No expiry"}
+        latest={maxEnd(maxDays)}
+        problem={problem}
+        disabled={!allowed || pending}
+        help={
+          maxDays
+            ? `A Key lasts ${maxDays} days at most here.`
+            : "It can be brought forward later, never postponed."
+        }
+      />
       {failure && !failure.field && (
         <p role="alert" className="text-[13px] break-words text-destructive">
           {failure.message}
@@ -308,14 +199,14 @@ export function IssueKey({
     setOpen(false);
   };
 
-  function submit(value: string) {
+  function submit(value: string, expiresAt: string | undefined) {
     if (issue.isPending) {
       return;
     }
     issue.mutate(
       consumerName
-        ? { kind: "new", consumerName, note: value }
-        : { kind: "add", apiName: api!.name, name: value },
+        ? { kind: "new", consumerName, note: value, expiresAt }
+        : { kind: "add", apiName: api!.name, name: value, expiresAt },
       {
         onSuccess: (answer) => {
           setCreated(answer);

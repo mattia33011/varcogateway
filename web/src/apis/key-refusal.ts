@@ -50,14 +50,25 @@ export function refusalOfKey(
       };
     case "validationFailed": {
       const found = problem.errors?.find((item) => item.field === field);
+      const end = problem.errors?.find((item) =>
+        /expiresAt$/i.test(item.field),
+      );
+      if (!found && end) {
+        return { field: false, message: `Expiry: ${end.message}` };
+      }
       return found
         ? { field: true, message: found.message }
         : { field: false, message: error.message };
     }
+    case "keyReplaced":
+      return {
+        field: false,
+        message: "This Key was replaced already: replace the newer one.",
+      };
     case "notFound":
       return {
         field: false,
-        message: "This API or Consumer no longer exists.",
+        message: "This API, Consumer or Key no longer exists.",
       };
     case "forbidden":
       return { field: false, message: notAllowed };

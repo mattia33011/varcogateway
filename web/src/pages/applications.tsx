@@ -37,6 +37,8 @@ import {
 } from "@/components/list-pane";
 import { EmptyState, Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
+import { expiryRemark } from "@/consumers/look";
+import { atMoment, timeLeft } from "@/hooks/dates";
 import { useListSearch } from "@/hooks/use-list-search";
 
 type Application = Schemas["Application"];
@@ -90,19 +92,32 @@ function Home({ applications }: { applications: Application[] }) {
       {waiting.length > 0 && (
         <Needs outdated={false}>
           {waiting.map((application) => {
-            const { gate } = lookOf(application);
+            const { gate, word } = lookOf(application);
             const { name, accesses, keys } = application;
+            const apis = accesses.map(({ apiName }) => apiName).join(", ");
+            const ending = keys.find(({ expiringSoon }) => expiringSoon);
             return (
               <Need
                 key={name}
                 to={`/applications/${name}`}
                 gate={gate}
                 name={name}
-                word={gate === "error" ? "in error" : "no Key yet"}
+                word={
+                  gate === "error"
+                    ? "in error"
+                    : gate === "draft"
+                      ? word.replace(/^./, (first) => first.toLowerCase())
+                      : "a Key expires soon"
+                }
               >
                 {keys.length === 0
-                  ? `It has access to ${accesses.map(({ apiName }) => apiName).join(", ")}: create your first Key.`
-                  : "A Key or an access is not accepted yet. If it does not recover, ask an Operator."}
+                  ? `It has access to ${apis}: create your first Key.`
+                  : gate === "error"
+                    ? "A Key or an access is not accepted yet. If it does not recover, ask an Operator."
+                    : gate === "draft"
+                      ? "Every Key has expired: replace one to call the APIs again."
+                      : ending?.expiresAt &&
+                        `The Key ${ending.prefix}… expires on ${atMoment(ending.expiresAt)}, ${timeLeft(ending.expiresAt)}. Replace it, and move your application to the new one.`}
               </Need>
             );
           })}
@@ -183,6 +198,7 @@ export function ApplicationsPage() {
                 {application.accesses
                   .map(({ apiName }) => apiName)
                   .join(", ") || "No API yet"}
+                {expiryRemark(application.keys)}
               </ListRow>
             ))}
           </ListGroup>

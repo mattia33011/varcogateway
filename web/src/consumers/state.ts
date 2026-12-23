@@ -31,9 +31,11 @@ export function stateOf(consumer: Consumer): ConsumerState {
   return parts.length === 0 ? "unused" : "active";
 }
 
-/** Keys that still work or are about to: those being revoked do not count. */
+/** Keys that still work or are about to: those being revoked and expired do not count. */
 export const liveKeys = (consumer: Consumer) =>
-  consumer.keys.filter(({ status }) => status !== "revoking");
+  consumer.keys.filter(
+    ({ status }) => status !== "revoking" && status !== "expired",
+  );
 
 /** Under way: read again sooner. */
 export const catchingUp = (consumer: Consumer) =>

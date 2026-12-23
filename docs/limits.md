@@ -20,6 +20,39 @@ cookie (`HttpOnly`, `SameSite=Lax`, 8 hours, no refresh token).
 Keys are shown once, at creation. Varco keeps only a hash, in the cluster, and the Gateway checks it; the
 panel and the log never show a Key.
 
+A Key may expire. The Gateway knows no expiry: Varco takes the hash of an expired Key away from it, as for a
+revoked one. So **an expiry is not enforced while Varco is not running**, and is once it runs again. It
+takes effect in the time of a revocation, some seconds after the moment. `config.keys.maxLifetimeDays` is a rule of the panel:
+a Key made with `kubectl` can have any expiry, or none. The Kubernetes API refuses to postpone or remove the
+expiry of a Key, whoever asks.
+
+Varco does not know which Key a request used, so it cannot say whether an old Key is still in use.
+
+## Test requests
+
+A test request goes through Varco with the Key that a person pasted. Varco keeps the Key, the headers, the query
+and the bodies in memory for that request only: not in the log, the history or the database. The browser holds
+the Key only in the page. The person chooses the path below the prefix, never the host or where the connection
+goes. One request at a time for each person, 30 seconds, 64 KB sent and 256 KB read. On a host served over HTTP
+the Key travels unencrypted inside the cluster, as it does for any caller, and the panel says so. The
+certificate of an HTTPS host is always verified.
+
+## Backends
+
+An API with no ready endpoint behind its Service is still `Ready`: `Ready` is about the route and its protection.
+Varco reads the `EndpointSlice`s at every round, 30 seconds at most, and reports what Kubernetes says. It does
+not call the Backend. External hosts and Services of type `ExternalName` are not checked.
+
+## Metrics and traffic
+
+`/metrics` is off by default. It has no authentication and tells the names of APIs and hosts. It has a port and a
+Service of its own, so that a NetworkPolicy can limit it.
+
+The traffic of an API is read from Prometheus with a few fixed queries: the panel never sends a query. A person who can
+see an API can see its traffic. The names of the metrics are those of agentgateway 1.8.1; another version
+may change them, and the panel then says that there are no metrics. The requests that Varco sends to
+check a Protected API are counted among those without a valid Key, about two a minute.
+
 ## History
 
 The history is not a security log. It records what was done through the panel and the sign-ins, not
@@ -114,7 +147,7 @@ reached this way, outside `backendNamespaces`). That is not a defence against SS
 reach with a NetworkPolicy. IPv6 addresses are not offered. Varco does not check that the host answers: a Protected
 API is ready and refuses a request without a Key with 401 whatever the host does (the Gateway asks for the Key
 before it connects), and a request with a Key gets a 503 from the Gateway when the host does not resolve
-or does not accept the connection; the panel says "Varco does not check that the host answers" and no probe is
+or does not accept the connection; the panel says "Varco does not check external hosts" and no probe is
 made. Measured on k3d with agentgateway 1.8.1
 (`TestExternalBackendsOnAgentgateway`, a Service of another namespace by its DNS name as the host): 401 without
 a Key, 200 from the host with one; Service to host and back with requests every 5 ms, 1,458 and 1,959 requests

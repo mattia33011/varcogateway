@@ -37,7 +37,7 @@ context that can read the namespace of Varco.
 |---|---|
 | `apis` | `spec.draft` is what gets edited. `spec.deployed` is what is live; without it the API is a draft. `spec.access` lists the Consumers that may call it, and takes effect without a deploy. `status` is what Varco verified. |
 | `consumers` | An application that calls APIs. `spec.owner` is set when it came from an access request. |
-| `keys` | `spec.consumerName`, `hash` and `prefix`. Immutable: a Key can only be created or deleted. |
+| `keys` | `spec.consumerName`, `hash` and `prefix`, with an optional `expiresAt`. `status.state` is `expired` once it has passed. Only the expiry can change, and only to an earlier moment: that is done in the panel. |
 | `accessrequests` | A Developer asking for access. `status.state` is `pending`, `approved`, `rejected` or `withdrawn`. |
 
 ```sh
@@ -47,7 +47,8 @@ kubectl --context C -n N get api NAME -o yaml
 
 An API has **pending changes** when `spec.draft` differs from `spec.deployed`. Report as live only what is in
 `spec.deployed`, and as Ready only an API whose `status.state` is `ready` with `status.observedGeneration` equal to
-`metadata.generation`.
+`metadata.generation`. An API can be Ready and not work for its callers: look at the conditions `BackendReady` and
+`CertificateValid` too, see [references/troubleshooting.md](references/troubleshooting.md#ready-but-not-well).
 
 ## Change something
 
@@ -67,7 +68,8 @@ with `--confirm CODE`. If the API changed meanwhile the code no longer matches: 
 | Give access | `change orders '.access = ((.access // []) + [{consumerName: "shop"}] \| unique_by(.consumerName))'` |
 | Remove access | `change orders '.access \|= map(select(.consumerName != "shop"))'` |
 | Follow the state | `wait orders` |
-| Create a Key | `new-key shop --out FILE` |
+| Create a Key | `new-key shop --out FILE`, and `--expires 2027-03-31T23:59:59Z` for an end |
+| Create a Key in the place of another | `new-key shop --out FILE --replaces KEY` |
 
 (The `\|` in the table is a plain `|`.)
 
@@ -81,9 +83,10 @@ on and ask the user to confirm its name and port, because a wrong port leaves th
 [references/resources.md](references/resources.md). Create an API as a draft, without `deployed`, then use `deploy`.
 
 **Create a Key.** The Consumer must exist, and the Key opens only the APIs that list the Consumer in `spec.access`.
-`FILE` must not exist and must be outside any git repository. There is no confirmation code, so ask first.
+`FILE` must not exist and must be outside any git repository. There is no confirmation code, so ask first. If the
+configuration sets `keys.maxLifetimeDays`, choose an expiry within it: only the panel enforces it.
 
-**Rotate a Key**: create the new one, wait until the user says that the application uses it, then revoke the old one.
+**Rotate a Key**: create the new one with `--replaces` and the resource name of the old one, wait until the user says that the application uses it, then revoke the old one.
 
 **Revoke a Key, delete a Consumer or an API** with `kubectl --context C -n N delete KIND NAME --wait=false`, then read it
 again until it is gone. These cannot be undone, so tell the user what stops working:
@@ -92,7 +95,7 @@ again until it is gone. These cannot be undone, so tell the user what stops work
 - deleting a Consumer revokes all its Keys and removes it from every API;
 - deleting an API removes its draft and its accesses too. To only stop it answering, withdraw it.
 
-While Varco is not running a revoked Key still works: it is revoked only once the resource is gone.
+While Varco is not running a revoked or expired Key still works: a Key is revoked only once the resource is gone.
 
 **Be explicit about these before asking for the yes:** making an API `public` lets anyone call it without a Key;
 changing the Gateway, host or path prefix moves it, and the old address stops answering once the new one is verified.

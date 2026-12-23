@@ -29,11 +29,25 @@ Say what the message says before offering an explanation of your own.
 | `probeFailed` | A call without a Key was not refused, so Varco took the route away. **Find what lets calls through before you deploy again.** |
 | `invalidResource` | Read the message: it names the resource. |
 
+## Ready, but not well
+
+`Ready` is about the route and its protection. These conditions tell the rest:
+
+```sh
+kubectl --context C -n N get api NAME -o json | jq '.status.conditions[]? | select(.type == "BackendReady" or .type == "CertificateValid") | {type, status, reason, message}'
+```
+
+| Condition | What to do |
+|---|---|
+| `BackendReady` is `False` | The Service has no ready endpoint, or does not exist. Look at its Pods: `kubectl --context C -n NAMESPACE get endpointslices -l kubernetes.io/service-name=SERVICE`. |
+| `BackendReady` is `Unknown` | Varco did not check it: the message says why. External hosts are never checked. |
+| `CertificateValid` | The message has the date on which the certificate expires. |
+
 ## From the answer of a call
 
 | Answer | Look at |
 |---|---|
-| 401 | The Key is missing, unknown or revoked; or its Consumer is not in `spec.access` of this API; or the Key is not `active` yet. |
+| 401 | The Key is missing, unknown, expired or revoked; or its Consumer is not in `spec.access` of this API; or the Key is not `active` yet. |
 | 404 | The API is not deployed, or the host or path does not match `spec.deployed.address`. |
 | 429 | The rate limit is spent. |
 | 503 | The Backend: the Service has no such port, or no Pod is ready. |

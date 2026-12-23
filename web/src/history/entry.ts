@@ -39,8 +39,13 @@ export function resourcePath(entry: Entry) {
     : undefined;
 }
 
-/** The related name is the Consumer of an Access or of a key. */
-export const relatedPath = (entry: Entry) =>
-  entry.relatedName && entry.action !== "consumer.delete"
-    ? `/consumers/${entry.relatedName}`
-    : undefined;
+/** The related name is the Consumer of an Access or of a key, or the API that
+ * was copied. */
+export function relatedPath(entry: Entry) {
+  if (!entry.relatedName || entry.action === "consumer.delete") {
+    return undefined;
+  }
+  return entry.action === "api.duplicate"
+    ? `/apis/${entry.relatedName}`
+    : `/consumers/${entry.relatedName}`;
+}

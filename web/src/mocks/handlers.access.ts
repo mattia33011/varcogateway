@@ -69,6 +69,7 @@ export function accessHandlers(
       action: Schemas["HistoryEntry"]["action"],
       resourceType: Schemas["ResourceType"],
       resourceName: string,
+      relatedName?: string,
     ) => void;
   },
 ) {
@@ -129,7 +130,7 @@ export function accessHandlers(
         : [],
     );
     for (const key of consumer.keys) {
-      if (key.status === "revoking") {
+      if (key.status === "revoking" || key.status === "expired") {
         continue;
       }
       const failing = accepting.find(({ status }) => status === "error");
@@ -191,7 +192,11 @@ export function accessHandlers(
     }
   }
 
-  function issue(consumer: Consumer, note?: string) {
+  function issue(
+    consumer: Consumer,
+    { note, expiresAt }: { note?: string; expiresAt?: string } = {},
+    replaced?: string,
+  ) {
     const value = `vk_${random(64, alphabet)}`;
     const key: Key = {
       id: `key-${random(16, alphabet).toLowerCase()}`,
@@ -199,11 +204,54 @@ export function accessHandlers(
       ...(note && { note }),
       createdAt: new Date().toISOString(),
       createdBy: state.me.user,
+      ...(expiresAt && { expiresAt }),
       status: "waiting",
     };
     consumer.keys.push(key);
-    record("key.create", "key", key.id);
+    record(
+      replaced ? "key.replace" : "key.create",
+      "key",
+      replaced ?? key.id,
+      consumer.name,
+    );
     return { key, value };
+  }
+
+  const badExpiry = (field: string, message: string) =>
+    problem(422, "validationFailed", "The expiry is not valid.", {
+      errors: [{ field, message }],
+    });
+
+  /** Why a Key cannot be made with this end. */
+  function expiryRefused(expiresAt: string | undefined) {
+    const most = state.me.keyMaxLifetimeDays;
+    if (!expiresAt) {
+      return most
+        ? badExpiry("expiresAt", `Required: a key lasts ${most} days at most.`)
+        : undefined;
+    }
+    const end = Date.parse(expiresAt);
+    if (most && end > Date.now() + most * 86_400_000 + 300_000) {
+      return badExpiry("expiresAt", `A key lasts ${most} days at most.`);
+    }
+    return end <= Date.now()
+      ? badExpiry("expiresAt", "Must be in the future.")
+      : undefined;
+  }
+
+  /** The Key limit counts neither the Keys being revoked nor expired ones. */
+  function limitRefused(consumer: Consumer) {
+    const counted = consumer.keys.filter(
+      ({ status }) => status !== "revoking" && status !== "expired",
+    ).length;
+    const limit = consumer.maxKeys ?? state.keyLimit;
+    return consumer.owner && counted >= limit
+      ? problem(
+          409,
+          "keyLimitReached",
+          `This application has ${counted} of ${limit} Keys: revoke one first.`,
+        )
+      : undefined;
   }
 
   const created = (consumer: Consumer, made: ReturnType<typeof issue>) => {
@@ -300,8 +348,9 @@ export function accessHandlers(
           problem(409, "resourceDeleting", "The API is being deleted."),
         );
       }
-      const { name } = await request.json();
-      const refused = checkName(name, state.consumers);
+      const { name, expiresAt } = await request.json();
+      const refused =
+        checkName(name, state.consumers) ?? expiryRefused(expiresAt);
       if (refused) {
         return response.untyped(refused);
       }
@@ -328,7 +377,7 @@ export function accessHandlers(
       };
       state.consumers.push(consumer);
       record("consumer.create", "consumer", name);
-      const made = issue(consumer);
+      const made = issue(consumer, { ...(expiresAt && { expiresAt }) });
       grant(api, consumer);
       return response.untyped(created(consumer, made));
     }),
@@ -392,24 +441,20 @@ export function accessHandlers(
             problem(409, "resourceDeleting", "The consumer is being deleted."),
           );
         }
-        // The Key limit does not count Keys being revoked, so that the new one
-        // is made before the old one is revoked.
-        const counted = consumer.keys.filter(
-          ({ status }) => status !== "revoking",
-        ).length;
-        const limit = consumer.maxKeys ?? state.keyLimit;
-        if (consumer.owner && counted >= limit) {
-          return response.untyped(
-            problem(
-              409,
-              "keyLimitReached",
-              `This application has ${counted} of ${limit} Keys: revoke one first.`,
-            ),
-          );
+        const full = limitRefused(consumer);
+        if (full) {
+          return response.untyped(full);
         }
-        const { note } = (await request.json().catch(() => ({}))) as {
+        const { note, expiresAt } = (await request
+          .json()
+          .catch(() => ({}))) as {
           note?: string;
+          expiresAt?: string;
         };
+        const badEnd = expiryRefused(expiresAt);
+        if (badEnd) {
+          return response.untyped(badEnd);
+        }
         if (note !== undefined && note.length > noteMaxLength) {
           const message = `Use at most ${noteMaxLength} characters.`;
           return response.untyped(
@@ -418,7 +463,104 @@ export function accessHandlers(
             }),
           );
         }
-        return response.untyped(created(consumer, issue(consumer, note)));
+        return response.untyped(
+          created(
+            consumer,
+            issue(consumer, {
+              ...(note && { note }),
+              ...(expiresAt && { expiresAt }),
+            }),
+          ),
+        );
+      },
+    ),
+
+    http.patch(
+      "/consumers/{consumerName}/keys/{keyId}",
+      async ({ params, request, response }) => {
+        const consumer = consumerOf(params.consumerName);
+        const refused = keysRefused("keys.revoke", consumer);
+        if (refused) {
+          return response.untyped(refused);
+        }
+        const key = consumer?.keys.find(({ id }) => id === params.keyId);
+        if (!key) {
+          return response.untyped(notFound());
+        }
+        const { expiresAt } = await request.json();
+        if (Date.parse(expiresAt) <= Date.now()) {
+          return response.untyped(
+            badExpiry("expiresAt", "Must be in the future."),
+          );
+        }
+        if (key.expiresAt && expiresAt >= key.expiresAt) {
+          return response.untyped(
+            badExpiry(
+              "expiresAt",
+              "Must be earlier than the expiry the key has: it can only be brought forward.",
+            ),
+          );
+        }
+        key.expiresAt = expiresAt;
+        record("key.changeExpiry", "key", key.id, params.consumerName);
+        return response(200).json(key);
+      },
+    ),
+
+    http.post(
+      "/consumers/{consumerName}/keys/{keyId}/replace",
+      async ({ params, request, response }) => {
+        const consumer = consumerOf(params.consumerName);
+        const refused = keysRefused("keys.create", consumer);
+        if (refused) {
+          return response.untyped(refused);
+        }
+        const old = consumer?.keys.find(({ id }) => id === params.keyId);
+        if (!consumer || !old) {
+          return response.untyped(notFound());
+        }
+        const { note, expiresAt, oldExpiresAt } = await request.json();
+        const badEnd = expiryRefused(expiresAt);
+        if (badEnd) {
+          return response.untyped(badEnd);
+        }
+        if (old.replacedBy) {
+          return response.untyped(
+            problem(
+              409,
+              "keyReplaced",
+              "This key was replaced already: replace the newer one.",
+            ),
+          );
+        }
+        const full = limitRefused(consumer);
+        if (full) {
+          return response.untyped(full);
+        }
+        const { key, value } = issue(
+          consumer,
+          { ...(note && { note }), ...(expiresAt && { expiresAt }) },
+          old.id,
+        );
+        old.replacedBy = {
+          id: key.id,
+          prefix: key.prefix,
+          createdAt: key.createdAt,
+        };
+        delete old.expiringSoon;
+        if (oldExpiresAt && !(old.expiresAt && old.expiresAt < oldExpiresAt)) {
+          old.expiresAt = oldExpiresAt;
+        }
+        sync(consumer);
+        return HttpResponse.json<Schemas["KeyCreated"]>(
+          {
+            consumerName: consumer.name,
+            key,
+            value,
+            ...(oldExpiresAt && { oldKeyEnd: "set" as const }),
+          },
+          { status: 201, headers: { "Cache-Control": "no-store" } },
+        );
       },
     ),
 

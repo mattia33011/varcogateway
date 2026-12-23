@@ -14,11 +14,11 @@ export const meQuery = queryOptions({
 const answerWithin = 10_000;
 
 /** Ends with the query that asks, or when the answer is too late. */
-function withDeadline(signal: AbortSignal) {
+function withDeadline(signal: AbortSignal, within: number) {
   const controller = new AbortController();
   const timer = setTimeout(
     () => controller.abort(new DOMException("Too late.", "TimeoutError")),
-    answerWithin,
+    within,
   );
   signal.addEventListener("abort", () => controller.abort(signal.reason));
   return { signal: controller.signal, done: () => clearTimeout(timer) };
@@ -28,8 +28,9 @@ function withDeadline(signal: AbortSignal) {
 export async function inTime<T>(
   signal: AbortSignal,
   ask: (signal: AbortSignal) => Promise<T>,
+  within = answerWithin,
 ) {
-  const request = withDeadline(signal);
+  const request = withDeadline(signal, within);
   try {
     return await ask(request.signal);
   } finally {
@@ -74,6 +75,42 @@ export const apiYamlQuery = (apiName: string, version: string) =>
           await api.GET("/apis/{apiName}/yaml", {
             params: { path: { apiName } },
             parseAs: "text",
+            signal,
+          }),
+        ),
+      ),
+  });
+
+/** What to know before deploying the draft of this revision. */
+export const deployNotesQuery = (apiName: string, draftRevision: string) =>
+  queryOptions({
+    queryKey: [...apiQuery(apiName).queryKey, "deploy-notes", draftRevision],
+    queryFn: (context) =>
+      inTime(context.signal, async (signal) =>
+        body(
+          await api.GET("/apis/{apiName}/deploy-notes", {
+            params: { path: { apiName } },
+            signal,
+          }),
+        ),
+      ),
+  });
+
+/**
+ * The traffic of a deployed API. Not under the key of the API: a write has not
+ * changed it.
+ */
+export const trafficQuery = (
+  apiName: string,
+  period: Schemas["TrafficPeriod"],
+) =>
+  queryOptions({
+    queryKey: ["traffic", apiName, period],
+    queryFn: (context) =>
+      inTime(context.signal, async (signal) =>
+        body(
+          await api.GET("/apis/{apiName}/traffic", {
+            params: { path: { apiName }, query: { period } },
             signal,
           }),
         ),

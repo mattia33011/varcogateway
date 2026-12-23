@@ -726,7 +726,9 @@ export function Configuration({
     element.current?.querySelector<HTMLElement>(`[name="${field}"]`)?.focus();
 
   // A link from Overview names the field it is about.
-  const { state } = useLocation() as { state: { field?: Field } | null };
+  const { state } = useLocation() as {
+    state: { field?: Field; fromPublic?: boolean } | null;
+  };
   const wanted = state?.field;
   useEffect(() => {
     if (wanted) {
@@ -768,6 +770,13 @@ export function Configuration({
       {deleting && (
         <Notice tone="warning" role="status">
           <p>This API is being deleted: it cannot be changed any more.</p>
+        </Notice>
+      )}
+      {state?.fromPublic && values.protection === "protected" && (
+        <Notice tone="info" role="status">
+          <p>
+            The original is Public. This copy is Protected until you change it.
+          </p>
         </Notice>
       )}
       <Conflict api={api} form={form} />

@@ -78,8 +78,53 @@ export function useAccessChanges(apiName: string) {
 }
 
 export type KeyRequest =
-  | { kind: "add"; apiName: string; name: string }
-  | { kind: "new"; consumerName: string; note: string };
+  | {
+      kind: "add";
+      apiName: string;
+      name: string;
+      expiresAt: string | undefined;
+    }
+  | {
+      kind: "new";
+      consumerName: string;
+      note: string;
+      expiresAt: string | undefined;
+    }
+  | {
+      kind: "replace";
+      consumerName: string;
+      keyId: string;
+      note: string;
+      expiresAt: string | undefined;
+      /** When the old one stops working, if not when it is revoked. */
+      oldExpiresAt: string | undefined;
+    };
+
+/** Brings the expiry of a Key forward, or gives one to a Key without. */
+export function useChangeExpiry() {
+  const reread = useRereadAccess();
+  return useMutation({
+    mutationFn: ({
+      consumerName,
+      keyId,
+      expiresAt,
+    }: {
+      consumerName: string;
+      keyId: string;
+      expiresAt: string;
+    }) =>
+      inTime(new AbortController().signal, async (signal) =>
+        body(
+          await api.PATCH("/consumers/{consumerName}/keys/{keyId}", {
+            params: { path: { consumerName, keyId } },
+            body: { expiresAt },
+            signal,
+          }),
+        ),
+      ),
+    onSettled: () => void reread(),
+  });
+}
 
 /**
  * Creates a Key. Its answer holds the value, shown once: it is not kept by the
@@ -92,23 +137,38 @@ export function useIssueKey() {
   return useMutation({
     gcTime: 0,
     mutationFn: (request: KeyRequest): Promise<Schemas["KeyCreated"]> =>
-      inTime(new AbortController().signal, async (signal) =>
-        request.kind === "add"
-          ? body(
-              await api.POST("/apis/{apiName}/keys", {
-                params: { path: { apiName: request.apiName } },
-                body: { name: request.name },
-                signal,
-              }),
-            )
-          : body(
-              await api.POST("/consumers/{consumerName}/keys", {
-                params: { path: { consumerName: request.consumerName } },
-                body: request.note ? { note: request.note } : {},
-                signal,
-              }),
-            ),
-      ),
+      inTime(new AbortController().signal, async (signal) => {
+        const { expiresAt } = request;
+        const end = expiresAt ? { expiresAt } : {};
+        if (request.kind === "add") {
+          return body(
+            await api.POST("/apis/{apiName}/keys", {
+              params: { path: { apiName: request.apiName } },
+              body: { name: request.name, ...end },
+              signal,
+            }),
+          );
+        }
+        const { consumerName, note } = request;
+        const wanted = { ...(note && { note }), ...end };
+        if (request.kind === "new") {
+          return body(
+            await api.POST("/consumers/{consumerName}/keys", {
+              params: { path: { consumerName } },
+              body: wanted,
+              signal,
+            }),
+          );
+        }
+        const { keyId, oldExpiresAt } = request;
+        return body(
+          await api.POST("/consumers/{consumerName}/keys/{keyId}/replace", {
+            params: { path: { consumerName, keyId } },
+            body: { ...wanted, ...(oldExpiresAt && { oldExpiresAt }) },
+            signal,
+          }),
+        );
+      }),
     // Nothing here gets the answer: only the lists are read again.
     onSettled: () => void reread(),
   });

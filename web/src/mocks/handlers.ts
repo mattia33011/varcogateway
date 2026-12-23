@@ -14,6 +14,7 @@ import {
 } from "@/mocks/checks";
 import { apiYaml } from "@/mocks/api-yaml";
 import { accessHandlers } from "@/mocks/handlers.access";
+import { operateHandlers } from "@/mocks/handlers.operate";
 import { requestHandlers } from "@/mocks/handlers.requests";
 import {
   checkName,
@@ -423,6 +424,7 @@ export function createHandlers(
       },
     ),
 
+    ...operateHandlers(http, { state, allowed, find, record }),
     ...access.handlers,
     ...requests.handlers,
     http.get("/consumers", ({ response }) => {

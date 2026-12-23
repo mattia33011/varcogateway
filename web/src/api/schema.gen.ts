@@ -356,6 +356,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/apis/{apiName}/deploy-notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                apiName: components["parameters"]["ApiName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What to know before deploying the draft
+         * @description Looked at now, for the draft as it is saved. Nothing here prevents a
+         *     deploy: preparing an API before its application is a normal order. An
+         *     empty answer means that there is nothing to say, also when Varco could
+         *     not look.
+         */
+        get: operations["getDeployNotes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/apis/{apiName}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                apiName: components["parameters"]["ApiName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a draft from the saved settings of an API
+         * @description Needs `apis.create`. Copies the saved draft: gateway, host, backend, rate
+         *     limit, timeout and rewrite prefix. The path prefix stays empty, the
+         *     protection is always `protected`, and no access is copied. The two APIs
+         *     are independent from then on. An API being deleted answers `409
+         *     resourceDeleting`.
+         */
+        post: operations["duplicateApi"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/apis/{apiName}/test-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                apiName: components["parameters"]["ApiName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a request to a deployed API through its Gateway
+         * @description Needs `apis.test`. Varco sends it to the configured address of the
+         *     Gateway and nowhere else, with the host of the API and a path that
+         *     cannot leave its prefix, without following redirects. It reaches the
+         *     real backend. An API that is not deployed answers `409 notDeployed`, a
+         *     person with another one in flight `409 testInProgress`. The history keeps
+         *     the API, the method and the status; the key, the path, the headers and
+         *     the bodies are neither recorded nor logged.
+         */
+        post: operations["sendTestRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/apis/{apiName}/traffic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                apiName: components["parameters"]["ApiName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Traffic of a deployed API, read from Prometheus
+         * @description Fixed queries about this API alone. `state` tells why there are no
+         *     figures: nothing is ever answered as a zero in place of "not known". An
+         *     API that is not deployed answers `409 notDeployed`.
+         */
+        get: operations["getApiTraffic"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/apis/{apiName}/withdraw": {
         parameters: {
             query?: never;
@@ -567,6 +670,40 @@ export interface paths {
         delete: operations["revokeKey"];
         options?: never;
         head?: never;
+        /**
+         * Bring the expiry of a key forward
+         * @description Allowed to who may revoke the key. An expiry can be added or made
+         *     earlier, never postponed or taken away: a later one answers `422`, and
+         *     so does one that has passed.
+         */
+        patch: operations["updateKey"];
+        trace?: never;
+    };
+    "/consumers/{consumerName}/keys/{keyId}/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                consumerName: components["parameters"]["ConsumerName"];
+                keyId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a new key in the place of one, which goes on working
+         * @description Allowed to who may create a key and, with `oldExpiresAt`, also to revoke
+         *     one. The limit of keys counts both. A key can be replaced once: `409
+         *     keyReplaced` after that, and `409 resourceDeleting` for one being
+         *     revoked. An expired key can be replaced. When the new key was made and
+         *     the end of the old one could not be written, the answer is still `201`,
+         *     with `oldKeyEnd` set to `failed`: both work.
+         */
+        post: operations["replaceKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -605,6 +742,11 @@ export interface components {
             groups: string[];
             canEnter: boolean;
             level: components["schemas"]["Level"];
+            /**
+             * @description The longest life of a key made in the panel. With it every key needs
+             *     an expiry. Absent means no maximum.
+             */
+            keyMaxLifetimeDays?: number;
             actions: components["schemas"]["Action"][];
         };
         /**
@@ -615,7 +757,7 @@ export interface components {
          */
         Level: "operator" | "developer";
         /** @enum {string} */
-        Action: "apis.create" | "apis.update" | "apis.deploy" | "apis.delete" | "apis.manageAccess" | "apis.addKey" | "consumers.create" | "consumers.update" | "consumers.delete" | "requests.decide" | "keys.create" | "keys.revoke";
+        Action: "apis.create" | "apis.update" | "apis.deploy" | "apis.delete" | "apis.manageAccess" | "apis.addKey" | "apis.test" | "consumers.create" | "consumers.update" | "consumers.delete" | "requests.decide" | "keys.create" | "keys.revoke";
         GatewayRef: {
             namespace: string;
             name: string;
@@ -638,6 +780,8 @@ export interface components {
             capabilities: components["schemas"]["Capabilities"];
         };
         Capabilities: {
+            /** @description True when Varco knows the metrics of this implementation, so that Prometheus can tell the traffic of an API. */
+            trafficMetrics: boolean;
             protectedApis: boolean;
             /** @description True when the type of a backend can be `external`, a host outside the cluster. */
             externalBackends: boolean;
@@ -757,8 +901,149 @@ export interface components {
             /** @description Deployed value, or the draft one if not deployed. Absent means no limit. */
             rateLimit?: components["schemas"]["RateLimit"];
             accessCount: number;
+            backendDown?: components["schemas"]["BackendDown"];
+            certificateExpiring?: components["schemas"]["CertificateExpiring"];
             warnings: components["schemas"]["Reason"][];
         };
+        /**
+         * @description The Service of the deployed backend has had no ready endpoints for at
+         *     least 60 seconds. Varco sends no request to it: a backend that is ready
+         *     and answers errors is not told here.
+         */
+        BackendDown: {
+            namespace: string;
+            service: string;
+            port: components["schemas"]["Port"];
+            /** Format: date-time */
+            since: string;
+            /** @description True when the Service, or its port, does not exist. */
+            missing: boolean;
+        };
+        /**
+         * @description The certificate that the Gateway serves for a host is about to expire:
+         *     less than a sixth of its life is left, and at most 14 days.
+         */
+        CertificateExpiring: {
+            host: string;
+            gateway: components["schemas"]["GatewayRef"];
+            /** Format: date-time */
+            expiresAt: string;
+            /** @description True when it is a certificate of the chain above that of the host. */
+            intermediate: boolean;
+            secret: string;
+            secretNamespace: string;
+            /**
+             * Format: date-time
+             * @description Present while the Gateway cannot be reached.
+             */
+            lastCheckedAt?: string;
+        };
+        DeployNotes: {
+            backendDown?: components["schemas"]["BackendDown"];
+            certificateExpiring?: components["schemas"]["CertificateExpiring"];
+        };
+        /** @enum {string} */
+        TestMethod: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
+        TestHeader: {
+            name: string;
+            value: string;
+        };
+        TestRequest: {
+            method: components["schemas"]["TestMethod"];
+            /** @description Send it to the previous address, while that still answers. */
+            previousAddress?: boolean;
+            /** @description What follows the path prefix. It cannot leave it. */
+            path?: string;
+            /** @description Without the question mark, encoded as it is sent. */
+            query?: string;
+            headers?: components["schemas"]["TestHeader"][];
+            /** @description Text, 64 KB at most. */
+            body?: string;
+            /** @description Only for a protected API. Used once, never stored or logged. */
+            key?: string;
+        };
+        TestResult: {
+            /** @description The address of the API that was asked, without the query. */
+            url: string;
+            /** @description The path the backend receives, according to the configuration. */
+            backendPath?: string;
+            durationMs: number;
+            /** @description Present when nothing answered. */
+            failure?: {
+                /**
+                 * @description `certificate` means that nothing was sent, because the
+                 *     certificate of the host is not good.
+                 * @enum {string}
+                 */
+                kind: "connection" | "tls" | "certificate" | "timeout";
+                message: string;
+            };
+            status?: number;
+            /**
+             * @description For a `401` or a `429` alone: `gateway` when the answer is the one of
+             *     the check of the Gateway, `other` when it is not. Absent when Varco
+             *     cannot tell.
+             * @enum {string}
+             */
+            answeredBy?: "gateway" | "other";
+            headers: components["schemas"]["TestHeader"][];
+            contentType?: string;
+            /** @description Absent when the content is not text. */
+            body?: string;
+            /** @description Bytes received, at most 256 KB. */
+            bodySize?: number;
+            /** @description True when the answer was longer than what was read. */
+            bodyCut?: boolean;
+        };
+        /**
+         * @default 24h
+         * @enum {string}
+         */
+        TrafficPeriod: "1h" | "24h" | "7d";
+        Traffic: {
+            /**
+             * @description `ok`; `noRequests`, the Gateway is known and this API had none;
+             *     `noMetrics`, Prometheus knows nothing of the Gateway; `unreachable`,
+             *     Prometheus did not answer; `notConfigured`; `unsupported`, the
+             *     implementation has no metrics Varco can read.
+             * @enum {string}
+             */
+            state: "ok" | "noRequests" | "noMetrics" | "unreachable" | "notConfigured" | "unsupported";
+            period: components["schemas"]["TrafficPeriod"];
+            figures?: components["schemas"]["TrafficFigures"];
+            points?: components["schemas"]["TrafficPoint"][];
+        };
+        /**
+         * @description Counts are estimates of Prometheus, rounded. A latency is absent when the
+         *     backend answered nothing.
+         */
+        TrafficFigures: {
+            /** @description All but those refused for the lack of a valid key. */
+            requests: number;
+            /** @description Answers 5xx of the backend, and requests that did not reach it. */
+            backendErrors: number;
+            /** @description Includes the check of Varco, about two a minute. */
+            refusedNoKey: number;
+            refusedRateLimit: number;
+            /** Format: double */
+            latencyP50Ms?: number;
+            /** Format: double */
+            latencyP95Ms?: number;
+        };
+        /** @description Requests in the interval that ends at `time`. */
+        TrafficPoint: {
+            /** Format: date-time */
+            time: string;
+            /** Format: double */
+            requests: number;
+            /** Format: double */
+            backendErrors: number;
+        };
+        /**
+         * Format: date-time
+         * @description When the key stops being accepted. Absent means no expiry.
+         */
+        KeyExpiry: string;
         Api: components["schemas"]["ApiSummary"] & {
             draft: components["schemas"]["ApiSpec"];
             /** @description Changes only when the draft changes. */
@@ -808,12 +1093,32 @@ export interface components {
             createdBy?: string;
             status: components["schemas"]["KeyStatus"];
             reason?: components["schemas"]["Reason"];
+            expiresAt?: components["schemas"]["KeyExpiry"];
+            /**
+             * @description True when less than a sixth of its life is left, and at most 14 days.
+             *     Never for a key that was replaced: its end is expected.
+             */
+            expiringSoon?: boolean;
+            replacedBy?: components["schemas"]["KeyReplacement"];
+        };
+        /** @description The key made in the place of this one. */
+        KeyReplacement: {
+            id: string;
+            prefix: string;
+            /** Format: date-time */
+            createdAt: string;
         };
         KeyCreated: {
             consumerName: components["schemas"]["Name"];
             key: components["schemas"]["Key"];
             /** @description Starts with `vk_`. Never returned again. */
             value: string;
+            /**
+             * @description After a replacement that asked for the end of the old key: whether it
+             *     was written.
+             * @enum {string}
+             */
+            oldKeyEnd?: "set" | "failed";
         };
         /** @description Only what is present changes; `null` takes the value away. */
         ConsumerUpdate: {
@@ -832,9 +1137,11 @@ export interface components {
         /**
          * @description Across the deployed protected APIs of the consumer: `error` if any
          *     fails, else `waiting` if any lags or there is none, else `active`.
+         *     `expired` is final: its date has passed and no Gateway accepts it. A key
+         *     whose date has just passed is `revoking` until then.
          * @enum {string}
          */
-        KeyStatus: "waiting" | "active" | "error" | "revoking";
+        KeyStatus: "waiting" | "active" | "error" | "revoking" | "expired";
         /**
          * @description A Key as its owner sees it. It never carries the value, which only the
          *     answer that creates it has (`KeyCreated`), and nothing of the cluster.
@@ -850,6 +1157,9 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             status: components["schemas"]["KeyStatus"];
+            expiresAt?: components["schemas"]["KeyExpiry"];
+            expiringSoon?: boolean;
+            replacedBy?: components["schemas"]["KeyReplacement"];
         };
         /**
          * @description As the controller confirmed it, so an approval, a rejection or a
@@ -973,7 +1283,7 @@ export interface components {
             name: components["schemas"]["Name"];
             accesses: components["schemas"]["DeveloperAccess"][];
             keys: components["schemas"]["DeveloperKey"][];
-            /** @description The Keys the limit counts, which are not revoked and not `revoking`. */
+            /** @description The Keys the limit counts, which are not revoked, not `revoking` and not expired. */
             keyCount: number;
             /** @description The limit of this Consumer, or the default. */
             keyLimit: number;
@@ -1006,7 +1316,7 @@ export interface components {
             status: number;
             detail?: string;
             /** @enum {string} */
-            code: "unauthenticated" | "forbidden" | "originRejected" | "notFound" | "nameTaken" | "nameInUse" | "duplicateRequest" | "requestLimitReached" | "keyLimitReached" | "apiNotRequestable" | "notOwner" | "alreadyDecided" | "revisionMismatch" | "resourceDeleting" | "notDeployed" | "validationFailed" | "deployBlocked" | "clusterUnavailable" | "databaseUnavailable" | "internal";
+            code: "unauthenticated" | "forbidden" | "originRejected" | "notFound" | "nameTaken" | "nameInUse" | "duplicateRequest" | "requestLimitReached" | "keyLimitReached" | "apiNotRequestable" | "notOwner" | "alreadyDecided" | "revisionMismatch" | "resourceDeleting" | "notDeployed" | "testInProgress" | "keyReplaced" | "validationFailed" | "deployBlocked" | "clusterUnavailable" | "databaseUnavailable" | "internal";
             errors?: {
                 /**
                  * @description Path of the value inside the request body, such as `name`,
@@ -1026,11 +1336,18 @@ export interface components {
             time: string;
             actor: string;
             /** @enum {string} */
-            action: "session.login" | "session.logout" | "api.create" | "api.saveDraft" | "api.deploy" | "api.withdraw" | "api.discardChanges" | "api.delete" | "access.grant" | "access.remove" | "consumer.create" | "consumer.update" | "consumer.delete" | "request.create" | "request.approve" | "request.reject" | "request.withdraw" | "key.create" | "key.revoke";
+            action: "session.login" | "session.logout" | "api.create" | "api.saveDraft" | "api.deploy" | "api.withdraw" | "api.discardChanges" | "api.delete" | "api.duplicate" | "api.test" | "access.grant" | "access.remove" | "consumer.create" | "consumer.update" | "consumer.delete" | "request.create" | "request.approve" | "request.reject" | "request.withdraw" | "key.create" | "key.revoke" | "key.replace" | "key.changeExpiry";
             resourceType: components["schemas"]["ResourceType"];
             resourceName?: string;
-            /** @description The Consumer of an access or of a key; absent for the others. */
+            /**
+             * @description The Consumer of an access or of a key; for `api.duplicate`, the API
+             *     that was copied. Absent for the others.
+             */
             relatedName?: string;
+            /** @description Of a test request. */
+            method?: string;
+            /** @description What a test request was answered; absent if nothing did. */
+            status?: number;
             /**
              * @description An entry is written before the change, as a `failure`, and turns
              *     into a `success` only when the change is confirmed. A `failure`
@@ -1558,6 +1875,119 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getDeployNotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                apiName: components["parameters"]["ApiName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeployNotes"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    duplicateApi: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                apiName: components["parameters"]["ApiName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NameRequest"];
+            };
+        };
+        responses: {
+            /** @description Draft created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Api"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    sendTestRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                apiName: components["parameters"]["ApiName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestRequest"];
+            };
+        };
+        responses: {
+            /** @description What happened, also when nothing answered: see `failure`. */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestResult"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getApiTraffic: {
+        parameters: {
+            query?: {
+                period?: components["schemas"]["TrafficPeriod"];
+            };
+            header?: never;
+            path: {
+                apiName: components["parameters"]["ApiName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The figures, or why there are none. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Traffic"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     withdrawApi: {
         parameters: {
             query?: never;
@@ -1671,7 +2101,10 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NameRequest"];
+                "application/json": {
+                    name: components["schemas"]["Name"];
+                    expiresAt?: components["schemas"]["KeyExpiry"];
+                };
             };
         };
         responses: {
@@ -1845,6 +2278,7 @@ export interface operations {
             content: {
                 "application/json": {
                     note?: string;
+                    expiresAt?: components["schemas"]["KeyExpiry"];
                 };
             };
         };
@@ -1878,6 +2312,72 @@ export interface operations {
             };
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                consumerName: components["parameters"]["ConsumerName"];
+                keyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expiresAt: components["schemas"]["KeyExpiry"];
+                };
+            };
+        };
+        responses: {
+            /** @description The key with its new expiry. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Key"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    replaceKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                consumerName: components["parameters"]["ConsumerName"];
+                keyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    note?: string;
+                    expiresAt?: components["schemas"]["KeyExpiry"];
+                    /**
+                     * @description When the old key stops working. Absent: when it is revoked,
+                     *     or at the expiry it already has, which also wins if earlier.
+                     */
+                    oldExpiresAt?: components["schemas"]["KeyExpiry"];
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["KeyCreated"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

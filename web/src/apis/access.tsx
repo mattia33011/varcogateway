@@ -15,7 +15,10 @@ import { Box, Notice } from "@/components/box";
 import { StatusMark } from "@/components/status-mark";
 import { Button } from "@/components/ui/button";
 import { KeyChip, RevokingNote } from "@/consumers/key-chip";
+import { ChangeExpiry } from "@/consumers/change-expiry";
+import { ReplaceKey, type KeyPlace } from "@/consumers/replace-key";
 import { RevokeKey } from "@/consumers/revoke-key";
+import { atMoment, onDay, timeLeft } from "@/hooks/dates";
 import type { Gate } from "@/session/permissions";
 
 type Access = Schemas["Access"];
@@ -27,6 +30,7 @@ const kinds = {
   error: "error",
   removing: "waiting",
   revoking: "waiting",
+  expired: "draft",
 } as const;
 
 const words = {
@@ -35,13 +39,37 @@ const words = {
   error: "Error",
   removing: "Removing",
   revoking: "Revoking",
+  expired: "Expired",
 } as const;
 
 export function Status({ status }: { status: keyof typeof words }) {
   return <StatusMark kind={kinds[status]}>{words[status]}</StatusMark>;
 }
 
-const day = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
+/** When a Key ends, in the words of where it is in its life. */
+function KeyEnd({ item }: { item: Key }) {
+  const { expiresAt, expiringSoon, replacedBy, status } = item;
+  return (
+    <>
+      {expiresAt && (
+        <span
+          className={expiringSoon ? "text-warning" : "text-muted-foreground"}
+        >
+          {status === "expired" ? "Expired on" : "Expires on"}{" "}
+          {atMoment(expiresAt)}
+          {expiringSoon && `, ${timeLeft(expiresAt)}`}
+        </span>
+      )}
+      {replacedBy && (
+        <span className="text-muted-foreground">
+          Replaced by <code>{replacedBy.prefix}…</code> on{" "}
+          {onDay(replacedBy.createdAt)}
+          {(status === "active" || status === "waiting") && ", still works"}
+        </span>
+      )}
+    </>
+  );
+}
 
 export function KeyRow({
   consumerName,
@@ -49,6 +77,8 @@ export function KeyRow({
   revoking,
   onRevoke,
   action,
+  place = {},
+  held,
 }: {
   consumerName: string;
   item: Key;
@@ -56,10 +86,17 @@ export function KeyRow({
   onRevoke: () => void;
   /** Who revokes: the default is an Operator, `owner` the application's owner. */
   action?: Gate;
+  /** What a Key that replaces this one is for. */
+  place?: KeyPlace;
+  /** Why no Key can be made now. */
+  held?: string | undefined;
 }) {
   const gone = item.status === "revoking" || revoking;
   return (
-    <li className="flex flex-wrap items-start justify-between gap-3 border-t px-(--row-x,0px) py-3 text-[13px]">
+    <li
+      tabIndex={-1}
+      className="flex flex-wrap items-start justify-between gap-3 border-t px-(--row-x,0px) py-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
       <div className="flex min-w-0 flex-col gap-1">
         <span className="break-all">
           <KeyChip prefix={item.prefix} status={item.status} />
@@ -68,16 +105,34 @@ export function KeyRow({
           )}
         </span>
         <span className="text-muted-foreground">
-          Created {day.format(new Date(item.createdAt))}
+          Created {onDay(item.createdAt)}
           {item.createdBy && ` by ${item.createdBy}`}
         </span>
+        <KeyEnd item={item} />
         {item.status === "revoking" && <RevokingNote />}
         {item.reason && item.status !== "active" && (
           <ReasonDetails reason={item.reason} />
         )}
       </div>
-      <div className="flex items-center gap-3">
-        <Status status={item.status} />
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="mr-1">
+          <Status status={item.status} />
+        </span>
+        <ReplaceKey
+          consumerName={consumerName}
+          item={item}
+          offered={!gone && !item.replacedBy}
+          place={place}
+          action={action}
+          held={held}
+        />
+        {!gone && item.status !== "expired" && (
+          <ChangeExpiry
+            consumerName={consumerName}
+            item={item}
+            action={action}
+          />
+        )}
         <RevokeKey
           consumerName={consumerName}
           item={item}
@@ -93,7 +148,7 @@ export function KeyRow({
 /** Something about the Access or a Key needs a look: it is shown at once. */
 const settled = (access: Access) =>
   access.status === "active" &&
-  access.keys.every((key) => key.status === "active");
+  access.keys.every((key) => key.status === "active" && !key.expiringSoon);
 
 /** A Consumer in one line; its Keys, and what can be done, under Manage. */
 function ConsumerRow({
@@ -166,6 +221,7 @@ function ConsumerRow({
                   key={item.id}
                   consumerName={consumerName}
                   item={item}
+                  place={{ api }}
                   revoking={
                     changes.revoke.isPending &&
                     changes.revoke.variables?.keyId === item.id

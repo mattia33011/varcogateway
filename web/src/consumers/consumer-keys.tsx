@@ -39,6 +39,14 @@ export function KeysBox({ consumer }: { consumer: Schemas["Consumer"] }) {
                 key={item.id}
                 consumerName={name}
                 item={item}
+                place={{
+                  apiNames: consumer.apis.map(({ apiName }) => apiName),
+                }}
+                held={
+                  limitReached(consumer)
+                    ? "The Key limit is reached: revoke a Key first."
+                    : undefined
+                }
                 revoking={
                   revoke.isPending && revoke.variables?.keyId === item.id
                 }
@@ -51,9 +59,9 @@ export function KeysBox({ consumer }: { consumer: Schemas["Consumer"] }) {
         )}
         <div className="border-t pt-4">
           <p className="max-w-[70ch] text-sm text-pretty text-text-2">
-            To replace a Key: create the new one, move the application to it,
-            then revoke the old one. A Key is checked at the Gateway: the
-            Backend does not see it.
+            Replace makes a new Key while the old one still works: move the
+            application to it, then revoke the old one. A Key is checked at the
+            Gateway: the Backend does not see it.
           </p>
         </div>
       </Box>

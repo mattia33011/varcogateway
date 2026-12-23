@@ -54,8 +54,8 @@ pull request touches `web/`, `docs/design/` or the workflow (the job
 screenshots as the artifact `browser-screenshots` on every run, and the report
 and traces as `browser-report` on failure.
 
-What it checks, on every one of 41 screens and states, in the dark and the
-light theme, at 1280 and 390 px (`screens.spec.ts`; 164 runs):
+What it checks, on every one of 49 screens and states, in the dark and the
+light theme, at 1280 and 390 px (`screens.spec.ts`; 196 runs):
 
 - axe-core with the WCAG 2.0, 2.1 and 2.2 A/AA rules **and the color-contrast
   rule on**, over the whole page, dialogs included. Any violation fails.
