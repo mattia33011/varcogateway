@@ -3,6 +3,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { useAskAgain } from "@/api/ask-again";
 import { api, body } from "@/api/client";
 import { inTime } from "@/api/queries";
 import { trustedFor, whileUnderWay } from "@/apis/use-api-list";
@@ -32,6 +33,7 @@ export function useRequests(applying: (requestId: string) => boolean) {
   });
   const old = useOlderThan(query.dataUpdatedAt, trustedFor + readAgainEvery);
   const failed = query.isError || query.failureCount > 0;
+  const refetch = useAskAgain(query, requestsQuery.queryKey);
   return {
     items: query.data?.items,
     undecidable: query.data?.undecidable ?? 0,
@@ -40,7 +42,7 @@ export function useRequests(applying: (requestId: string) => boolean) {
     error: query.error ?? query.failureReason,
     failed,
     outdated: failed || old,
-    refetch: () => void query.refetch(),
+    refetch,
   };
 }
 

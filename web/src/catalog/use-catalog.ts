@@ -3,6 +3,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { useAskAgain } from "@/api/ask-again";
 import { api, body, type Schemas } from "@/api/client";
 import { catalogQuery, inTime } from "@/api/queries";
 import { trustedFor } from "@/apis/use-api-list";
@@ -20,12 +21,13 @@ export function useCatalog() {
   });
   const old = useOlderThan(query.dataUpdatedAt, trustedFor + readAgainEvery);
   const failed = query.isError || query.failureCount > 0;
+  const refetch = useAskAgain(query, catalogQuery.queryKey);
   return {
     apis: query.data,
     error: query.error ?? query.failureReason,
     failed,
     outdated: failed || old,
-    refetch: () => void query.refetch(),
+    refetch,
   };
 }
 

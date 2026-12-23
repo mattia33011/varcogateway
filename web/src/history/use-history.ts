@@ -3,6 +3,7 @@
 
 import { useInfiniteQuery } from "@tanstack/react-query";
 
+import { useAskAgain } from "@/api/ask-again";
 import { historyQuery, type HistoryFilter } from "@/api/queries";
 import { trustedFor, whenSettled } from "@/apis/use-api-list";
 import { useOlderThan } from "@/hooks/use-older-than";
@@ -20,6 +21,7 @@ export function useHistory(filter: HistoryFilter) {
   });
   const old = useOlderThan(query.dataUpdatedAt, trustedFor);
   const failed = query.isError || query.failureCount > 0;
+  const refetch = useAskAgain(query, historyQuery(filter).queryKey);
   return {
     entries: query.data?.pages.flatMap((page) => page.items),
     hasMore: query.hasNextPage,
@@ -29,6 +31,6 @@ export function useHistory(filter: HistoryFilter) {
     failed,
     outdated: failed || old,
     refreshing: query.isFetching && !query.isFetchingNextPage,
-    refetch: () => void query.refetch(),
+    refetch,
   };
 }

@@ -3,6 +3,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 
+import { useAskAgain } from "@/api/ask-again";
 import type { Schemas } from "@/api/client";
 import { apisQuery } from "@/api/queries";
 import { stateOf } from "@/apis/list";
@@ -33,11 +34,12 @@ export function useApiList() {
   });
   const old = useOlderThan(query.dataUpdatedAt, trustedFor);
   const failed = query.isError || query.failureCount > 0;
+  const refetch = useAskAgain(query, apisQuery.queryKey);
   return {
     apis: query.data,
     error: query.error ?? query.failureReason,
     failed,
     outdated: failed || old,
-    refetch: () => void query.refetch(),
+    refetch,
   };
 }
