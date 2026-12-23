@@ -76,7 +76,8 @@ function parse(file) {
 function readPages() {
   const files = new Map();
   const pages = groups.flatMap((group) =>
-    group.pages.map((page) => {
+    // A page of a file that older versions do not have says since which one it is there.
+    group.pages.filter((page) => !page.since || existsSync(join(repo, page.file))).map((page) => {
       if (!files.has(page.file)) files.set(page.file, parse(page.file));
       const all = files.get(page.file);
       const sections = page.section === undefined ? all : all.filter((s) => s.title === page.section);
@@ -136,6 +137,26 @@ function renderPage(page, pages) {
   return { body: md.renderer.render(tokens, md.options, {}), contents };
 }
 
+/** What the search looks in: one entry for each part of a page under a heading. */
+function searchEntries(page) {
+  const entries = [{ page: page.title, url: `${page.slug}/`, title: "", text: "" }];
+  // The first heading is the title of the page.
+  const tokens = page.sections.flatMap((s) => s.tokens);
+  const first = tokens[0]?.type === "heading_open" ? 3 : 0;
+  tokens.slice(first).forEach((token, i, all) => {
+    if (token.type === "heading_open") {
+      const title = plain(all[i + 1]);
+      entries.push({ page: page.title, url: `${page.slug}/#${token.attrGet("id")}`, title, text: "" });
+    } else if (token.type === "inline" && all[i - 1]?.type !== "heading_open") {
+      const text = token.children.map((t) => (/break$/.test(t.type) ? " " : t.content)).join("");
+      entries.at(-1).text += `${text} `;
+    } else if (token.type === "fence") {
+      entries.at(-1).text += `${token.content} `;
+    }
+  });
+  return entries.filter((e) => e.title === "" || e.text !== "").map((e) => ({ ...e, text: e.text.replace(/\s+/g, " ").trim() }));
+}
+
 const fill = (template, values) =>
   template.replace(/\{\{(\w+)\}\}/g, (_, name) => {
     if (!(name in values)) throw new Error(`the template asks for ${name}`);
@@ -165,22 +186,24 @@ export function build() {
       })
       .join("");
     const step = (p, label, name) =>
-      p ? `<a class="${name}" href="../${p.slug}/"><span>${label}</span>${escape(p.title)}</a>` : "";
+      p ? `<a class="${name}" href="../${p.slug}/"><span>${label}</span><b>${escape(p.title)}</b></a>` : "";
     write(
       `docs/${page.slug}/index.html`,
       fill(template, {
         root: "../../",
         title: escape(page.title),
+        version: ref === "main" ? "Unreleased" : `Version ${escape(ref.replace(/^v/, ""))}`,
         nav,
         body,
         contents: contents.length > 1
-          ? `<nav class="contents" aria-label="On this page"><p>On this page</p><ul>${contents.map((c) => `<li><a href="#${c.id}">${escape(c.text)}</a></li>`).join("")}</ul></nav>`
+          ? `<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul>${contents.map((c) => `<li><a href="#${c.id}">${escape(c.text)}</a></li>`).join("")}</ul></nav></details>`
           : "",
         source: `${github}/blob/${ref}/${page.file}`,
         steps: step(pages[i - 1], "Previous", "previous") + step(pages[i + 1], "Next", "next"),
       }),
     );
   });
+  write("docs/search.json", JSON.stringify(pages.flatMap(searchEntries)));
   write("docs/index.html", `<!doctype html><html lang="en"><meta charset="utf-8"><title>Varco docs</title><meta http-equiv="refresh" content="0; url=${pages[0].slug}/"><a href="${pages[0].slug}/">Varco docs</a></html>\n`);
   write("index.html", src("index.html"));
   for (const name of ["style.css", "site.js"]) write(`assets/${name}`, src(name));
@@ -194,7 +217,7 @@ export function build() {
 }
 
 function serve(port) {
-  const types = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain" };
+  const types = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".json": "application/json", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain" };
   createServer((request, response) => {
     let path = normalize(decodeURIComponent(new URL(request.url, "http://localhost").pathname));
     if (path.endsWith("/")) path += "index.html";

@@ -3,7 +3,8 @@
 
 // The pages of the documentation. `file` is a Markdown file of the repository;
 // `section` is one of its second-level headings (`""` is the text before the
-// first one), and without it the page is the whole file.
+// first one), and without it the page is the whole file. `since` is the version that
+// brought the file: the site of an older one is built without the page.
 export const groups = [
   {
     title: "Get started",
@@ -33,6 +34,7 @@ export const groups = [
       { slug: "upgrade", file: "README.md", section: "Upgrade, data and backup" },
       { slug: "uninstall", file: "README.md", section: "Uninstall" },
       { slug: "security-and-limits", file: "README.md", section: "Security and limits" },
+      { slug: "limits", title: "Limits in detail", file: "docs/limits.md", since: "0.2.0" },
     ],
   },
   {

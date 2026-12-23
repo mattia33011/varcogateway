@@ -10,15 +10,18 @@
 </head>
 <body class="docs">
 <a class="skip" href="#content">Skip to the content</a>
+<div class="bar-top">
 <header class="top mint">
 <a class="brand" href="{{root}}"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
-<nav aria-label="Main"><a href="{{root}}docs/introduction/">Docs</a><a href="{{root}}#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a></nav>
+<form class="search" role="search" data-root="{{root}}" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
+<nav aria-label="Main"><a href="{{root}}#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>{{version}}</span></nav>
 </header>
+</div>
 <div class="layout">
-<details class="sidebar" open><summary>All pages</summary><nav aria-label="Documentation">{{nav}}</nav></details>
+<details class="sidebar" data-narrow="860" open><summary>All pages</summary><nav aria-label="Documentation">{{nav}}</nav></details>
+{{contents}}
 <main id="content">
 <h1>{{title}}</h1>
-{{contents}}
 <div class="prose">{{body}}</div>
 <nav class="steps" aria-label="Previous and next page">{{steps}}</nav>
 <p class="source"><a href="{{source}}">View this page on GitHub</a></p>

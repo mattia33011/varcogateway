@@ -19,69 +19,85 @@
 </div>
 <main id="content">
 <div class="mint hero">
-<section class="wrap intro">
-<div class="pitch">
+<section class="wrap">
 <h1>Put a Key on your Kubernetes APIs.</h1>
+<div class="intro">
 <p>Varco is an open source panel and controller for the Gateway API. Describe an API, deploy it, hand out Keys. Varco writes the routes and the policies.</p>
-<div class="actions"><a class="button" href="#install">Install with Helm</a><a class="link" href="docs/introduction/">Read the docs</a></div>
-</div>
-<div class="gate">
-<svg viewBox="2 0 60 64" role="img" aria-label="The Varco mark as a gate: a request with a Key passes between the two bars, a request without one is turned back">
-<path d="M5 8h14l10 48h-9Z" fill="#06140D"/><path d="M59 8H45L35 56h9Z" fill="#fff"/>
-<rect class="bar" x="25.4" y="39.4" width="13.2" height="1.2" fill="#06140D" opacity="0"/>
-<circle class="key" cx="32" cy="20" r="5" fill="#fff"/>
-<circle class="no-key" cx="32" cy="20" r="4.4" fill="none" stroke="#06140D" stroke-width="1.2" opacity="0"/>
-</svg>
-<p class="call"><span>GET /orders <span class="sent">Bearer vk_…</span></span><span class="reply">200 OK</span></p>
-<div class="calls"><button type="button" data-key="yes">Call with a Key</button><button type="button" data-key="no">Call without one</button></div>
+<div class="actions"><a class="button" href="#install">Install with Helm</a><a class="link" href="https://github.com/mattia33011/varcogateway">Read the source</a></div>
 </div>
 </section>
 </div>
 
-<section class="wrap panel" aria-label="The Varco panel">
-<div class="window">
-<h2>APIs</h2>
-<div class="table" tabindex="0">
-<table>
-<thead><tr><th scope="col">Name</th><th scope="col">Address</th><th scope="col">Backend</th><th scope="col">Protection</th><th scope="col">State</th></tr></thead>
-<tbody>
-<tr><th scope="row">orders</th><td><code>api.example.test/orders</code></td><td><code class="quiet">shop/orders:8080</code></td><td><span class="badge protected">Protected</span></td><td><span class="state ready">Ready</span></td></tr>
-<tr><th scope="row">catalog</th><td><code>api.example.test/v2/catalog</code><br><code class="quiet"><s>api.example.test/catalog</s></code></td><td><code class="quiet">shop/catalog:80</code></td><td><span class="badge protected">Protected</span></td><td><span class="state changing">Changing address</span></td></tr>
-<tr><th scope="row">status</th><td><code>status.example.test/</code></td><td><code class="quiet">ops/status:80</code></td><td><span class="badge">Public</span></td><td><span class="state ready">Ready</span></td></tr>
-<tr><th scope="row">billing</th><td><code>pay.example.test/billing</code></td><td><code class="quiet">payments/billing:9000</code></td><td><span class="badge protected">Protected</span></td><td><span class="state error">Error: foreign policy</span></td></tr>
-</tbody>
-</table>
+<section class="try" aria-label="Try the gate">
+<div class="call">
+<div class="side"><span>A call to orders</span><code>GET /orders<br><span class="sent">Bearer vk_3fa9…</span></code></div>
+<div class="track"><span class="ball"></span><svg viewBox="2 4 60 56" role="img" aria-label="The Varco mark as a gate between the caller and the Backend"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/></svg></div>
+<div class="side" aria-live="polite"><span class="from">The Backend answers</span><strong class="reply">200</strong></div>
+</div>
+<div class="calls"><button type="button" data-call="good" aria-pressed="true">With a Key</button><button type="button" data-call="none" aria-pressed="false">Without a Key</button><button type="button" data-call="revoked" aria-pressed="false">With a revoked Key</button></div>
+</section>
+
+<section class="panel">
+<div class="lead"><h2 class="title">See every API as a path, end to end.</h2><p>Who calls, what the gate asks for, where requests go. When something is wrong, you see where the path stops.</p></div>
+<div class="demo" role="img" aria-label="The Varco panel. On the left, the list of APIs: payments is stopped, weather is moving to a new address, orders is ready, catalog is public. On the right, orders: its address, the gate that asks for a Key, its Backend, and the two Consumers that have a Key.">
+<div class="rail">
+<svg class="logo" viewBox="0 0 64 64"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>
+<span class="on"><svg viewBox="0 0 16 16"><path d="M7 4h7M7 8h7M7 12h7M3 4h.01M3 8h.01M3 12h.01"/></svg>APIs</span>
+<span><svg viewBox="0 0 16 16"><path d="M2.5 9h3l1 2h3l1-2h3M4 3.5h8L13.5 9v3.5h-11V9Z"/></svg>Requests<i>5</i></span>
+<span><svg viewBox="0 0 16 16"><circle cx="8" cy="5.5" r="2.5"/><path d="M3.5 13.5a4.5 4.5 0 0 1 9 0"/></svg>Consumers</span>
+<span><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.75"/><path d="M8 5v3l2 1.25"/></svg>History</span>
+</div>
+<div class="list">
+<div class="head"><strong>APIs</strong><span class="add">New</span></div>
+<span class="find">Find an API</span>
+<span class="group">Needs you</span>
+<p><svg class="g" viewBox="2 4 60 56"><path d="M5 8H19L22.65 25.5H10.47ZM14.53 38.5H25.35L29 56H20ZM59 8H45L41.35 25.5H53.53ZM49.47 38.5H38.65L35 56H44Z" fill="#f87171"/><path d="M2 32h60" stroke="#f87171" stroke-width="6"/></svg><span><b>payments</b><small>/payments</small></span><em class="bad">Stopped</em></p>
+<p><svg class="g" viewBox="2 4 60 56"><path d="M5 8h14l10 48h-9Z" fill="#e6eaf0"/><path d="M59 8H45L35 56h9Z" fill="#f5b544"/><circle cx="32" cy="20" r="4" fill="none" stroke="#f5b544" stroke-width="2.5"/></svg><span><b>weather</b><small>/weather</small></span><em class="warn">Moving</em></p>
+<p><svg class="g" viewBox="2 4 60 56"><g fill="none" stroke="#8b95a5" stroke-width="2.5" stroke-dasharray="5 4"><path d="M5 8h14l10 48h-9Z"/><path d="M59 8H45L35 56h9Z"/></g></svg><span><b>orders-next</b><small>/orders, taken by orders</small></span><em class="">Draft</em></p>
+<span class="group">Running, and drafts</span>
+<p class="on"><svg class="g" viewBox="2 4 60 56"><path d="M5 8h14l10 48h-9Z" fill="#e6eaf0"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg><span><b>orders</b><small>/orders</small></span><em class="good">Ready</em></p>
+<p><svg class="g" viewBox="2 4 60 56"><path d="M5 8h14l10 48h-9Z" fill="#e6eaf0"/><path d="M59 8H45L35 56h9Z" fill="#e6eaf0"/></svg><span><b>catalog</b><small>/catalog, no Key needed</small></span><em class="good">Public</em></p>
+<p><svg class="g" viewBox="2 4 60 56"><g fill="none" stroke="#8b95a5" stroke-width="2.5" stroke-dasharray="5 4"><path d="M5 8h14l10 48h-9Z"/><path d="M59 8H45L35 56h9Z"/></g></svg><span><b>reports</b><small>No address yet</small></span><em class="">Draft</em></p>
+</div>
+<div class="detail">
+<div class="head"><strong>orders</strong><span class="edit">Edit</span></div>
+<p class="say">Ready. The Gateway turned away a call without a Key, so this API is open only to the 2 Consumers below.</p>
+<div class="stage"><div class="end"><small>Address</small><code>api.example.test<wbr>/orders</code></div><span class="wire go"></span><svg class="big" viewBox="2 4 60 56"><path d="M5 8h14l10 48h-9Z" fill="#e6eaf0"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg><span class="wire go two"></span><div class="end"><small>Backend</small><code>shop/orders<wbr>:8080</code></div></div>
+<div class="known"><p><small>At the gate</small>A Key is required</p><p><small>Limit</small>100 requests per second, for each proxy replica</p><p><small>Gateway</small>gateway/public</p></div>
+<div class="head keys"><strong>Who has a Key</strong><span>Grant access</span></div>
+<p class="who"><b>web-shop</b><code>vk_3fa9…</code><span>Created Oct 2, 2026</span><em>Manage</em></p>
+<p class="who"><b>back-office</b><code>vk_77c1…</code><span>Created Sep 14, 2026</span><em>Manage</em></p>
 </div>
 </div>
 </section>
 
 <section class="wrap section" id="how">
 <h2 class="title">From a Service to a protected API in three moves.</h2>
-<ol class="columns moves">
+<ol class="moves">
 <li>
+<div><h3>1. Describe it</h3>
+<p>An address, a Backend, Protected or Public. Add a rate limit if you want one. It stays a draft until you say so.</p></div>
 <div class="figure">
 <div class="field"><span>Host</span><code>api.example.test</code></div>
 <div class="pair"><div class="field"><span>Path prefix</span><code>/orders</code></div><div class="field"><span>Service</span><code>orders:8080</code></div></div>
 </div>
-<h3>1. Describe it</h3>
-<p>An address, a Backend, Protected or Public. Add a rate limit if you want one. It stays a draft until you say so.</p>
 </li>
 <li>
+<div><h3>2. Deploy it</h3>
+<p>The controller writes the Gateway API resources in its own namespace, checks them, and keeps them as you described.</p></div>
 <div class="figure written">
 <p><span>ListenerSet</span><b>written</b></p><p><span>AgentgatewayPolicy</span><b>written</b></p><p><span>HTTPRoute</span><b>written</b></p><p><span>Call without a Key</span><b>401</b></p>
-<p class="done"><span class="state ready">Ready</span></p>
+<p class="done"><span class="state">Ready</span></p>
 </div>
-<h3>2. Deploy it</h3>
-<p>The controller writes the Gateway API resources in its own namespace, checks them, and keeps them as you described.</p>
 </li>
 <li>
+<div><h3>3. Hand out a Key</h3>
+<p>Create it yourself, or let developers request access and make their own Key once you approve.</p></div>
 <div class="figure">
 <span class="quiet">Key for <strong>shop</strong></span>
 <code class="secret">vk_••••••••••••••••</code>
 <span class="once">Copy it now. It is shown once.</span>
 </div>
-<h3>3. Hand out a Key</h3>
-<p>Create it yourself, or let developers request access and make their own Key once you approve.</p>
 </li>
 </ol>
 <p class="more"><a href="docs/first-api/">Publish your first API</a></p>
@@ -119,7 +135,7 @@ metadata:
   name: orders
   namespace: varco
 spec:
-  draft: &amp;exposure
+  draft: &amp;exposure        <u># what people edit</u>
     address:
       gateway: {namespace: gateway, name: public}
       host: api.example.test
@@ -128,7 +144,7 @@ spec:
       type: service
       service: {name: orders, port: 8080}
     protection: <b>protected</b>
-  deployed: *exposure</pre>
+  deployed: *exposure     <u># what is live: here, the same</u></pre>
 <pre tabindex="0" class="output"><i>$ kubectl -n varco get apis</i>
 NAME     STATE   PROTECTION   HOST               PATH
 orders   <b>ready</b>   protected    api.example.test   /orders</pre>
@@ -155,13 +171,14 @@ orders   <b>ready</b>   protected    api.example.test   /orders</pre>
 <section class="mint install" id="install">
 <div class="wrap">
 <h2>Open the gate.</h2>
+<ol class="columns steps-in"><li><strong>1. Bring a Gateway</strong>agentgateway, on <a href="docs/requirements/">Kubernetes 1.30 or later</a>.</li><li><strong>2. Write values.yaml</strong>Your OIDC client, your Gateway and its hosts. <a href="docs/install/">Copy the example</a></li><li><strong>3. Install the chart</strong>With the two commands below.</li></ol>
 <pre data-copy="sh">helm repo add varcogateway https://mattia33011.github.io/varcogateway
 helm install varco varcogateway/varco \
   --namespace varco --create-namespace -f values.yaml</pre>
-<div class="guide"><p>You need a Gateway and an OIDC client first. The guide covers both, and what goes in <code>values.yaml</code>.</p><a class="button" href="docs/requirements/">Read the install guide</a></div>
+<div class="guide"><p>Then open the panel and expose your first API. It takes one Service and one Key.</p><a class="button" href="docs/first-api/">Make a first API</a></div>
 </div>
 </section>
 </main>
-<footer class="mint"><div class="wrap"><span>Varco is open source under Apache-2.0.</span><nav aria-label="Footer"><a href="docs/introduction/">Docs</a><a href="docs/security-and-limits/">Security and limits</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a></nav></div></footer>
+<footer class="mint"><div class="wrap"><span>Varco is open source under Apache-2.0.</span><nav aria-label="Footer"><a href="docs/introduction/">Docs</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><a href="docs/security-and-limits/">Security and limits</a></nav></div></footer>
 </body>
 </html>
