@@ -27,12 +27,12 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.4.0</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.4.1</span></nav>
 </header>
 </div>
 <div class="layout">
 <details class="sidebar" data-narrow="860" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/" aria-current="page">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../ai-assistant/">From an AI assistant</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li><li><a href="../limits/">Limits in detail</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
-<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#draft-and-deploy">Draft and deploy</a></li><li><a href="#states">States</a></li><li><a href="#change-the-address">Change the address</a></li><li><a href="#duplicate">Duplicate</a></li><li><a href="#withdraw-or-delete">Withdraw or delete</a></li><li><a href="#send-a-test-request">Send a test request</a></li><li><a href="#warnings">Warnings</a></li><li><a href="#see-the-traffic">See the traffic</a></li></ul></nav></details>
+<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#draft-and-deploy">Draft and deploy</a></li><li><a href="#the-path-the-backend-receives">The path the Backend receives</a></li><li><a href="#states">States</a></li><li><a href="#change-the-address">Change the address</a></li><li><a href="#duplicate">Duplicate</a></li><li><a href="#withdraw-or-delete">Withdraw or delete</a></li><li><a href="#send-a-test-request">Send a test request</a></li><li><a href="#warnings">Warnings</a></li><li><a href="#see-the-traffic">See the traffic</a></li></ul></nav></details>
 <main id="content">
 <h1>Manage APIs</h1>
 <div class="prose"><p>An API is a host and a path prefix on a Gateway, forwarded to one Backend. The <strong>APIs</strong> page lists them with their
@@ -64,8 +64,8 @@ the Backend.</p>
 <td>Optional: requests per second or per minute, for the whole API.</td>
 </tr>
 <tr>
-<td>Rewrite prefix</td>
-<td>Optional: replaces the path prefix before the request is forwarded.</td>
+<td>Path the Backend receives</td>
+<td>The whole path of the request, or the path with the prefix removed or replaced. See <a href="#the-path-the-backend-receives">below</a>.</td>
 </tr>
 <tr>
 <td>Timeout</td>
@@ -73,7 +73,38 @@ the Backend.</p>
 </tr>
 </tbody>
 </table></div><p><strong>Save draft</strong> keeps the changes, <strong>Deploy</strong> makes them active. If the API is already deployed, saved changes wait as
-pending changes and the deployed version keeps answering until you deploy again.</p>
+pending changes and the deployed version keeps answering until you deploy again. After a deploy from <strong>Edit</strong> you are back
+on the page of the API, where its state updates by itself.</p>
+<h2 id="the-path-the-backend-receives">The path the Backend receives</h2>
+<p>An API can answer on a path that its Backend does not know. For an API on <code>/meta/whatsapp</code>, and a request to
+<code>/meta/whatsapp/send</code>:</p>
+<div class="table" tabindex="0"><table><thead>
+<tr>
+<th>Choice</th>
+<th>The Backend receives</th>
+<th><code>rewritePrefix</code> in the resource</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Keep the path</strong>, the default</td>
+<td><code>/meta/whatsapp/send</code></td>
+<td>absent</td>
+</tr>
+<tr>
+<td><strong>Remove the prefix</strong></td>
+<td><code>/send</code></td>
+<td><code>/</code></td>
+</tr>
+<tr>
+<td><strong>Replace the prefix</strong>, with <code>/whatsapp</code></td>
+<td><code>/whatsapp/send</code></td>
+<td><code>/whatsapp</code></td>
+</tr>
+</tbody>
+</table></div><p>The form shows an example request that follows what you type. Only the path of the request changes: links, redirects and
+cookie paths that the application writes itself are not rewritten. If they carry its own path, configure the application
+with the public one, or expose it on the path it already uses.</p>
 <h2 id="states">States</h2>
 <div class="table" tabindex="0"><table><thead>
 <tr>
@@ -165,7 +196,7 @@ the latency, over the last hour, day or week. The Gateway measures them and Prom
 shows a zero for something it does not know. The numbers are estimates of Prometheus, not an exact count to bill from.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../first-api/"><span>Previous</span><b>A first API</b></a><a class="next" href="../consumers-and-keys/"><span>Next</span><b>Consumers and Keys</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.4.0/docs/using-varco.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.4.1/docs/using-varco.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>

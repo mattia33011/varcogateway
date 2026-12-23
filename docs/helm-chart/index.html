@@ -27,7 +27,7 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.4.0</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.4.1</span></nav>
 </header>
 </div>
 <div class="layout">
@@ -55,11 +55,11 @@ release.</li>
 <pre><code class="language-sh">kubectl create namespace apim
 kubectl <span class="hljs-attr">-n</span> apim create secret generic varco-oidc <span class="hljs-attr">--from-file</span>=clientSecret=./oidc-client-secret
 
-helm install varco oci://ghcr.io/mattia33011/charts/varco <span class="hljs-attr">--version</span> 0.4.0 <span class="hljs-attr">-n</span> apim <span class="hljs-attr">-f</span> values.yaml
+helm install varco oci://ghcr.io/mattia33011/charts/varco <span class="hljs-attr">--version</span> 0.4.1 <span class="hljs-attr">-n</span> apim <span class="hljs-attr">-f</span> values.yaml
 </code></pre>
 <p>Or from the Helm repository, with the same chart:</p>
 <pre><code class="language-sh">helm repo add varcogateway https://mattia33011.github.io/varcogateway
-helm install varco varcogateway/varco <span class="hljs-attr">--version</span> 0.4.0 <span class="hljs-attr">-n</span> apim <span class="hljs-attr">-f</span> values.yaml
+helm install varco varcogateway/varco <span class="hljs-attr">--version</span> 0.4.1 <span class="hljs-attr">-n</span> apim <span class="hljs-attr">-f</span> values.yaml
 </code></pre>
 <p>The chart is published by the release; until then use the directory
 (<code>deploy/chart</code>). <code>values.yaml</code> needs at least what <code>deploy/chart/ci/minimal.yaml</code>
@@ -490,7 +490,7 @@ no wildcard, no write outside the release namespace, security context, claims,
 pull secrets, checksum) and that wrong values are refused.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../limits/"><span>Previous</span><b>Limits in detail</b></a><a class="next" href="../k3d/"><span>Next</span><b>Try it on k3d</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.4.0/deploy/chart/README.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.4.1/deploy/chart/README.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>
