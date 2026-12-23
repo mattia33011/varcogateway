@@ -10,15 +10,18 @@
 </head>
 <body class="docs">
 <a class="skip" href="#content">Skip to the content</a>
+<div class="bar-top">
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
-<nav aria-label="Main"><a href="../../docs/introduction/">Docs</a><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a></nav>
+<form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.1.0</span></nav>
 </header>
+</div>
 <div class="layout">
-<details class="sidebar" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/" aria-current="page">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
+<details class="sidebar" data-narrow="860" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/" aria-current="page">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
+
 <main id="content">
 <h1>Install</h1>
-
 <div class="prose"><p>The image and the chart are public on <code>ghcr.io</code>: there is no account to make and nothing to log in to. Create the
 namespace and the secret of the OIDC client (its value in the file <code>oidc-client-secret</code>, nothing else in it):</p>
 <pre><code class="language-sh">kubectl create namespace varco
@@ -68,7 +71,7 @@ kubectl <span class="hljs-attr">-n</span> varco create rolebinding varco-read-op
 </code></pre>
 <p>A person with no binding signs in and sees &quot;No access&quot;, with the name and groups Varco saw.</p>
 </div>
-<nav class="steps" aria-label="Previous and next page"><a class="previous" href="../requirements/"><span>Previous</span>Requirements</a><a class="next" href="../open-the-panel/"><span>Next</span>Open the panel</a></nav>
+<nav class="steps" aria-label="Previous and next page"><a class="previous" href="../requirements/"><span>Previous</span><b>Requirements</b></a><a class="next" href="../open-the-panel/"><span>Next</span><b>Open the panel</b></a></nav>
 <p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.1.0/README.md">View this page on GitHub</a></p>
 </main>
 </div>
