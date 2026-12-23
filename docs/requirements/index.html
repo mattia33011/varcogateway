@@ -101,9 +101,7 @@ kubectl <span class="hljs-attr">-n</span> gateway <span class="hljs-built_in">wa
 </code></pre>
 <blockquote>
 <p>The narrower form, <code>from: Selector</code> with <code>matchLabels: {kubernetes.io/metadata.name: varco}</code>, is the one
-to prefer, and it works from <code>0.1.0-rc.2</code>. <code>from: All</code>, used above, works with every version: with
-<code>0.1.0-rc.1</code> it is the only one that does, because a deploy to a Gateway with <code>from: Selector</code> stays
-<code>Waiting</code> with <code>list the namespaces: no kind is registered</code> in the log.</p>
+to prefer: only the namespace of Varco can attach routes. <code>from: All</code>, used above, lets every namespace.</p>
 </blockquote>
 <p><strong>OIDC provider.</strong> Any provider that supports the authorization code flow with PKCE and publishes its
 discovery document (<code>&lt;issuer&gt;/.well-known/openid-configuration</code>). Register a <strong>confidential client</strong> with:</p>
@@ -119,7 +117,7 @@ same name. Save the client secret in a file named <code>oidc-client-secret</code
 CA needs <code>config.oidc.caBundle</code>.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../introduction/"><span>Previous</span>Introduction</a><a class="next" href="../install/"><span>Next</span>Install</a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/main/README.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.1.0/README.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>

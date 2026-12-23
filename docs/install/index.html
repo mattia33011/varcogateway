@@ -19,23 +19,12 @@
 <main id="content">
 <h1>Install</h1>
 
-<div class="prose"><p>The image and the chart are published on <code>ghcr.io</code> as private packages (the repository is private), so you
-need a pull secret and to log in to the registry. This is needed <strong>only while the packages are private</strong>: with
-public packages skip the token and the <code>imagePullSecrets</code>.</p>
-<p>Make a token: a personal access token (classic) of a person who can read the package, with <strong>only</strong> the scope
-<code>read:packages</code> (GitHub, Settings, Developer settings). Put it in a file <code>ghcr-token</code>, nothing else in it.
-<code>&lt;user&gt;</code> is the GitHub user of the token. <code>HELM_REGISTRY_CONFIG</code> points to a file made for this one login, so
-that the pull secret holds no other credential:</p>
+<div class="prose"><p>The image and the chart are public on <code>ghcr.io</code>: there is no account to make and nothing to log in to. Create the
+namespace and the secret of the OIDC client (its value in the file <code>oidc-client-secret</code>, nothing else in it):</p>
 <pre><code class="language-sh">kubectl create namespace varco
-
-<span class="hljs-built_in">export</span> HELM_REGISTRY_CONFIG=<span class="hljs-string">&quot;<span class="hljs-variable">$PWD</span>/ghcr-docker-config.json&quot;</span>
-helm registry login ghcr.io <span class="hljs-attr">-u</span> &lt;user&gt; <span class="hljs-attr">--password-stdin</span> &lt; ghcr-token
-kubectl <span class="hljs-attr">-n</span> varco create secret generic ghcr <span class="hljs-attr">--type</span>=kubernetes.io/dockerconfigjson \
-  <span class="hljs-attr">--from-file</span>=.dockerconfigjson=<span class="hljs-string">&quot;<span class="hljs-variable">$HELM_REGISTRY_CONFIG</span>&quot;</span>
-
 kubectl <span class="hljs-attr">-n</span> varco create secret generic varco-oidc <span class="hljs-attr">--from-file</span>=clientSecret=./oidc-client-secret
 </code></pre>
-<p>Keep <code>ghcr-docker-config.json</code> and <code>ghcr-token</code> out of git, and delete them when you are done. Save the
+<p>Keep <code>oidc-client-secret</code> out of git, and delete it when you are done. Save the
 configuration as <code>values.yaml</code>. <code>publicURL</code> is the address of the panel: for the <code>port-forward</code> of the next
 section it is <code>http://localhost:8080</code>. <code>issuerURL</code> is that of your provider:</p>
 <pre><code class="language-yaml"><span class="hljs-attr">config:</span>
@@ -57,19 +46,17 @@ section it is <code>http://localhost:8080</code>. <code>issuerURL</code> is that
               <span class="hljs-attr">protocol:</span> <span class="hljs-string">HTTP</span>
 <span class="hljs-attr">oidcClientSecret:</span>
   <span class="hljs-attr">name:</span> <span class="hljs-string">varco-oidc</span>
-<span class="hljs-attr">imagePullSecrets:</span>
-  <span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">ghcr</span>
 </code></pre>
 <p>Every other field has a default (the chart README lists them). A wrong value fails at <code>helm install</code> with the
 field and the reason. Install:</p>
 <pre><code class="language-sh">helm repo add varcogateway https://mattia33011.github.io/varcogateway
 helm repo update varcogateway
-helm install varco varcogateway/varco <span class="hljs-attr">--version</span> 0.2.0 <span class="hljs-attr">-n</span> varco <span class="hljs-attr">-f</span> values.yaml
+helm install varco varcogateway/varco <span class="hljs-attr">--version</span> 0.1.0 <span class="hljs-attr">-n</span> varco <span class="hljs-attr">-f</span> values.yaml
 kubectl <span class="hljs-attr">-n</span> varco rollout status deployment/varco
 kubectl <span class="hljs-attr">-n</span> varco logs deployment/varco
 </code></pre>
 <p><code>helm search repo varcogateway --versions</code> lists the versions. The same chart is also the OCI package
-<code>oci://ghcr.io/mattia33011/charts/varco</code>: <code>helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.2.0 ...</code>.</p>
+<code>oci://ghcr.io/mattia33011/charts/varco</code>: <code>helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.1.0 ...</code>.</p>
 <p>The log shows <code>configuration loaded</code>, <code>database open</code>, <code>gateway available</code> for each Gateway of the
 configuration and <code>Starting workers</code>. Varco does not start with a configuration it cannot read: the log says
 which field.</p>
@@ -82,7 +69,7 @@ kubectl <span class="hljs-attr">-n</span> varco create rolebinding varco-read-op
 <p>A person with no binding signs in and sees &quot;No access&quot;, with the name and groups Varco saw.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../requirements/"><span>Previous</span>Requirements</a><a class="next" href="../open-the-panel/"><span>Next</span>Open the panel</a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/main/README.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.1.0/README.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>

@@ -30,7 +30,6 @@ cookie (<code>HttpOnly</code>, <code>SameSite=Lax</code>, 8 hours, no refresh to
 panel and the log never show a Key.</li>
 <li><strong>The history is not a security log.</strong> It records what was done through the panel and the sign-ins, not
 <code>kubectl</code> or GitOps changes.</li>
-<li><strong>The packages are private</strong> and the pull secret holds a token: give it <code>read:packages</code> only.</li>
 <li><strong>Changing the address.</strong> A new deploy that changes the Gateway, host or path prefix writes a new route and
 policy beside the old ones, and removes the old ones only once the new ones are verified (statuses good and, for
 a protected API, a request without a key answered 401); the panel shows the previous address meanwhile, and for
@@ -48,7 +47,7 @@ moves between an HTTP and an HTTPS host is a change of host like any other, with
 <li><strong>Policies of others.</strong> A policy that Varco does not own can open a protected API, and Varco never edits or
 deletes it: it takes its own route away and puts the API in error (<code>foreignPolicy</code>, naming the policy) until
 the policy is gone. Tried on k3d with agentgateway 1.8.1 (74 cases, requests every 5 ms, see
-<a href="https://github.com/mattia33011/varcogateway/blob/main/docs/research/agentgateway.md">the research</a>): only <code>apiKeyAuthentication</code> that does not refuse (for example
+<a href="https://github.com/mattia33011/varcogateway/blob/v0.1.0/docs/research/agentgateway.md">the research</a>): only <code>apiKeyAuthentication</code> that does not refuse (for example
 <code>Permissive</code>) opens a route, on the route itself, on the <code>ListenerSet</code> or on the <code>Gateway</code> with
 <code>strategy.inheritance: Override</code>; a <code>PreRouting</code> <code>transformation</code> on the Gateway or the <code>ListenerSet</code> that sets
 the <code>Authorization</code> header opens it too. Basic, JWT, <code>extAuth</code>, <code>directResponse</code>, <code>authorization</code>, CORS, headers,
@@ -142,7 +141,7 @@ provider (only Dex), Gateway implementations other than agentgateway, other Kube
 several Gateways, HTTPS beyond what the list above says.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../uninstall/"><span>Previous</span>Uninstall</a><a class="next" href="../helm-chart/"><span>Next</span>Helm chart</a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/main/README.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.1.0/README.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>
