@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 
 import { ApiError, type Schemas } from "@/api/client";
 import { BackTo } from "@/components/back-to";
@@ -117,7 +117,16 @@ function ApiScreen({ apiName, user }: { apiName: string; user: string }) {
   const { api, error, failed, outdated, refetch } = useApi(apiName);
   const gateways = useQuery({ ...gatewaysQuery, refetchInterval: 30_000 });
   const form = useDraftForm(apiName, api, user);
-  const deploy = useDeploy(apiName);
+  const navigate = useNavigate();
+  const deploy = useDeploy(apiName, () => {
+    // The form does not say how the deploy goes: the page of the API does. Not
+    // under the hands of somebody who is typing again.
+    if (view === "configuration" && !form.edit) {
+      void navigate({ search: "" });
+      // The button that had the focus goes away with the form.
+      document.querySelector<HTMLElement>("main h1")?.focus();
+    }
+  });
   const withdraw = useWithdrawFlow(apiName);
   const guard = (
     <LeaveGuard

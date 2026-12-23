@@ -388,6 +388,51 @@ describe("overview", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("shows how the deploy goes after one from the settings, without a click", async () => {
+    const state = mock("editor", 1_500);
+    const reports = find(state, "reports");
+    reports.draft = {
+      ...structuredClone(find(state, "orders").draft),
+      address: {
+        ...find(state, "orders").draft.address,
+        pathPrefix: "/reports",
+      },
+    };
+    reports.deployBlockers = [];
+    const { router } = configuration("reports");
+    await ready();
+    await userEvent.click(button("Deploy"));
+    await says(/^Waiting for the cluster to catch up/);
+    expect(router.state.location.search).toBe("");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+    await screen.findByText(/^Ready\./, {}, { timeout: 8_000 });
+  }, 15_000);
+
+  it("stays in the settings when the deploy fails, or when typing goes on", async () => {
+    const state = mock();
+    configuration("payments");
+    await ready();
+    saveElsewhere(state, "payments", "/pay");
+    await userEvent.click(button("Deploy changes"));
+    await screen.findByRole("alert", { name: "Deploy failed" });
+    expect(field("Path prefix")).toBeInTheDocument();
+
+    server.use(
+      http.post("/api/v1/apis/payments/deploy", async () => {
+        await delay(300);
+        return HttpResponse.json(find(state, "payments"));
+      }),
+    );
+    await userEvent.click(button("Deploy changes"));
+    await type("Timeout in seconds", "7");
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Deploying…" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(field("Timeout in seconds")).toHaveValue("7");
+  });
+
   it("deploys nothing when the draft changed meanwhile", async () => {
     const state = mock();
     overview("payments");

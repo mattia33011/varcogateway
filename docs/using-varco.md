@@ -23,7 +23,8 @@ the Backend.
 | Timeout | Optional: when empty, the Gateway decides. |
 
 **Save draft** keeps the changes, **Deploy** makes them active. If the API is already deployed, saved changes wait as
-pending changes and the deployed version keeps answering until you deploy again.
+pending changes and the deployed version keeps answering until you deploy again. After a deploy from **Edit** you are back
+on the page of the API, where its state updates by itself.
 
 ### The path the Backend receives
 
