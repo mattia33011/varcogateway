@@ -1,0 +1,19 @@
+apiVersion: v1
+entries:
+  varco:
+  - apiVersion: v2
+    appVersion: 0.1.0
+    created: "2026-12-23T00:58:06.316237949Z"
+    description: Varco, a panel and controller that publish and protect APIs on Gateway
+      API.
+    digest: 8387368f5bc931ff3b2fd6d654ab33cc92c3bb689b0224a779f4b5502829b3c7
+    home: https://github.com/mattia33011/varcogateway
+    kubeVersion: '>=1.30.0-0'
+    name: varco
+    sources:
+    - https://github.com/mattia33011/varcogateway
+    type: application
+    urls:
+    - https://mattia33011.github.io/varcogateway/varco-0.1.0.tgz
+    version: 0.1.0
+generated: "2026-12-23T00:58:06.314694052Z"
