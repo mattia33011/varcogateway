@@ -253,7 +253,7 @@ jobs:
           helm pull "$CHART/varco" --version "$VERSION" --destination "$pulled"
           owner=${REPOSITORY%%/*}
           url="https://${owner,,}.github.io/${REPOSITORY#*/}"
-          # The website (site.yml) pushes to the same branch: on a refused push, start again from what it left.
+          # The website job pushes to the same branch: on a refused push, start again from what it left.
           for attempt in 1 2 3; do
             branch=$(mktemp -d)
             if git ls-remote --exit-code --heads "https://github.com/$REPOSITORY" release >/dev/null; then
