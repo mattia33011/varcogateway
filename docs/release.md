@@ -24,7 +24,7 @@ There is no `latest` tag, for the image or the chart: a version is the only way
 to name what is installed, and the chart pins the image by its `appVersion`.
 No tag of a package moves, except when the run of a tag is repeated. No GitHub Release is created. The
 workflow commits only to the branch `release`, which holds the packages and the index
-of the Helm repository (no code), and never to `main`.
+of the Helm repository and the built website (no code), and never to `main`.
 
 ## Version
 
@@ -79,11 +79,16 @@ All jobs have `permissions` of their own; the default of the workflow is none.
    all the packages, with `dev/release/repo-index.sh` (tested by `make lint-release`).
    The index is never merged with the old one, so repeating the run of a tag
    replaces the package and the digest together.
-5. **Summary** (no permission). Writes the image and the chart by digest, and
+5. **Publish website** (`contents: write`), for a stable version only. Runs after the
+   Helm repository. The branch `website` holds the site and `publish.sh`, which
+   builds it with the documentation of the version just published and puts it on
+   the branch `release`, beside the packages and the index. A change of the
+   documentation in `main` therefore goes online with the next stable release.
+6. **Summary** (no permission). Writes the image and the chart by digest, and
    the two `helm install` commands, to the summary of the run.
 
 Only the two jobs that push to the registry have `packages: write`, and only the
-job of the Helm repository has `contents: write`. Nothing sets the visibility of a
+jobs of the Helm repository and of the website have `contents: write`. Nothing sets the visibility of a
 package. Actions are pinned by commit SHA, like in the other workflows.
 
 ## Switch on GitHub Pages (once)
@@ -126,7 +131,7 @@ written again by the next release, from the name of the repository.
 
 - The summary of the run lists the image and the chart by digest.
 - Under the repository, **Packages** shows `varco` and `charts/varco`, both
-  **Private**, linked to the repository.
+  **Public** (the README installs without a login), linked to the repository.
 - The branch `release` has a new commit `Varco <version>` with `varco-<version>.tgz`
   and the new `index.yaml`. After Pages deployed it,
   `helm repo update varcogateway && helm search repo varcogateway --versions` lists the version.
@@ -217,7 +222,7 @@ Only the owner can check, in the settings of the account and the repository:
   with `permission_denied: write_package`, no package of that name exists yet and
   the token cannot create it; see the repository's **Actions** settings and
   **Packages** of the account.
-- After the first run: that both packages are **Private** and linked to the
+- After the first run: that both packages are made **Public** and linked to the
   repository (**Packages** of the repository). If the link is missing, connect it.
 - That `read:packages` is the only scope of the token given to clusters.
 - That the CI is green on `main`, since Verify requires it.

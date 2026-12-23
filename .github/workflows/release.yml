@@ -272,6 +272,31 @@ jobs:
           done
           echo "::error::The branch release could not be pushed"; exit 1
 
+  # The website, with the documentation of this version. The site and the script
+  # that publishes it to the branch `release` are in the branch `website`. It runs
+  # after the Helm repository, so it never describes a version that cannot be
+  # installed. A prerelease leaves the website as it is.
+  website:
+    name: Publish website
+    needs: [verify, repository]
+    if: needs.verify.outputs.prerelease == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: website
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: ./publish.sh
+        env:
+          TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+
   # Writes what was published to the summary of the run.
   summary:
     name: Summary
@@ -321,5 +346,5 @@ jobs:
             echo "helm install varco varcogateway/varco --version $VERSION -n apim -f values.yaml"
             echo '```'
             echo
-            echo "The packages are private to \`$REPOSITORY\`: the cluster pulls the image with a pull secret (\`imagePullSecrets\`), see docs/release.md."
+            echo "A new package starts private: check that both can be pulled without a login, see docs/release.md."
           } >> "$GITHUB_STEP_SUMMARY"

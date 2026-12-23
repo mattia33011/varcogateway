@@ -2,7 +2,7 @@
 
 The [README](../README.md) installs Varco on any cluster. This page is what was run to try it from nothing on a
 laptop, with a throwaway [k3d](https://k3d.io) cluster and Dex as the OIDC provider. It needs Docker (or Colima),
-`k3d`, `kubectl`, `helm`, and, while the packages are private, the token of the README.
+`k3d`, `kubectl` and `helm`.
 
 Tried on macOS arm64 with k3d 5.9.0, kubectl 1.36, Helm 4.3.1, Colima 0.10.3, `0.1.0-rc.1`.
 
@@ -67,7 +67,7 @@ run used the same mapping inside a headless Chromium, `--host-resolver-rules`). 
 
 ```sh
 k3d cluster delete varco-install
-rm -f kubeconfig-install oidc-client-secret dex.yaml ghcr-token ghcr-docker-config.json
+rm -f kubeconfig-install oidc-client-secret dex.yaml
 ```
 
 ## What this run checked
