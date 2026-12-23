@@ -94,12 +94,17 @@ func (r *reconciler) sendTo(ctx context.Context, api *v1alpha1.Api, address *v1a
 	result := r.options.Probe.Probe(ctx, target)
 	r.options.Logger.DebugContext(ctx, "request without a key", "api", api.Name,
 		"outcome", result.Outcome.String(), "status", result.Status, "certificate", faultOf(result.Certificate))
-	if target.TLS && result.Outcome != probe.Unreachable && address.Gateway != nil {
-		// The connection verified, or did not: what the other APIs of the host
-		// would find out by themselves.
-		r.options.Certificates.remember(hostOnGateway{
+	if target.TLS && address.Gateway != nil {
+		host := hostOnGateway{
 			namespace: string(address.Gateway.Namespace), gateway: address.Gateway.Name, host: string(address.Host),
-		}, result.Certificate)
+		}
+		if result.Outcome != probe.Unreachable {
+			// The connection verified, or did not: what the other APIs of the host
+			// would find out by themselves.
+			r.options.Certificates.remember(host, result)
+		} else {
+			r.options.Certificates.unreached(host)
+		}
 	}
 	return result
 }

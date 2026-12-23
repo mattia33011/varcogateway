@@ -24,6 +24,14 @@ var recordedChanges = map[string]func(request any) ([]history.Event, bool){
 	"createApi": records(func(r CreateApiRequestObject) []history.Event {
 		return []history.Event{{Action: history.APICreate, Name: r.Body.Name}}
 	}),
+	"duplicateApi": records(func(r DuplicateApiRequestObject) []history.Event {
+		return []history.Event{{Action: history.APIDuplicate, Name: r.Body.Name, Related: r.ApiName}}
+	}),
+	// The method is one of those of the contract: nothing else of the request is
+	// recorded.
+	"sendTestRequest": records(func(r SendTestRequestRequestObject) []history.Event {
+		return []history.Event{{Action: history.APITest, Name: r.ApiName, Method: string(r.Body.Method)}}
+	}),
 	"saveDraft": records(func(r SaveDraftRequestObject) []history.Event {
 		return []history.Event{{Action: history.APISaveDraft, Name: r.ApiName}}
 	}),
@@ -78,6 +86,19 @@ var recordedChanges = map[string]func(request any) ([]history.Event, bool){
 	// The key has no name until it is written: history.Client gives it one.
 	"createKey": records(func(r CreateKeyRequestObject) []history.Event {
 		return []history.Event{{Action: history.KeyCreate, Related: r.ConsumerName}}
+	}),
+	"replaceKey": records(func(r ReplaceKeyRequestObject) []history.Event {
+		events := []history.Event{
+			{Action: history.KeyReplace, Name: r.KeyId, Related: r.ConsumerName},
+			{Action: history.KeyCreate, Related: r.ConsumerName},
+		}
+		if r.Body.OldExpiresAt != nil {
+			events = append(events, history.Event{Action: history.KeyChangeExpiry, Name: r.KeyId, Related: r.ConsumerName})
+		}
+		return events
+	}),
+	"updateKey": records(func(r UpdateKeyRequestObject) []history.Event {
+		return []history.Event{{Action: history.KeyChangeExpiry, Name: r.KeyId, Related: r.ConsumerName}}
 	}),
 	"revokeKey": records(func(r RevokeKeyRequestObject) []history.Event {
 		return []history.Event{{Action: history.KeyRevoke, Name: r.KeyId, Related: r.ConsumerName}}

@@ -121,11 +121,14 @@ func (o operations) AddKeyToApi(ctx context.Context, request AddKeyToApiRequestO
 		return nil, refuse(http.StatusConflict, ProblemCodeResourceDeleting, "The API is being deleted.")
 	}
 
+	if err := o.checkLifetime(request.Body.ExpiresAt); err != nil {
+		return nil, err
+	}
 	consumer, err := o.claimConsumer(ctx, cluster, request.Body.Name, rest)
 	if err != nil {
 		return nil, err
 	}
-	key, value, err := o.issue(ctx, cluster, consumer.Name, "")
+	key, value, err := o.issue(ctx, cluster, consumer.Name, newKey{expiresAt: request.Body.ExpiresAt})
 	if err != nil {
 		o.undo(ctx, cluster, consumer)
 		return nil, err
@@ -134,7 +137,7 @@ func (o operations) AddKeyToApi(ctx context.Context, request AddKeyToApiRequestO
 		o.undo(ctx, cluster, key, consumer)
 		return nil, err
 	}
-	return AddKeyToApi201JSONResponse{keyCreated(consumer.Name, key, value)}, nil
+	return AddKeyToApi201JSONResponse{o.keyCreated(consumer.Name, key, value)}, nil
 }
 
 // undo removes what a request has created, each exactly as it was written. It

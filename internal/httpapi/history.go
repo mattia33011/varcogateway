@@ -51,6 +51,7 @@ func historyEntry(e history.Entry) HistoryEntry {
 	if e.RelatedName != "" {
 		out.RelatedName = &e.RelatedName
 	}
+	out.Method, out.Status = optional(e.Method), optional(e.Status)
 	return out
 }
 

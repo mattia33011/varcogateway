@@ -301,3 +301,32 @@ func TestKeepPruning(t *testing.T) {
 		t.Fatal("did not stop")
 	}
 }
+
+// Of a change with a part that did not happen, only that part is a failure; a
+// test request keeps the status it was answered with.
+func TestPartOfAChange(t *testing.T) {
+	e := newEnv(t)
+	c, err := e.store.Begin(t.Context(), actor,
+		Event{Action: KeyReplace, Name: "key-1", Related: "shop"}, Event{Action: KeyChangeExpiry, Name: "key-1", Related: "shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Failed(KeyChangeExpiry)
+	c.Finish(t.Context(), Success)
+	c, err = e.store.Begin(t.Context(), actor, Event{Action: APITest, Name: "orders", Method: "PUT"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Answered(503)
+	c.Finish(t.Context(), Success)
+	p, err := e.store.List(t.Context(), Query{Limit: 5})
+	if err != nil || len(p.Entries) != 3 {
+		t.Fatalf("%+v, %v", p, err)
+	}
+	if g := p.Entries[0]; g.Method != "PUT" || g.Status != 503 || g.Outcome != Success {
+		t.Errorf("test = %+v", g)
+	}
+	if end, replaced := p.Entries[1], p.Entries[2]; end.Outcome != Failure || !end.Confirmed || replaced.Outcome != Success || replaced.Status != 0 {
+		t.Errorf("entries = %+v", p.Entries)
+	}
+}

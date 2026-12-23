@@ -13,6 +13,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -73,7 +74,7 @@ type Options struct {
 	// RequestRetention is how long a decided access request is kept, from the
 	// time it was seen decided. Zero deletes none.
 	RequestRetention time.Duration
-	// Now tells the time, for the retention of requests. Without it the clock is
+	// Now tells the time, for the retention of requests and the expiry of Keys. Without it the clock is
 	// used; tests set it.
 	Now func() time.Time
 	// Changes is shared by the controllers, which count the settling time from
@@ -101,7 +102,7 @@ func withLogger(o Options) Options {
 // are read to find where a Gateway lets routes and ListenerSets attach.
 func Scheme() (*runtime.Scheme, error) {
 	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{v1alpha1.AddToScheme, gatewayv1.Install, corev1.AddToScheme} {
+	for _, add := range []func(*runtime.Scheme) error{v1alpha1.AddToScheme, gatewayv1.Install, corev1.AddToScheme, discoveryv1.AddToScheme} {
 		if err := add(scheme); err != nil {
 			return nil, fmt.Errorf("register resources: %w", err)
 		}
@@ -189,7 +190,14 @@ func (r *reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 	} else if !exposing {
 		access = nil
 	}
-	if statusErr := r.report(ctx, &api, result, access); apierrors.IsConflict(statusErr) {
+	seen := health{conditions: api.Status.Conditions, certificate: api.Status.Certificate}
+	switch {
+	case describing:
+		seen = r.healthOf(ctx, &api)
+	case !exposing:
+		seen = health{}
+	}
+	if statusErr := r.report(ctx, &api, result, access, seen); apierrors.IsConflict(statusErr) {
 		raced = true
 	} else if statusErr != nil {
 		err = errors.Join(err, fmt.Errorf("write the status of the API %s: %w", api.Name, statusErr))
@@ -208,10 +216,10 @@ func (r *reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 
 // report writes the status of the generation that was read. If the Api changed
 // meanwhile the write is refused, and the next round tells the truth about it.
-func (r *reconciler) report(ctx context.Context, api *v1alpha1.Api, result outcome, access []v1alpha1.AccessStatus) error {
+func (r *reconciler) report(ctx context.Context, api *v1alpha1.Api, result outcome, access []v1alpha1.AccessStatus, seen health) error {
 	status := v1alpha1.ApiStatus{
 		ObservedGeneration: api.Generation, State: result.state, Reason: result.reason, Access: access,
-		PreviousAddress: result.previous,
+		PreviousAddress: result.previous, Conditions: seen.conditions, Certificate: seen.certificate,
 		// Every round that reaches the status has looked at the request: a
 		// route taken away is lifted by a request once, not by every round.
 		ObservedDeployRequest: api.Annotations[v1alpha1.AnnotationDeployRequest],

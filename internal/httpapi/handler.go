@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3filter"
 	middleware "github.com/oapi-codegen/nethttp-middleware"
@@ -56,6 +57,14 @@ type Options struct {
 	// DefaultKeyLimit is the Key limit of a Consumer that sets none. Zero or
 	// less means the default of the configuration.
 	DefaultKeyLimit int
+	// KeyMaxLifetimeDays is the longest life of a Key. Zero means no maximum.
+	KeyMaxLifetimeDays int
+	// Sender sends the test requests. When nil none can be sent.
+	Sender Sender
+	// Traffic reads the traffic of an API. When nil none is configured.
+	Traffic TrafficReader
+	// Now is the clock, that of the machine when nil.
+	Now func() time.Time
 }
 
 // NewHandler serves the contract below BasePath. Requests are validated against

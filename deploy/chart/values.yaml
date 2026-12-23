@@ -28,13 +28,22 @@ config:
   # A Consumer with an owner may hold at most defaultLimit Keys, not counting
   # those revoked or being revoked (at least 1). An Operator may raise the limit
   # of one Consumer.
+  # maxLifetimeDays is the longest life of a new Key, which then needs an expiry:
+  # 0 is no maximum.
   keys:
     defaultLimit: 5
+    maxLifetimeDays: 0
   permissions:
     # How long the list of APIs that a Developer sees is kept for each person,
     # from 0 (no cache) to 300. Opening one API and every action are checked
     # live, whatever this says.
     listCacheSeconds: 30
+  # The Prometheus that scrapes the Gateways, for the traffic of the APIs in the
+  # panel. Optional: nothing else needs it. The token, if any, is that of
+  # prometheusToken.
+  # prometheus:
+  #   url: http://prometheus.monitoring.svc:9090
+  #   tokenFile: /etc/varco/prometheus/token
   # Namespaces of the backend Services, besides the Varco namespace: leave empty
   # for that alone.
   # backendNamespaces: [shop]
@@ -65,6 +74,31 @@ imagePullSecrets: []
 oidcClientSecret:
   name: ""
   key: clientSecret
+
+# An existing Secret with the bearer token of Prometheus, mounted as
+# config.prometheus.tokenFile. Empty when Prometheus asks for none.
+prometheusToken:
+  name: ""
+  key: token
+
+# The metrics of Varco, on a port and a Service of their own. Anybody who reaches
+# them reads the names of the APIs and hosts, without a login: hence off.
+metrics:
+  enabled: false
+  port: 9090
+  # For the Prometheus operator, whose definitions must be installed.
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+
+# The dashboard (dashboards/varco.json) in a ConfigMap, for the sidecar of
+# Grafana: labels is what it looks for.
+grafana:
+  dashboard:
+    enabled: false
+    labels:
+      grafana_dashboard: "1"
 
 # The database of sessions and history. ReadWriteOnce, kept when the release is
 # uninstalled. existingClaim uses a claim you made and creates none.

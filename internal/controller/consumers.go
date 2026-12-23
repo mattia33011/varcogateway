@@ -57,8 +57,15 @@ func (r *reconciler) reconcileKey(ctx context.Context, request reconcile.Request
 	if orphan {
 		return r.sweepOrphan(ctx, &key)
 	}
-	if state == v1alpha1.KeyStateWaiting {
+	switch {
+	case state == v1alpha1.KeyStateExpired:
+		// Final: nothing brings it back.
+		return reconcile.Result{}, nil
+	case state == v1alpha1.KeyStateWaiting || state == v1alpha1.KeyStateRevoking:
 		return reconcile.Result{RequeueAfter: again}, nil
+	case key.Spec.ExpiresAt != nil:
+		// Looked at again the moment it expires, which wakes its APIs up.
+		return reconcile.Result{RequeueAfter: max(key.Spec.ExpiresAt.Sub(r.now()), time.Second)}, nil
 	}
 	return reconcile.Result{}, nil
 }
@@ -107,6 +114,17 @@ func (r *reconciler) stateOfKey(ctx context.Context, key *v1alpha1.Key) (v1alpha
 	if err != nil {
 		return "", nil, false, err
 	}
+	if key.Expired(r.now()) {
+		// As for a revocation: it is expired only once no Gateway accepts it.
+		gone, err := r.settledWithout(ctx, key, apis)
+		if err != nil {
+			return "", nil, false, err
+		}
+		if !gone {
+			return v1alpha1.KeyStateRevoking, nil, false, nil
+		}
+		return v1alpha1.KeyStateExpired, nil, false, nil
+	}
 	for i := range apis {
 		// A Key that works under an Access that works keeps working while the
 		// Gateway applies a change of the API, such as another Key added.
@@ -120,6 +138,20 @@ func (r *reconciler) stateOfKey(ctx context.Context, key *v1alpha1.Key) (v1alpha
 		}
 	}
 	return v1alpha1.KeyStateActive, nil, false, nil
+}
+
+// settledWithout tells whether every API that may have accepted a Key that has
+// expired was brought up to date without it.
+func (r *reconciler) settledWithout(ctx context.Context, key *v1alpha1.Key, apis []v1alpha1.Api) (bool, error) {
+	if key.Status.State == v1alpha1.KeyStateExpired {
+		return true, nil
+	}
+	for i := range apis {
+		if effective, err := r.inEffect(ctx, &apis[i]); err != nil || !effective {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // sweepOrphan revokes a Key whose Consumer does not exist, once it has been

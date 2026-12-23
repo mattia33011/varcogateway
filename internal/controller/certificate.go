@@ -128,8 +128,24 @@ func (c *CertificateChecks) put(h hostOnGateway, r probe.CertificateResult) time
 
 // remember records what a request without a key found, which is as good as a
 // handshake of its own.
-func (c *CertificateChecks) remember(h hostOnGateway, fault *probe.Fault) {
-	c.put(h, probe.CertificateResult{Reached: true, Fault: fault})
+func (c *CertificateChecks) remember(h hostOnGateway, seen probe.Result) {
+	c.put(h, probe.CertificateResult{Reached: true, Fault: seen.Certificate, Validity: seen.Validity})
+}
+
+// last returns what was found last for a host, whether or not it still holds.
+func (c *CertificateChecks) last(h hostOnGateway) (probe.CertificateResult, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	found, ok := c.seen[h]
+	return found.result, ok
+}
+
+// unreached records that the Gateway did not answer for a host, unless what was
+// found before still holds.
+func (c *CertificateChecks) unreached(h hostOnGateway) {
+	if _, _, holds := c.get(h); !holds {
+		c.put(h, probe.CertificateResult{})
+	}
 }
 
 // certificateFor says why the certificate of the host an API is on is not good,

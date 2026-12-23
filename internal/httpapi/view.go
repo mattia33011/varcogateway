@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
+	"github.com/mattia33011/varcogateway/internal/expiry"
 )
 
 // How the panel reads the resources of the cluster. A status is repeated as it
@@ -96,6 +97,7 @@ func (o operations) summary(api *v1alpha1.Api, all []v1alpha1.Api) ApiSummary {
 	if state.state != "" {
 		out.Status = new(ApiStatus(state.state))
 	}
+	out.BackendDown, out.CertificateExpiring = o.backendDown(api), o.certificateExpiring(api)
 	exposure := toSpec(shown)
 	out.Backend, out.RateLimit = exposure.Backend, exposure.RateLimit
 	return out
@@ -108,6 +110,7 @@ func (o operations) detail(api *v1alpha1.Api, all []v1alpha1.Api, keys []v1alpha
 		Name: s.Name, Deployed: s.Deployed, Status: s.Status, Reason: s.Reason,
 		PendingChanges: s.PendingChanges, Address: s.Address, Protection: s.Protection,
 		PreviousAddress: s.PreviousAddress, Backend: s.Backend, RateLimit: s.RateLimit, AccessCount: s.AccessCount, Warnings: s.Warnings,
+		BackendDown: s.BackendDown, CertificateExpiring: s.CertificateExpiring,
 		Draft:          toSpec(api.Spec.Draft),
 		DraftRevision:  fingerprint(api.Spec.Draft),
 		Access:         o.accesses(api, keys),
@@ -147,7 +150,7 @@ func (o operations) accesses(api *v1alpha1.Api, keys []v1alpha1.Key) []Access {
 	add := func(consumer v1alpha1.ConsumerName, state v1alpha1.AccessState, why *v1alpha1.Reason) {
 		out = append(out, Access{
 			ConsumerName: string(consumer), Status: AccessStatus(state), Reason: toReasonPointer(why),
-			Keys: keysOf(consumer, state, keys),
+			Keys: o.keysOf(consumer, state, keys),
 		})
 	}
 	for _, a := range api.Spec.Access {
@@ -195,14 +198,14 @@ func ownKeys(consumer v1alpha1.ConsumerName, keys []v1alpha1.Key) []v1alpha1.Key
 // keysOf returns the Keys of a Consumer, oldest first, as listed under one of
 // its accesses. Neither the value, which Varco does not keep, nor the hash
 // leaves the cluster.
-func keysOf(consumer v1alpha1.ConsumerName, access v1alpha1.AccessState, keys []v1alpha1.Key) []Key {
+func (o operations) keysOf(consumer v1alpha1.ConsumerName, access v1alpha1.AccessState, keys []v1alpha1.Key) []Key {
 	own := ownKeys(consumer, keys)
 	out := []Key{}
 	for _, k := range own {
-		item := keyItem(k)
+		item := o.keyItem(k, own)
 		switch {
-		case !k.DeletionTimestamp.IsZero():
-			item.Status = KeyStatusRevoking
+		case o.over(k):
+			item.Status = ending(k)
 		case k.Status.State == v1alpha1.KeyStateError:
 			item.Status, item.Reason = KeyStatusError, toReasonPointer(k.Status.Reason)
 		// A Key says nothing of its age: it is not called active under an
@@ -216,11 +219,48 @@ func keysOf(consumer v1alpha1.ConsumerName, access v1alpha1.AccessState, keys []
 }
 
 // keyItem is what is shown of a Key whatever its state, which starts as
-// waiting. Neither the value nor the hash is among it.
-func keyItem(k v1alpha1.Key) Key {
-	return Key{
+// waiting. Neither the value nor the hash is among it. own holds the Keys of the
+// same Consumer.
+func (o operations) keyItem(k v1alpha1.Key, own []v1alpha1.Key) Key {
+	out := Key{
 		Id: k.Name, Prefix: k.Spec.Prefix, CreatedAt: k.CreationTimestamp.UTC(),
 		Note: optional(k.Spec.Note), CreatedBy: optional(k.Spec.CreatedBy),
 		Status: KeyStatusWaiting,
 	}
+	if by := replacementOf(k, own); by != nil {
+		out.ReplacedBy = &KeyReplacement{Id: by.Name, Prefix: by.Spec.Prefix, CreatedAt: by.CreationTimestamp.UTC()}
+	}
+	if end := k.Spec.ExpiresAt; end != nil {
+		out.ExpiresAt = new(end.UTC())
+		if out.ReplacedBy == nil && k.DeletionTimestamp.IsZero() &&
+			expiry.Soon(k.CreationTimestamp.Time, end.Time, o.now()) {
+			out.ExpiringSoon = new(true)
+		}
+	}
+	return out
+}
+
+// replacementOf finds the Key made in the place of one. Once that is revoked the
+// old one is no longer replaced.
+func replacementOf(k v1alpha1.Key, own []v1alpha1.Key) *v1alpha1.Key {
+	for i := range own {
+		if own[i].Spec.Replaces == k.Name && own[i].DeletionTimestamp.IsZero() {
+			return &own[i]
+		}
+	}
+	return nil
+}
+
+// over tells whether a Key is on its way out, or already refused for good.
+func (o operations) over(k v1alpha1.Key) bool {
+	return !k.DeletionTimestamp.IsZero() || k.Expired(o.now())
+}
+
+// ending is the status of a Key that is over: expired only once the controller
+// has seen that no Gateway accepts it.
+func ending(k v1alpha1.Key) KeyStatus {
+	if k.DeletionTimestamp.IsZero() && k.Status.State == v1alpha1.KeyStateExpired {
+		return KeyStatusExpired
+	}
+	return KeyStatusRevoking
 }

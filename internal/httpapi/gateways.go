@@ -33,6 +33,7 @@ func toGateway(g gateways.Gateway) Gateway {
 			ExternalBackends:    g.Capabilities.ExternalBackends,
 			RateLimitUnits:      []RateLimitUnit{},
 			RateLimitPerReplica: g.Capabilities.RateLimitPerReplica,
+			TrafficMetrics:      g.Capabilities.Traffic != nil,
 		},
 	}
 	for _, u := range g.Capabilities.RateLimitUnits {

@@ -16,7 +16,8 @@
 // contract on its own; they write to the cluster through Client, which refuses
 // writes without a recorded change.
 //
-// Only names of resources are recorded: never request bodies, key values,
+// Only names of resources are recorded, with the method and the status of a test
+// request: never request bodies, key values,
 // tokens, cookies or secrets. The controller does not depend on this package.
 package history
 
@@ -44,6 +45,8 @@ const (
 	APIWithdraw       Action = "api.withdraw"
 	APIDiscardChanges Action = "api.discardChanges"
 	APIDelete         Action = "api.delete"
+	APIDuplicate      Action = "api.duplicate"
+	APITest           Action = "api.test"
 	AccessGrant       Action = "access.grant"
 	AccessRemove      Action = "access.remove"
 	ConsumerCreate    Action = "consumer.create"
@@ -55,6 +58,8 @@ const (
 	RequestWithdraw   Action = "request.withdraw"
 	KeyCreate         Action = "key.create"
 	KeyRevoke         Action = "key.revoke"
+	KeyReplace        Action = "key.replace"
+	KeyChangeExpiry   Action = "key.changeExpiry"
 )
 
 // The resource types of the contract.
@@ -71,11 +76,12 @@ const (
 var resourceTypes = map[Action]string{
 	SessionLogin: typeSession, SessionLogout: typeSession,
 	APICreate: typeAPI, APISaveDraft: typeAPI, APIDeploy: typeAPI, APIWithdraw: typeAPI,
-	APIDiscardChanges: typeAPI, APIDelete: typeAPI, AccessGrant: typeAPI, AccessRemove: typeAPI,
+	APIDiscardChanges: typeAPI, APIDelete: typeAPI, APIDuplicate: typeAPI, APITest: typeAPI,
+	AccessGrant: typeAPI, AccessRemove: typeAPI,
 	ConsumerCreate: typeConsumer, ConsumerUpdate: typeConsumer, ConsumerDelete: typeConsumer,
 	RequestCreate: typeRequest, RequestApprove: typeRequest, RequestReject: typeRequest,
 	RequestWithdraw: typeRequest,
-	KeyCreate:       typeKey, KeyRevoke: typeKey,
+	KeyCreate:       typeKey, KeyRevoke: typeKey, KeyReplace: typeKey, KeyChangeExpiry: typeKey,
 }
 
 // ResourceType is the type of the resource an action is about, as named by the
@@ -97,8 +103,11 @@ type Event struct {
 	// Name is that of the resource: empty for sessions, and for a key not yet
 	// created, which Client names when writing it.
 	Name string
-	// Related names the consumer of an access or of a key.
+	// Related names the consumer of an access or of a key, or the API that was
+	// duplicated.
 	Related string
+	// Method is that of a test request.
+	Method string
 }
 
 // finishTimeout bounds the recording of an outcome, which does not depend on the
@@ -140,6 +149,8 @@ func NewStore(conn Conn, logger *slog.Logger) *Store {
 type entry struct {
 	id int64
 	Event
+	// failed is set for a part of the change that did not happen.
+	failed bool
 }
 
 // Change is a change that has been recorded and whose outcome is not yet known.
@@ -149,6 +160,7 @@ type Change struct {
 
 	mu       sync.Mutex
 	entries  []entry
+	status   int
 	finished bool
 }
 
@@ -183,9 +195,9 @@ func (s *Store) Begin(ctx context.Context, actor string, events ...Event) (*Chan
 		}
 		e.Name, e.Related = recordableName(e.Name), recordableName(e.Related)
 		res, err := tx.ExecContext(ctx, `INSERT INTO history
-			(created_at, actor, action, resource_type, resource_name, related_name)
-			VALUES (?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''))`,
-			created, actor, string(e.Action), kind, e.Name, e.Related)
+			(created_at, actor, action, resource_type, resource_name, related_name, method)
+			VALUES (?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''))`,
+			created, actor, string(e.Action), kind, e.Name, e.Related, e.Method)
 		if err != nil {
 			return nil, fmt.Errorf("record history: %w", err)
 		}
@@ -203,6 +215,32 @@ func (s *Store) Begin(ctx context.Context, actor string, events ...Event) (*Chan
 
 // Actor is who makes the change.
 func (c *Change) Actor() string { return c.actor }
+
+// Answered notes the status a test request was answered with, stored by Finish.
+func (c *Change) Answered(status int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.status = status
+}
+
+// Failed notes that one part of the change did not happen, whatever Finish says
+// of the others.
+func (c *Change) Failed(a Action) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i := range c.entries {
+		if c.entries[i].Action == a {
+			c.entries[i].failed = true
+		}
+	}
+}
+
+func (e entry) outcome(of Outcome) Outcome {
+	if e.failed {
+		return Failure
+	}
+	return of
+}
 
 // Finish stores the outcome of the change and logs it. Only the first call
 // counts. It does not fail: the change has happened or not already, and an
@@ -228,7 +266,7 @@ func (c *Change) Finish(ctx context.Context, outcome Outcome) {
 			slog.String("resourceType", e.Action.ResourceType()),
 			slog.String("resourceName", e.Name),
 			slog.String("related", e.Related),
-			slog.String("outcome", string(outcome)),
+			slog.String("outcome", string(e.outcome(outcome))),
 		)
 	}
 }
@@ -246,8 +284,8 @@ func (c *Change) complete(ctx context.Context, outcome Outcome) error {
 	defer func() { _ = tx.Rollback() }()
 	completed := c.store.now().UnixMilli()
 	for _, e := range c.entries {
-		if _, err := tx.ExecContext(ctx, "UPDATE history SET outcome = ?, completed_at = ? WHERE id = ?",
-			string(outcome), completed, e.id); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE history SET outcome = ?, completed_at = ?, status = NULLIF(?, 0) WHERE id = ?",
+			string(e.outcome(outcome)), completed, c.status, e.id); err != nil {
 			return err
 		}
 	}

@@ -491,6 +491,117 @@ paths:
               schema: { $ref: "#/components/schemas/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /apis/{apiName}/deploy-notes:
+    parameters:
+      - $ref: "#/components/parameters/ApiName"
+    get:
+      tags: [apis]
+      operationId: getDeployNotes
+      summary: What to know before deploying the draft
+      description: |
+        Looked at now, for the draft as it is saved. Nothing here prevents a
+        deploy: preparing an API before its application is a normal order. An
+        empty answer means that there is nothing to say, also when Varco could
+        not look.
+      responses:
+        "200":
+          description: The notes.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeployNotes" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /apis/{apiName}/duplicate:
+    parameters:
+      - $ref: "#/components/parameters/ApiName"
+    post:
+      tags: [apis]
+      operationId: duplicateApi
+      summary: Create a draft from the saved settings of an API
+      description: |
+        Needs `apis.create`. Copies the saved draft: gateway, host, backend, rate
+        limit, timeout and rewrite prefix. The path prefix stays empty, the
+        protection is always `protected`, and no access is copied. The two APIs
+        are independent from then on. An API being deleted answers `409
+        resourceDeleting`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NameRequest" }
+      responses:
+        "201":
+          description: Draft created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Api" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /apis/{apiName}/test-request:
+    parameters:
+      - $ref: "#/components/parameters/ApiName"
+    post:
+      tags: [apis]
+      operationId: sendTestRequest
+      summary: Send a request to a deployed API through its Gateway
+      description: |
+        Needs `apis.test`. Varco sends it to the configured address of the
+        Gateway and nowhere else, with the host of the API and a path that
+        cannot leave its prefix, without following redirects. It reaches the
+        real backend. An API that is not deployed answers `409 notDeployed`, a
+        person with another one in flight `409 testInProgress`. The history keeps
+        the API, the method and the status; the key, the path, the headers and
+        the bodies are neither recorded nor logged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TestRequest" }
+      responses:
+        "200":
+          description: |
+            What happened, also when nothing answered: see `failure`.
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestResult" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /apis/{apiName}/traffic:
+    parameters:
+      - $ref: "#/components/parameters/ApiName"
+    get:
+      tags: [apis]
+      operationId: getApiTraffic
+      summary: Traffic of a deployed API, read from Prometheus
+      description: |
+        Fixed queries about this API alone. `state` tells why there are no
+        figures: nothing is ever answered as a zero in place of "not known". An
+        API that is not deployed answers `409 notDeployed`.
+      parameters:
+        - name: period
+          in: query
+          schema: { $ref: "#/components/schemas/TrafficPeriod" }
+      responses:
+        "200":
+          description: The figures, or why there are none.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Traffic" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /apis/{apiName}/withdraw:
     parameters:
       - $ref: "#/components/parameters/ApiName"
@@ -582,7 +693,12 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/NameRequest" }
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { $ref: "#/components/schemas/Name" }
+                expiresAt: { $ref: "#/components/schemas/KeyExpiry" }
       responses:
         "201": { $ref: "#/components/responses/KeyCreated" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -716,6 +832,7 @@ paths:
               type: object
               properties:
                 note: { type: string, maxLength: 200 }
+                expiresAt: { $ref: "#/components/schemas/KeyExpiry" }
       responses:
         "201": { $ref: "#/components/responses/KeyCreated" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -743,6 +860,75 @@ paths:
           description: The key is `revoking` until removed from the cluster.
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [consumers]
+      operationId: updateKey
+      summary: Bring the expiry of a key forward
+      description: |
+        Allowed to who may revoke the key. An expiry can be added or made
+        earlier, never postponed or taken away: a later one answers `422`, and
+        so does one that has passed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expiresAt]
+              properties:
+                expiresAt: { $ref: "#/components/schemas/KeyExpiry" }
+      responses:
+        "200":
+          description: The key with its new expiry.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Key" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /consumers/{consumerName}/keys/{keyId}/replace:
+    parameters:
+      - $ref: "#/components/parameters/ConsumerName"
+      - name: keyId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [consumers]
+      operationId: replaceKey
+      summary: Make a new key in the place of one, which goes on working
+      description: |
+        Allowed to who may create a key and, with `oldExpiresAt`, also to revoke
+        one. The limit of keys counts both. A key can be replaced once: `409
+        keyReplaced` after that, and `409 resourceDeleting` for one being
+        revoked. An expired key can be replaced. When the new key was made and
+        the end of the old one could not be written, the answer is still `201`,
+        with `oldKeyEnd` set to `failed`: both work.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string, maxLength: 200 }
+                expiresAt: { $ref: "#/components/schemas/KeyExpiry" }
+                oldExpiresAt:
+                  description: |
+                    When the old key stops working. Absent: when it is revoked,
+                    or at the expiry it already has, which also wins if earlier.
+                  allOf:
+                    - $ref: "#/components/schemas/KeyExpiry"
+      responses:
+        "201": { $ref: "#/components/responses/KeyCreated" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
   /history:
@@ -865,6 +1051,12 @@ components:
           items: { type: string }
         canEnter: { type: boolean }
         level: { $ref: "#/components/schemas/Level" }
+        keyMaxLifetimeDays:
+          type: integer
+          minimum: 1
+          description: |
+            The longest life of a key made in the panel. With it every key needs
+            an expiry. Absent means no maximum.
         actions:
           type: array
           items: { $ref: "#/components/schemas/Action" }
@@ -886,6 +1078,7 @@ components:
         - apis.delete
         - apis.manageAccess
         - apis.addKey
+        - apis.test
         - consumers.create
         - consumers.update
         - consumers.delete
@@ -930,8 +1123,13 @@ components:
 
     Capabilities:
       type: object
-      required: [protectedApis, externalBackends, rateLimitUnits, rateLimitPerReplica]
+      required: [protectedApis, externalBackends, rateLimitUnits, rateLimitPerReplica, trafficMetrics]
       properties:
+        trafficMetrics:
+          type: boolean
+          description: >-
+            True when Varco knows the metrics of this implementation, so that Prometheus can
+            tell the traffic of an API.
         protectedApis: { type: boolean }
         externalBackends:
           type: boolean
@@ -1104,9 +1302,194 @@ components:
           allOf:
             - $ref: "#/components/schemas/RateLimit"
         accessCount: { type: integer, minimum: 0 }
+        backendDown: { $ref: "#/components/schemas/BackendDown" }
+        certificateExpiring: { $ref: "#/components/schemas/CertificateExpiring" }
         warnings:
           type: array
           items: { $ref: "#/components/schemas/Reason" }
+
+    BackendDown:
+      type: object
+      description: |
+        The Service of the deployed backend has had no ready endpoints for at
+        least 60 seconds. Varco sends no request to it: a backend that is ready
+        and answers errors is not told here.
+      required: [namespace, service, port, since, missing]
+      properties:
+        namespace: { type: string }
+        service: { type: string }
+        port: { $ref: "#/components/schemas/Port" }
+        since: { type: string, format: date-time }
+        missing:
+          type: boolean
+          description: True when the Service, or its port, does not exist.
+
+    CertificateExpiring:
+      type: object
+      description: |
+        The certificate that the Gateway serves for a host is about to expire:
+        less than a sixth of its life is left, and at most 14 days.
+      required: [host, gateway, expiresAt, intermediate, secret, secretNamespace]
+      properties:
+        host: { type: string }
+        gateway: { $ref: "#/components/schemas/GatewayRef" }
+        expiresAt: { type: string, format: date-time }
+        intermediate:
+          type: boolean
+          description: True when it is a certificate of the chain above that of the host.
+        secret: { type: string }
+        secretNamespace: { type: string }
+        lastCheckedAt:
+          type: string
+          format: date-time
+          description: Present while the Gateway cannot be reached.
+
+    DeployNotes:
+      type: object
+      properties:
+        backendDown: { $ref: "#/components/schemas/BackendDown" }
+        certificateExpiring: { $ref: "#/components/schemas/CertificateExpiring" }
+
+    TestMethod:
+      type: string
+      enum: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS]
+
+    TestHeader:
+      type: object
+      required: [name, value]
+      properties:
+        name: { type: string, maxLength: 256 }
+        value: { type: string, maxLength: 8192 }
+
+    TestRequest:
+      type: object
+      required: [method]
+      properties:
+        method: { $ref: "#/components/schemas/TestMethod" }
+        previousAddress:
+          type: boolean
+          description: Send it to the previous address, while that still answers.
+        path:
+          type: string
+          maxLength: 4096
+          description: What follows the path prefix. It cannot leave it.
+        query:
+          type: string
+          maxLength: 8192
+          description: Without the question mark, encoded as it is sent.
+        headers:
+          type: array
+          maxItems: 64
+          items: { $ref: "#/components/schemas/TestHeader" }
+        body:
+          type: string
+          description: Text, 64 KB at most.
+        key:
+          type: string
+          maxLength: 512
+          description: Only for a protected API. Used once, never stored or logged.
+
+    TestResult:
+      type: object
+      required: [url, durationMs, headers]
+      properties:
+        url:
+          type: string
+          description: The address of the API that was asked, without the query.
+        backendPath:
+          type: string
+          description: The path the backend receives, according to the configuration.
+        durationMs: { type: integer, minimum: 0 }
+        failure:
+          type: object
+          description: Present when nothing answered.
+          required: [kind, message]
+          properties:
+            kind:
+              type: string
+              description: |
+                `certificate` means that nothing was sent, because the
+                certificate of the host is not good.
+              enum: [connection, tls, certificate, timeout]
+            message: { type: string }
+        status: { type: integer }
+        answeredBy:
+          type: string
+          description: |
+            For a `401` or a `429` alone: `gateway` when the answer is the one of
+            the check of the Gateway, `other` when it is not. Absent when Varco
+            cannot tell.
+          enum: [gateway, other]
+        headers:
+          type: array
+          items: { $ref: "#/components/schemas/TestHeader" }
+        contentType: { type: string }
+        body:
+          type: string
+          description: Absent when the content is not text.
+        bodySize:
+          type: integer
+          description: Bytes received, at most 256 KB.
+        bodyCut:
+          type: boolean
+          description: True when the answer was longer than what was read.
+
+    TrafficPeriod:
+      type: string
+      enum: [1h, 24h, 7d]
+      default: 24h
+
+    Traffic:
+      type: object
+      required: [state, period]
+      properties:
+        state:
+          type: string
+          description: |
+            `ok`; `noRequests`, the Gateway is known and this API had none;
+            `noMetrics`, Prometheus knows nothing of the Gateway; `unreachable`,
+            Prometheus did not answer; `notConfigured`; `unsupported`, the
+            implementation has no metrics Varco can read.
+          enum: [ok, noRequests, noMetrics, unreachable, notConfigured, unsupported]
+        period: { $ref: "#/components/schemas/TrafficPeriod" }
+        figures: { $ref: "#/components/schemas/TrafficFigures" }
+        points:
+          type: array
+          items: { $ref: "#/components/schemas/TrafficPoint" }
+
+    TrafficFigures:
+      type: object
+      description: |
+        Counts are estimates of Prometheus, rounded. A latency is absent when the
+        backend answered nothing.
+      required: [requests, backendErrors, refusedNoKey, refusedRateLimit]
+      properties:
+        requests:
+          type: integer
+          description: All but those refused for the lack of a valid key.
+        backendErrors:
+          type: integer
+          description: Answers 5xx of the backend, and requests that did not reach it.
+        refusedNoKey:
+          type: integer
+          description: Includes the check of Varco, about two a minute.
+        refusedRateLimit: { type: integer }
+        latencyP50Ms: { type: number, format: double }
+        latencyP95Ms: { type: number, format: double }
+
+    TrafficPoint:
+      type: object
+      description: Requests in the interval that ends at `time`.
+      required: [time, requests, backendErrors]
+      properties:
+        time: { type: string, format: date-time }
+        requests: { type: number, format: double }
+        backendErrors: { type: number, format: double }
+
+    KeyExpiry:
+      type: string
+      format: date-time
+      description: When the key stops being accepted. Absent means no expiry.
 
     Api:
       allOf:
@@ -1190,6 +1573,22 @@ components:
           description: Absent for keys not created through the panel.
         status: { $ref: "#/components/schemas/KeyStatus" }
         reason: { $ref: "#/components/schemas/Reason" }
+        expiresAt: { $ref: "#/components/schemas/KeyExpiry" }
+        expiringSoon:
+          type: boolean
+          description: |
+            True when less than a sixth of its life is left, and at most 14 days.
+            Never for a key that was replaced: its end is expected.
+        replacedBy: { $ref: "#/components/schemas/KeyReplacement" }
+
+    KeyReplacement:
+      type: object
+      description: The key made in the place of this one.
+      required: [id, prefix, createdAt]
+      properties:
+        id: { type: string }
+        prefix: { type: string }
+        createdAt: { type: string, format: date-time }
 
     KeyCreated:
       type: object
@@ -1200,6 +1599,12 @@ components:
         value:
           type: string
           description: Starts with `vk_`. Never returned again.
+        oldKeyEnd:
+          type: string
+          description: |
+            After a replacement that asked for the end of the old key: whether it
+            was written.
+          enum: [set, failed]
 
     ConsumerUpdate:
       type: object
@@ -1226,7 +1631,9 @@ components:
       description: |
         Across the deployed protected APIs of the consumer: `error` if any
         fails, else `waiting` if any lags or there is none, else `active`.
-      enum: [waiting, active, error, revoking]
+        `expired` is final: its date has passed and no Gateway accepts it. A key
+        whose date has just passed is `revoking` until then.
+      enum: [waiting, active, error, revoking, expired]
 
     DeveloperKey:
       type: object
@@ -1243,6 +1650,9 @@ components:
         note: { type: string }
         createdAt: { type: string, format: date-time }
         status: { $ref: "#/components/schemas/KeyStatus" }
+        expiresAt: { $ref: "#/components/schemas/KeyExpiry" }
+        expiringSoon: { type: boolean }
+        replacedBy: { $ref: "#/components/schemas/KeyReplacement" }
 
     RequestState:
       type: string
@@ -1412,7 +1822,7 @@ components:
         keyCount:
           type: integer
           minimum: 0
-          description: The Keys the limit counts, which are not revoked and not `revoking`.
+          description: The Keys the limit counts, which are not revoked, not `revoking` and not expired.
         keyLimit:
           type: integer
           minimum: 1
@@ -1502,6 +1912,8 @@ components:
             - revisionMismatch
             - resourceDeleting
             - notDeployed
+            - testInProgress
+            - keyReplaced
             - validationFailed
             - deployBlocked
             - clusterUnavailable
@@ -1546,6 +1958,8 @@ components:
             - api.withdraw
             - api.discardChanges
             - api.delete
+            - api.duplicate
+            - api.test
             - access.grant
             - access.remove
             - consumer.create
@@ -1557,12 +1971,21 @@ components:
             - request.withdraw
             - key.create
             - key.revoke
+            - key.replace
+            - key.changeExpiry
         resourceType: { $ref: "#/components/schemas/ResourceType" }
         resourceName: { type: string }
         relatedName:
           type: string
           description: |
-            The Consumer of an access or of a key; absent for the others.
+            The Consumer of an access or of a key; for `api.duplicate`, the API
+            that was copied. Absent for the others.
+        method:
+          type: string
+          description: Of a test request.
+        status:
+          type: integer
+          description: What a test request was answered; absent if nothing did.
         outcome:
           type: string
           enum: [success, failure]

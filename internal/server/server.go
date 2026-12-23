@@ -46,10 +46,12 @@ type Options struct {
 	BackendNamespaces []string
 	Gateways          httpapi.Gateways
 	Controller        httpapi.Controller
-	// MaxPendingRequests and DefaultKeyLimit are the settings of the same name
-	// of httpapi.Options.
+	// These are the settings of the same name of httpapi.Options.
 	MaxPendingRequests int
 	DefaultKeyLimit    int
+	KeyMaxLifetimeDays int
+	Sender             httpapi.Sender
+	Traffic            httpapi.TrafficReader
 	// Login serves everything below /auth. When nil there is nothing there.
 	Login http.Handler
 }
@@ -68,6 +70,7 @@ func New(o Options) (*Server, error) {
 		Cluster: o.Cluster, Namespace: o.Namespace, BackendNamespaces: o.BackendNamespaces,
 		Gateways: o.Gateways, Controller: o.Controller,
 		MaxPendingRequests: o.MaxPendingRequests, DefaultKeyLimit: o.DefaultKeyLimit,
+		KeyMaxLifetimeDays: o.KeyMaxLifetimeDays, Sender: o.Sender, Traffic: o.Traffic,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build API handler: %w", err)

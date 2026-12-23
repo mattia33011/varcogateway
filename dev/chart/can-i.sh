@@ -50,6 +50,7 @@ update apis.varcogateway.dev --subresource=status -n $n
 get keys.varcogateway.dev -n $n
 watch keys.varcogateway.dev -n $n
 create keys.varcogateway.dev -n $n
+update keys.varcogateway.dev -n $n
 patch keys.varcogateway.dev -n $n
 delete keys.varcogateway.dev -n $n
 update keys.varcogateway.dev --subresource=status -n $n
@@ -88,6 +89,7 @@ list grpcroutes.gateway.networking.k8s.io --all-namespaces
 list listenersets.gateway.networking.k8s.io --all-namespaces
 get services -n $n
 list services -n $n
+list endpointslices.discovery.k8s.io -n $n
 create accessrequests.varcogateway.dev -n $n
 update accessrequests.varcogateway.dev -n $n
 delete accessrequests.varcogateway.dev -n $n
@@ -119,8 +121,9 @@ update agentgatewaybackends.agentgateway.dev --subresource=status -n $n
 get namespaces/kube-system
 delete namespaces/$n
 update consumers.varcogateway.dev --subresource=status -n $n
-update keys.varcogateway.dev -n $n
 create services -n $n
+watch endpointslices.discovery.k8s.io -n $n
+list endpointslices.discovery.k8s.io -n kube-system
 delete services -n $n
 create rolebindings.rbac.authorization.k8s.io -n $n
 delete customresourcedefinitions.apiextensions.k8s.io

@@ -61,6 +61,7 @@ func (o operations) ListMyApplications(ctx context.Context, _ ListMyApplications
 		for _, k := range view.Keys {
 			item.Keys = append(item.Keys, DeveloperKey{
 				Id: k.Id, Prefix: k.Prefix, Note: k.Note, CreatedAt: k.CreatedAt, Status: k.Status,
+				ExpiresAt: k.ExpiresAt, ExpiringSoon: k.ExpiringSoon, ReplacedBy: k.ReplacedBy,
 			})
 		}
 		item.KeyCount = keyCount(v1alpha1.ConsumerName(c.Name), rest.keys)
@@ -70,11 +71,13 @@ func (o operations) ListMyApplications(ctx context.Context, _ ListMyApplications
 }
 
 // keyCount is the number of Keys of a Consumer that count against its limit:
-// those that are not revoked and not being revoked.
+// those that are not revoked, not being revoked and not expired. One whose date
+// has passed counts until no Gateway accepts it.
 func keyCount(consumer v1alpha1.ConsumerName, keys []v1alpha1.Key) int {
 	n := 0
 	for i := range keys {
-		if keys[i].Spec.ConsumerName == consumer && keys[i].DeletionTimestamp.IsZero() {
+		if keys[i].Spec.ConsumerName == consumer && keys[i].DeletionTimestamp.IsZero() &&
+			keys[i].Status.State != v1alpha1.KeyStateExpired {
 			n++
 		}
 	}

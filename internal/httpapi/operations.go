@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/gateways"
@@ -46,6 +47,13 @@ type operations struct {
 	logger            *slog.Logger
 	maxPending        int
 	defaultKeyLimit   int
+	// keyMaxLifetimeDays is zero without a maximum.
+	keyMaxLifetimeDays int
+	sender             Sender
+	traffic            TrafficReader
+	now                func() time.Time
+	// testing holds who has a test request in flight.
+	testing *sync.Map
 	// requests serialises the checks and the writes that depend on the other
 	// requests and Consumers (limits, names, duplicates): Varco runs as one
 	// replica. A pointer, as operations is copied.
@@ -69,13 +77,17 @@ func newOperations(o Options) operations {
 		permissions: o.Permissions, cluster: o.Cluster, history: o.History, namespace: o.Namespace,
 		backendNamespaces: o.BackendNamespaces, gateways: o.Gateways, controller: o.Controller,
 		logger: o.Logger, maxPending: o.MaxPendingRequests, defaultKeyLimit: o.DefaultKeyLimit,
-		requests: &sync.Mutex{}, keys: &sync.Mutex{},
+		keyMaxLifetimeDays: o.KeyMaxLifetimeDays, sender: o.Sender, traffic: o.Traffic, now: o.Now,
+		requests: &sync.Mutex{}, keys: &sync.Mutex{}, testing: &sync.Map{},
 	}
 	if out.maxPending <= 0 {
 		out.maxPending = defaultMaxPending
 	}
 	if out.defaultKeyLimit <= 0 {
 		out.defaultKeyLimit = defaultKeyLimit
+	}
+	if out.now == nil {
+		out.now = time.Now
 	}
 	if out.logger == nil {
 		out.logger = slog.New(slog.DiscardHandler)
