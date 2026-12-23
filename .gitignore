@@ -18,7 +18,3 @@ web/screenshots/
 web/node_modules/
 tools/redocly/node_modules/
 web/.env*.local
-
-# The website
-site/node_modules/
-site/dist/
