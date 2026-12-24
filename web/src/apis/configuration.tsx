@@ -29,6 +29,7 @@ import {
   type FieldErrors,
   type FormValues,
 } from "@/apis/spec-form";
+import { LimitInTotal } from "@/apis/rate-limit";
 import type { Deploy } from "@/apis/use-deploy";
 import type { DraftForm } from "@/apis/use-draft-form";
 import { problemCode, writeFailure } from "@/apis/writes";
@@ -635,9 +636,11 @@ function Backend({
 function RateLimit({
   form,
   offered,
+  replicas,
 }: {
   form: Fields;
   offered: Schemas["Capabilities"];
+  replicas: number | undefined;
 }) {
   const { limitRequests, limitUnit } = form.values;
   const units = offered.rateLimitUnits;
@@ -669,7 +672,7 @@ function RateLimit({
         name="limitRequests"
         label="Rate limit, requests"
         example="100"
-        help={`How many requests get through in each unit of time. Empty means no limit. It covers the whole API.${offered.rateLimitPerReplica ? " Each proxy replica counts on its own: with several replicas, more requests than this get through in total." : ""} Requests over the limit are refused with 429.`}
+        help={`How many requests get through in each unit of time${offered.rateLimitPerReplica ? ", on each proxy replica" : ""}. Empty means no limit. It covers the whole API. Requests over the limit are refused with 429.`}
       >
         {(control) => (
           <Input
@@ -692,6 +695,13 @@ function RateLimit({
         stranger="not offered here"
         options={units.map((unit) => ({ value: unit, label: `per ${unit}` }))}
       />
+      {offered.rateLimitPerReplica && (
+        <LimitInTotal
+          requests={limitRequests}
+          unit={limitUnit}
+          replicas={replicas}
+        />
+      )}
     </>
   );
 }
@@ -765,9 +775,11 @@ function Browsers({
 function Protection({
   form,
   offered,
+  replicas,
 }: {
   form: Fields;
   offered: Schemas["Capabilities"];
+  replicas: number | undefined;
 }) {
   const open = form.values.protection === "public";
   return (
@@ -806,7 +818,7 @@ function Protection({
           Public so that it answers anyone.
         </NotOffered>
       )}
-      <RateLimit form={form} offered={offered} />
+      <RateLimit form={form} offered={offered} replicas={replicas} />
       <Browsers form={form} offered={offered} />
     </Grid>
   );
@@ -1040,7 +1052,11 @@ export function Configuration({
         }
         aside={awaiting(groups.protection)}
       >
-        <Protection form={shared} offered={offered} />
+        <Protection
+          form={shared}
+          offered={offered}
+          replicas={findGateway(gateways, values.gateway)?.replicas}
+        />
       </Box>
       <Box
         title="Backend"

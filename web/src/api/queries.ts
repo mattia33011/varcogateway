@@ -158,6 +158,8 @@ export const gatewaysQuery = queryOptions({
       context.signal,
       async (signal) => body(await api.GET("/gateways", { signal })).items,
     ),
+  // Nothing announces a change of a Gateway, such as one more replica.
+  refetchInterval: ({ state }) => (state.data ? 30_000 : false),
 });
 
 export const backendServicesQuery = queryOptions({

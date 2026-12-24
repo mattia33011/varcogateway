@@ -8,10 +8,10 @@ package main
 // The rate limit of an API on the real cluster and over real traffic (see
 // agentgateway_cluster_test.go for the environment). Every burst is logged with
 // the status of each request and how long it took, so that what is claimed is
-// what was measured. The proxy is one replica: nothing here says what several
-// replicas count.
+// what was measured. The proxy is one replica, except in the last test.
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"slices"
@@ -21,6 +21,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/mattia33011/varcogateway/internal/controller"
@@ -344,4 +345,68 @@ func TestRateLimitOnAgentgateway(t *testing.T) {
 	if strings.Contains(e.i.Logs(), `"level":"ERROR"`) {
 		t.Errorf("errors in the log of Varco")
 	}
+}
+
+// Each replica of the proxy counts on its own, and Varco tells how many there are.
+func TestRateLimitWithSeveralReplicas(t *testing.T) {
+	e := newE2E(t)
+	before := e.inventory()
+	replicas := func() int {
+		var list struct {
+			Items []httpapi.Gateway `json:"items"`
+		}
+		e.i.sendJSON("GET", "/api/v1/gateways", "", http.StatusOK, &list)
+		if len(list.Items) != 1 || list.Items[0].Replicas == nil {
+			return 0
+		}
+		return *list.Items[0].Replicas
+	}
+	scale := func(ctx context.Context, n int) {
+		proxy := &unstructured.Unstructured{}
+		proxy.SetAPIVersion("apps/v1")
+		proxy.SetKind("Deployment")
+		proxy.SetNamespace(e2eNamespace)
+		proxy.SetName("varco")
+		if err := e.kube.Patch(ctx, proxy, client.RawPatch(types.MergePatchType,
+			fmt.Appendf(nil, `{"spec":{"replicas":%d}}`, n))); err != nil {
+			t.Errorf("scale the proxy to %d: %v", n, err)
+		}
+	}
+	await := func(n int) {
+		e.eventually(fmt.Sprintf("%d replicas", n), func() (bool, string) {
+			got := replicas()
+			return got == n, fmt.Sprint(got)
+		})
+	}
+
+	await(1)
+	t.Cleanup(func() { scale(context.Background(), 1) })
+	e.step("Varco counts three replicas", func() {
+		scale(t.Context(), 3)
+		await(3)
+	})
+	e.step("5 per minute lets through up to 15", func() {
+		e.deployLimited("spread", "public", "/spread", `{"requests":5,"unit":"minute"}`)
+		e.awaitReady("spread")
+		// A new route can answer for a moment without its limit.
+		time.Sleep(3 * time.Second)
+		// Every request is a new connection, which can reach another replica.
+		statuses, took := e.burst(e2eHost, "/spread", "", 90)
+		passed, refused := tally(statuses, http.StatusOK), tally(statuses, http.StatusTooManyRequests)
+		t.Logf("5 per minute, 3 replicas, 90 requests in %s: %d x 200, %d x 429", took.Round(time.Millisecond), passed, refused)
+		if passed <= 5 || passed > 15 || passed+refused != 90 {
+			t.Errorf("%d x 200 and %d x 429 of 90", passed, refused)
+		}
+	})
+	e.step("and one again", func() {
+		scale(t.Context(), 1)
+		await(1)
+	})
+	e.step("deleting the API leaves nothing behind", func() {
+		e.i.sendJSON("DELETE", "/api/v1/apis/spread", "", http.StatusAccepted, nil)
+		e.eventually("the cluster to be as it was", func() (bool, string) {
+			after := e.inventory()
+			return slices.Equal(before, after), fmt.Sprintf("before %v, now %v", before, after)
+		})
+	})
 }

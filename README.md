@@ -393,7 +393,7 @@ What Varco protects, what it does not, and what was tested. The measurements beh
 | What can happen | What to do |
 |---|---|
 | Someone else's policy can open a protected API for a few milliseconds, until Varco takes the route away. | Limit who can write policies on your Gateway. |
-| With several proxy replicas, more requests than the rate limit get through. | Each replica counts on its own. Set the limit with that in mind. |
+| With several proxy replicas, more requests than the rate limit get through. | Each replica counts on its own: 5 per minute with 4 replicas is up to 20. The panel shows the sum; for a total, divide it by the replicas. |
 | An API with an external Backend makes the proxy open connections. | Limit what the proxy can reach with a NetworkPolicy. |
 | Not tried: Gateways other than agentgateway, OIDC providers other than Dex, several proxy replicas. | Try your own setup before you depend on it. |
 

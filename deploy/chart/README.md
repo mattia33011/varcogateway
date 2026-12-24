@@ -159,12 +159,12 @@ Role `<name>` in the **release namespace**:
 | `agentgatewaypolicies`, `agentgatewaybackends` (agentgateway.dev): get, list, watch, create, update, patch, delete | Policies of the driver, and the backend of a route to an external host; they carry a finalizer. |
 | `configmaps`: get, list, watch, create, update, patch, delete | The ConfigMap with the hashes of Keys of a route, with a finalizer. `resourceNames` cannot restrict `create`, so it covers every ConfigMap of the namespace. |
 | `services`: get, list | Check before a deploy and suggestions (#16, #17), when the release namespace is a backend namespace. |
-| `endpointslices` (`discovery.k8s.io`): list | Whether a backend has a ready endpoint, when the release namespace is a backend namespace. |
+| `endpointslices` (`discovery.k8s.io`): list | Whether a backend has a ready endpoint, and how many replicas of the proxy are ready, when the release namespace is a backend or a Gateway namespace. |
 
 Role `<name>` in each **Gateway namespace** (read only): `gateways`: get, named
 (`resourceNames` are the configured Gateways); `agentgatewaypolicies`: list,
 watch (policies of others that can prevail, #9; the controller does not start
-without it). In each **backend namespace**: `services`: get, list; `endpointslices`:
+without it); `endpointslices`: list (how many replicas of the proxy are ready). In each **backend namespace**: `services`: get, list; `endpointslices`:
 list; `referencegrants`: list (Varco never writes one, it tells you what to apply).
 With `recording.enabled` alone, each Gateway namespace also gets `agentgatewaypolicies`: create, and get, update,
 delete limited to the names `varco-recording-<namespace>-<gateway>`.

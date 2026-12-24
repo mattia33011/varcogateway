@@ -857,6 +857,8 @@ export interface components {
             driver: string;
             available: boolean;
             unavailableReason?: components["schemas"]["Reason"];
+            /** @description How many replicas of the proxy are ready, at the last check. With `rateLimitPerReplica`, a rate limit lets through up to this many times its requests in total. Absent when Varco cannot tell, or when no limit depends on it. */
+            replicas?: number;
             hosts: {
                 name: string;
                 /** @enum {string} */

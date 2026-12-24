@@ -134,8 +134,15 @@ An API may have a limit of a number of requests per second or per minute for the
 before. On agentgateway it is a local limit in a policy of its own on the route, `<route>-limit`, beside the
 policy of the Keys, for Protected and Public APIs and for both routes of an address change. **It counts per
 replica of the proxy**: each replica has its own counter, so with several replicas more requests than the limit
-get through in total (the panel says so, from the `rateLimitPerReplica` capability that `GET /api/v1/gateways`
-returns). No burst is set: with a limit of N, N requests pass, then 429 (body `rate limit exceeded`) until
+get through in total: with 4 replicas, a limit of 5 per minute lets through **up to** 4 × 5 = 20. How many depends
+on which replicas the requests reach. For a total of `T`, write `T ÷ replicas`: the total is then never exceeded,
+but a client whose requests all reach one replica gets 429 at its share of `T`. The panel does the sum next to the
+limit. `GET /api/v1/gateways` has what it needs: the capability `rateLimitPerReplica` and `replicas`, the ready
+proxies at the last check (every 15 seconds), counted from the EndpointSlices that carry the label
+`gateway.networking.k8s.io/gateway-name` of the Gateway. Without that label, or without the permission to list them,
+`replicas` is absent and the panel says that it cannot tell. Nothing adjusts the limit when the replicas change.
+Measured on k3d with agentgateway 1.8.1 (`TestRateLimitWithSeveralReplicas`): 3 replicas, 5 per minute, 90 requests in
+911 ms, each on a new connection: 15 answered 200 and 75 answered 429. No burst is set: with a limit of N, N requests pass, then 429 (body `rate limit exceeded`) until
 the counter refills. The Gateway checks the Key first: a request without a valid Key gets 401 whether or not the
 limit is spent, and does not use it up, so the check without a key that Varco makes is never answered 429 (and if
 a Gateway did, with its own body, Varco waits and tries again; a 429 with another body is taken as a route
@@ -147,7 +154,7 @@ counter was empty were all 401, and 40 of them did not take anything from the ne
 API answered 200 twice and then 429 in a burst of 8 (the counter was not new); removed, 60 requests in 68 ms
 were all 200 and the policy was gone; during an address change with 4 per second, requests every 5 ms to both
 addresses (about 21 to 27 seconds, three runs) each address answered 200 four times per second and 429 otherwise, and
-nothing without a Key was answered 200 or 429. Not tried: several proxy replicas, a global limit, a limit
+nothing without a Key was answered 200 or 429. Not tried: a global limit, a limit
 per Consumer, a burst, and the moments after a deploy before the Gateway has applied the limit policy (a new
 route can answer for a short time without a limit).
 

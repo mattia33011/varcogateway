@@ -77,7 +77,7 @@ jobs:
       matrix:
         include:
           - part: keys
-            run: TestProtectedAPIsOnAgentgateway|TestRateLimitOnAgentgateway|TestExternalBackendsOnAgentgateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAgentgateway
+            run: TestProtectedAPIsOnAgentgateway|TestRateLimitOnAgentgateway|TestRateLimitWithSeveralReplicas|TestExternalBackendsOnAgentgateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAgentgateway
           - part: others
             run: TestChangingTheAddressOnAgentgateway|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers|TestHTTPSOnAgentgateway|TestThePathTheBackendReceivesOnAgentgateway|TestCORSOnAgentgateway|TestRecordingOnAgentgateway
     steps:

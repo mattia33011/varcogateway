@@ -44,6 +44,9 @@ type Gateway struct {
 	Available      bool
 	// Reason tells why the Gateway is not available, nil when it is.
 	Reason *v1alpha1.Reason
+	// Replicas is how many proxies are ready. It is only counted when the limits of
+	// requests depend on it, and zero when it cannot be told.
+	Replicas int
 }
 
 // Options configures a Checker.
@@ -134,6 +137,14 @@ func (c *Checker) Check(ctx context.Context) {
 		g := &after[i]
 		g.ControllerName, g.Reason, failures[i] = round.check(ctx, *g)
 		g.Available = g.Reason == nil
+		g.Replicas = 0
+		if g.Available && g.Capabilities.RateLimitPerReplica {
+			var err error
+			// Only shown: without it the Gateway works all the same.
+			if g.Replicas, err = round.replicas(ctx, *g); err != nil {
+				c.options.Logger.DebugContext(ctx, "replicas of a gateway not counted", "error", err)
+			}
+		}
 	}
 	// What failed because the round was interrupted says nothing.
 	if ctx.Err() != nil {

@@ -1210,6 +1210,13 @@ components:
           description: Informational only; behaviour follows `capabilities`.
         available: { type: boolean }
         unavailableReason: { $ref: "#/components/schemas/Reason" }
+        replicas:
+          type: integer
+          minimum: 1
+          description: >-
+            How many replicas of the proxy are ready, at the last check. With
+            `rateLimitPerReplica`, a rate limit lets through up to this many times its
+            requests in total. Absent when Varco cannot tell, or when no limit depends on it.
         hosts:
           type: array
           items:
