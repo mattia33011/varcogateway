@@ -27,7 +27,7 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.4.1</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.5.0</span></nav>
 </header>
 </div>
 <div class="layout">
@@ -37,6 +37,7 @@
 <h1>Upgrade, data and backup</h1>
 <div class="prose"><pre><code class="language-sh">helm upgrade varco oci://ghcr.io/mattia33011/charts/varco <span class="hljs-attr">--version</span> &lt;new&gt; <span class="hljs-attr">-n</span> varco <span class="hljs-attr">-f</span> values.yaml
 </code></pre>
+<p>The panel says at the bottom left when a newer version exists (<code>config.updates.check: false</code> turns the check off).</p>
 <p><code>helm upgrade</code> also updates the CRDs (Helm never deletes them). The pod is replaced (strategy <code>Recreate</code>, one
 replica: a few seconds without the panel; the APIs keep answering). A change of <code>config</code> restarts the pod by
 itself. The client secret of the provider is read once at startup and is not watched: after rotating it run
@@ -48,7 +49,7 @@ your usual tools while nothing writes, for example after <code>kubectl -n varco 
 Close every session with <code>kubectl -n varco exec deployment/varco -- varco -config /etc/varco/config.yaml sessions revoke --all</code>.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../dedicated-hosts/"><span>Previous</span><b>Dedicated hosts</b></a><a class="next" href="../uninstall/"><span>Next</span><b>Uninstall</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.4.1/README.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.5.0/README.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>

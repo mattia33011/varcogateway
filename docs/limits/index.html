@@ -27,12 +27,12 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.4.1</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.5.0</span></nav>
 </header>
 </div>
 <div class="layout">
 <details class="sidebar" data-narrow="860" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../ai-assistant/">From an AI assistant</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li><li><a href="../limits/" aria-current="page">Limits in detail</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
-<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#permissions">Permissions</a></li><li><a href="#people">People</a></li><li><a href="#keys">Keys</a></li><li><a href="#test-requests">Test requests</a></li><li><a href="#backends">Backends</a></li><li><a href="#metrics-and-traffic">Metrics and traffic</a></li><li><a href="#history">History</a></li><li><a href="#changing-the-address">Changing the address</a></li><li><a href="#policies-of-others">Policies of others</a></li><li><a href="#rate-limit">Rate limit</a></li><li><a href="#external-backends">External Backends</a></li><li><a href="#https">HTTPS</a></li><li><a href="#what-was-checked">What was checked</a></li></ul></nav></details>
+<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#permissions">Permissions</a></li><li><a href="#people">People</a></li><li><a href="#keys">Keys</a></li><li><a href="#test-requests">Test requests</a></li><li><a href="#backends">Backends</a></li><li><a href="#metrics-and-traffic">Metrics and traffic</a></li><li><a href="#recorded-calls">Recorded calls</a></li><li><a href="#updates-of-the-panel">Updates of the panel</a></li><li><a href="#version-of-varco">Version of Varco</a></li><li><a href="#environments">Environments</a></li><li><a href="#history">History</a></li><li><a href="#changing-the-address">Changing the address</a></li><li><a href="#policies-of-others">Policies of others</a></li><li><a href="#rate-limit">Rate limit</a></li><li><a href="#calls-from-the-browser-cors">Calls from the browser (CORS)</a></li><li><a href="#external-backends">External Backends</a></li><li><a href="#https">HTTPS</a></li><li><a href="#what-was-checked">What was checked</a></li></ul></nav></details>
 <main id="content">
 <h1>Limits in detail</h1>
 <div class="prose"><p>What Varco does in the cases that matter for security, what was measured, and what was not tried. The short version
@@ -53,6 +53,10 @@ revoked one. So <strong>an expiry is not enforced while Varco is not running</st
 takes effect in the time of a revocation, some seconds after the moment. <code>config.keys.maxLifetimeDays</code> is a rule of the panel:
 a Key made with <code>kubectl</code> can have any expiry, or none. The Kubernetes API refuses to postpone or remove the
 expiry of a Key, whoever asks.</p>
+<p>With environments, Varco gives each route only the hashes of the Keys of its environment, so the Gateway of
+production refuses a Key of staging. A Key made with <code>kubectl</code> without <code>spec.environment</code> opens every
+environment: only the panel asks for one. The Kubernetes API refuses to change it later. An API moved to a
+Gateway of another environment is opened by the Keys of the new one.</p>
 <p>Varco does not know which Key a request used, so it cannot say whether an old Key is still in use.</p>
 <h2 id="test-requests">Test requests</h2>
 <p>A test request goes through Varco with the Key that a person pasted. Varco keeps the Key, the headers, the query
@@ -72,6 +76,36 @@ Service of its own, so that a NetworkPolicy can limit it.</p>
 see an API can see its traffic. The names of the metrics are those of agentgateway 1.8.1; another version
 may change them, and the panel then says that there are no metrics. The requests that Varco sends to
 check a Protected API are counted among those without a valid Key, about two a minute.</p>
+<h2 id="recorded-calls">Recorded calls</h2>
+<p>A recording is an access log of the Gateway, sent to Varco over OTLP by a policy that exists only meanwhile. See
+<a href="https://github.com/mattia33011/varcogateway/blob/v0.5.0/docs/adr/0005-registrazione-delle-chiamate-su-richiesta.md">ADR 0005</a>.</p>
+<ul>
+<li>The copies travel in plain HTTP inside the cluster, from the Gateway to Varco, bodies included. The values of the
+secret headers do not leave the Gateway; the secret query parameters are hidden by Varco when they arrive. A secret with
+an ordinary name, or inside a body, is not recognised. A Key of Varco (<code>vk_…</code>) is hidden wherever it is.</li>
+<li>While any API of a Gateway is recorded, the proxy keeps a copy of the bodies of <strong>all</strong> the calls of that Gateway while they pass, up
+to its own limit of 2 MB each. It sends only those of the recorded APIs, up to 16 KB for each body. Expect more memory
+in use on a Gateway with many large bodies.</li>
+<li>A body larger than 16 KB that is not text shows only its size, and a size above the limit of the proxy shows as that limit.</li>
+<li>A Gateway takes one access log policy. If somebody else already configured one, Varco leaves it alone and refuses to record.</li>
+<li>Five APIs at a time can be recorded.</li>
+<li>The Gateway sends in batches and does not send again what was lost: a call may be missing. It is a tool to understand a problem, not an audit
+log.</li>
+<li>If Varco is killed, the policy stays until it starts again, but its filter has the end of the recording written in it:
+after that nothing is sent.</li>
+</ul>
+<h2 id="updates-of-the-panel">Updates of the panel</h2>
+<p>The panel listens to the server on a connection that stays open (<code>GET /api/v1/changes</code>, server-sent events). A proxy in front of Varco
+that holds back or cuts long answers makes it slower to notice: the panel then reads again by itself, as it did
+before.</p>
+<h2 id="version-of-varco">Version of Varco</h2>
+<p>The panel shows its version at the bottom left. Once a day Varco asks <code>ghcr.io</code> for the versions of its chart,
+and tells Operators when a newer one exists. The request names only the chart: it says nothing about the
+installation, not even its version. <code>ghcr.io</code> sees the address it comes from, as when an image is pulled.
+Without Internet nothing is shown. <code>config.updates.check: false</code> turns it off. Varco never updates itself.</p>
+<h2 id="environments">Environments</h2>
+<p>A promotion copies settings between two Gateways of one cluster, managed by one Varco. It does not go from
+one cluster to another. An API follows one other API at most.</p>
 <h2 id="history">History</h2>
 <p>The history is not a security log. It records what was done through the panel and the sign-ins, not
 <code>kubectl</code> or GitOps changes.</p>
@@ -94,7 +128,7 @@ moves between an HTTP and an HTTPS host is a change of host like any other, with
 <p>A policy that Varco does not own can open a protected API, and Varco never edits or
 deletes it: it takes its own route away and puts the API in error (<code>foreignPolicy</code>, naming the policy) until
 the policy is gone. Tried on k3d with agentgateway 1.8.1 (74 cases, requests every 5 ms, see
-<a href="https://github.com/mattia33011/varcogateway/blob/v0.4.1/docs/research/agentgateway.md">the research</a>): only <code>apiKeyAuthentication</code> that does not refuse (for example
+<a href="https://github.com/mattia33011/varcogateway/blob/v0.5.0/docs/research/agentgateway.md">the research</a>): only <code>apiKeyAuthentication</code> that does not refuse (for example
 <code>Permissive</code>) opens a route, on the route itself, on the <code>ListenerSet</code> or on the <code>Gateway</code> with
 <code>strategy.inheritance: Override</code>; a <code>PreRouting</code> <code>transformation</code> on the Gateway or the <code>ListenerSet</code> that sets
 the <code>Authorization</code> header opens it too. Basic, JWT, <code>extAuth</code>, <code>directResponse</code>, <code>authorization</code>, CORS, headers,
@@ -121,8 +155,15 @@ that is not.</p>
 before. On agentgateway it is a local limit in a policy of its own on the route, <code>&lt;route&gt;-limit</code>, beside the
 policy of the Keys, for Protected and Public APIs and for both routes of an address change. <strong>It counts per
 replica of the proxy</strong>: each replica has its own counter, so with several replicas more requests than the limit
-get through in total (the panel says so, from the <code>rateLimitPerReplica</code> capability that <code>GET /api/v1/gateways</code>
-returns). No burst is set: with a limit of N, N requests pass, then 429 (body <code>rate limit exceeded</code>) until
+get through in total: with 4 replicas, a limit of 5 per minute lets through <strong>up to</strong> 4 × 5 = 20. How many depends
+on which replicas the requests reach. For a total of <code>T</code>, write <code>T ÷ replicas</code>: the total is then never exceeded,
+but a client whose requests all reach one replica gets 429 at its share of <code>T</code>. The panel does the sum next to the
+limit. <code>GET /api/v1/gateways</code> has what it needs: the capability <code>rateLimitPerReplica</code> and <code>replicas</code>, the ready
+proxies at the last check (every 15 seconds), counted from the EndpointSlices that carry the label
+<code>gateway.networking.k8s.io/gateway-name</code> of the Gateway. Without that label, or without the permission to list them,
+<code>replicas</code> is absent and the panel says that it cannot tell. Nothing adjusts the limit when the replicas change.
+Measured on k3d with agentgateway 1.8.1 (<code>TestRateLimitWithSeveralReplicas</code>): 3 replicas, 5 per minute, 90 requests in
+911 ms, each on a new connection: 15 answered 200 and 75 answered 429. No burst is set: with a limit of N, N requests pass, then 429 (body <code>rate limit exceeded</code>) until
 the counter refills. The Gateway checks the Key first: a request without a valid Key gets 401 whether or not the
 limit is spent, and does not use it up, so the check without a key that Varco makes is never answered 429 (and if
 a Gateway did, with its own body, Varco waits and tries again; a 429 with another body is taken as a route
@@ -134,9 +175,17 @@ counter was empty were all 401, and 40 of them did not take anything from the ne
 API answered 200 twice and then 429 in a burst of 8 (the counter was not new); removed, 60 requests in 68 ms
 were all 200 and the policy was gone; during an address change with 4 per second, requests every 5 ms to both
 addresses (about 21 to 27 seconds, three runs) each address answered 200 four times per second and 429 otherwise, and
-nothing without a Key was answered 200 or 429. Not tried: several proxy replicas, a global limit, a limit
+nothing without a Key was answered 200 or 429. Not tried: a global limit, a limit
 per Consumer, a burst, and the moments after a deploy before the Gateway has applied the limit policy (a new
 route can answer for a short time without a limit).</p>
+<h2 id="calls-from-the-browser-cors">Calls from the browser (CORS)</h2>
+<p><code>cors</code> in the draft becomes a policy of its own on the route, <code>&lt;route&gt;-cors</code>, beside the one of the Keys. agentgateway
+answers the preflight before it checks the Key and the rate limit; the request that follows is checked as any other, and its
+refusals (401, 429) carry the CORS headers too, so that the page can read them. A preflight from an origin that is not
+allowed is answered 200 without CORS headers, and the browser stops there. Every <code>OPTIONS</code> request from an allowed origin is
+answered by the Gateway and does not reach the Backend. <code>Access-Control-Allow-Credentials</code> is never set: cookies are not a
+way to call an API of Varco. Browsers may remember an answer for 10 minutes. Only exact origins or <code>*</code>: no patterns. The <code>cors</code>
+capability of <code>GET /api/v1/gateways</code> tells which Gateways offer it.</p>
 <h2 id="external-backends">External Backends</h2>
 <p>An API can go to a host outside the cluster (a name or an IPv4 address, and a port)
 instead of a Service (<code>backend.type: external</code> in the draft, <strong>Edit</strong> in the panel). It is offered by
@@ -191,7 +240,7 @@ provider (only Dex), Gateway implementations other than agentgateway, other Kube
 several Gateways, HTTPS beyond what the list above says.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../security-and-limits/"><span>Previous</span><b>Security and limits</b></a><a class="next" href="../helm-chart/"><span>Next</span><b>Helm chart</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.4.1/docs/limits.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.5.0/docs/limits.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>

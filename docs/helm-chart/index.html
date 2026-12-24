@@ -27,12 +27,12 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.4.1</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.5.0</span></nav>
 </header>
 </div>
 <div class="layout">
 <details class="sidebar" data-narrow="860" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../ai-assistant/">From an AI assistant</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li><li><a href="../limits/">Limits in detail</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/" aria-current="page">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
-<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#install">Install</a></li><li><a href="#people">People</a></li><li><a href="#values">Values</a></li><li><a href="#pod-security">Pod security</a></li><li><a href="#permissions">Permissions</a></li><li><a href="#metrics-and-dashboard">Metrics and dashboard</a></li><li><a href="#upgrade">Upgrade</a></li><li><a href="#uninstall">Uninstall</a></li><li><a href="#checks">Checks</a></li></ul></nav></details>
+<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#install">Install</a></li><li><a href="#people">People</a></li><li><a href="#values">Values</a></li><li><a href="#pod-security">Pod security</a></li><li><a href="#permissions">Permissions</a></li><li><a href="#recording-of-calls">Recording of calls</a></li><li><a href="#metrics-and-dashboard">Metrics and dashboard</a></li><li><a href="#upgrade">Upgrade</a></li><li><a href="#uninstall">Uninstall</a></li><li><a href="#checks">Checks</a></li></ul></nav></details>
 <main id="content">
 <h1>Helm chart</h1>
 <div class="prose"><p>One chart installs Varco: the panel, the controller, the Custom Resource
@@ -55,11 +55,11 @@ release.</li>
 <pre><code class="language-sh">kubectl create namespace apim
 kubectl <span class="hljs-attr">-n</span> apim create secret generic varco-oidc <span class="hljs-attr">--from-file</span>=clientSecret=./oidc-client-secret
 
-helm install varco oci://ghcr.io/mattia33011/charts/varco <span class="hljs-attr">--version</span> 0.4.1 <span class="hljs-attr">-n</span> apim <span class="hljs-attr">-f</span> values.yaml
+helm install varco oci://ghcr.io/mattia33011/charts/varco <span class="hljs-attr">--version</span> 0.5.0 <span class="hljs-attr">-n</span> apim <span class="hljs-attr">-f</span> values.yaml
 </code></pre>
 <p>Or from the Helm repository, with the same chart:</p>
 <pre><code class="language-sh">helm repo add varcogateway https://mattia33011.github.io/varcogateway
-helm install varco varcogateway/varco <span class="hljs-attr">--version</span> 0.4.1 <span class="hljs-attr">-n</span> apim <span class="hljs-attr">-f</span> values.yaml
+helm install varco varcogateway/varco <span class="hljs-attr">--version</span> 0.5.0 <span class="hljs-attr">-n</span> apim <span class="hljs-attr">-f</span> values.yaml
 </code></pre>
 <p>The chart is published by the release; until then use the directory
 (<code>deploy/chart</code>). <code>values.yaml</code> needs at least what <code>deploy/chart/ci/minimal.yaml</code>
@@ -137,6 +137,16 @@ APIs that a Developer sees is kept for <code>config.permissions.listCacheSeconds
 <td><code>config.gatewayClasses[].gateways[].hosts[]</code></td>
 <td>none</td>
 <td><code>name</code>, <code>protocol</code> (<code>HTTP</code> or <code>HTTPS</code>) and, for HTTPS, <code>certificateSecret</code>: a Secret of the release namespace that you create (cert-manager or your own tools: the chart installs neither), with <code>tls.crt</code> and <code>tls.key</code>. Varco does not read it, and the chart gives it no permission on Secrets.</td>
+</tr>
+<tr>
+<td><code>config.environments</code></td>
+<td>none</td>
+<td>Names of environments, in the order an API is promoted through them. With them every Gateway needs <code>environment</code>, one of these, and every Key made in the panel opens one alone. Keys that exist already go on opening all.</td>
+</tr>
+<tr>
+<td><code>config.updates.check</code></td>
+<td><code>true</code></td>
+<td>Once a day, ask <code>ghcr.io</code> for the versions of this chart, and tell Operators in the panel about a newer one. Nothing about the installation is sent.</td>
 </tr>
 <tr>
 <td><code>config.probe.caBundle</code></td>
@@ -222,6 +232,21 @@ APIs that a Developer sees is kept for <code>config.permissions.listCacheSeconds
 <td><code>metrics.serviceMonitor.enabled</code></td>
 <td><code>false</code></td>
 <td>A <code>ServiceMonitor</code> for the Prometheus operator, whose definitions must be installed. <code>interval</code> (<code>30s</code>) and <code>labels</code> are its own.</td>
+</tr>
+<tr>
+<td><code>recording.enabled</code></td>
+<td><code>false</code></td>
+<td>Lets who may change an API record its calls. See <a href="#recording-of-calls">Recording of calls</a>.</td>
+</tr>
+<tr>
+<td><code>recording.port</code></td>
+<td><code>4318</code></td>
+<td>The port, and that of the Service <code>&lt;name&gt;-recording</code>. Not the port of the panel or of the metrics.</td>
+</tr>
+<tr>
+<td><code>recording.clusterDomain</code></td>
+<td><code>cluster.local</code></td>
+<td>Only for a cluster with another domain.</td>
 </tr>
 <tr>
 <td><code>grafana.dashboard.enabled</code></td>
@@ -348,14 +373,16 @@ these rules, and <code>dev/chart/can-i.sh</code> checks them against a cluster.<
 </tr>
 <tr>
 <td><code>endpointslices</code> (<code>discovery.k8s.io</code>): list</td>
-<td>Whether a backend has a ready endpoint, when the release namespace is a backend namespace.</td>
+<td>Whether a backend has a ready endpoint, and how many replicas of the proxy are ready, when the release namespace is a backend or a Gateway namespace.</td>
 </tr>
 </tbody>
 </table></div><p>Role <code>&lt;name&gt;</code> in each <strong>Gateway namespace</strong> (read only): <code>gateways</code>: get, named
 (<code>resourceNames</code> are the configured Gateways); <code>agentgatewaypolicies</code>: list,
 watch (policies of others that can prevail, #9; the controller does not start
-without it). In each <strong>backend namespace</strong>: <code>services</code>: get, list; <code>endpointslices</code>:
-list; <code>referencegrants</code>: list (Varco never writes one, it tells you what to apply).</p>
+without it); <code>endpointslices</code>: list (how many replicas of the proxy are ready). In each <strong>backend namespace</strong>: <code>services</code>: get, list; <code>endpointslices</code>:
+list; <code>referencegrants</code>: list (Varco never writes one, it tells you what to apply).
+With <code>recording.enabled</code> alone, each Gateway namespace also gets <code>agentgatewaypolicies</code>: create, and get, update,
+delete limited to the names <code>varco-recording-&lt;namespace&gt;-&lt;gateway&gt;</code>.</p>
 <p>ClusterRole <code>&lt;name&gt;-&lt;namespace&gt;</code> (what no namespace can hold):</p>
 <div class="table" tabindex="0"><table><thead>
 <tr>
@@ -391,6 +418,19 @@ namespaces) because the namespaces a Gateway admits are not known from <code>con
 the controller watches the kinds of every driver compiled in when the cluster serves
 them. <code>apis/finalizers</code> is not needed: generated resources are owned without
 <code>blockOwnerDeletion</code>.</p>
+<h2 id="recording-of-calls">Recording of calls</h2>
+<p>With <code>recording.enabled</code>, who may change an API can record its calls from the panel, for 15 minutes at a time, and
+see their headers and bodies. Before you turn it on:</p>
+<ul>
+<li><strong>Varco writes in the namespaces of the Gateways</strong>, which it otherwise only reads. While a recording runs there is one
+<code>AgentgatewayPolicy</code> for its Gateway, removed at the end. Kubernetes cannot limit <code>create</code> to a name, so the
+ServiceAccount could create other policies there.</li>
+<li>The Gateway sends the copies to the Service <code>&lt;name&gt;-recording</code> in plain HTTP. Varco answers only to a path with a
+random secret that changes at every start. If you have NetworkPolicies, let the pods of the Gateways reach the port;
+nothing else needs to.</li>
+<li>The calls are kept in memory only, 200 for each API. With large bodies this can take some tens of MB: check <code>resources</code>.</li>
+</ul>
+<p><a href="../limits/#recorded-calls">The limits in detail</a>.</p>
 <h2 id="metrics-and-dashboard">Metrics and dashboard</h2>
 <p>With <code>metrics.enabled</code>, Varco exposes to Prometheus:</p>
 <div class="table" tabindex="0"><table><thead>
@@ -490,7 +530,7 @@ no wildcard, no write outside the release namespace, security context, claims,
 pull secrets, checksum) and that wrong values are refused.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../limits/"><span>Previous</span><b>Limits in detail</b></a><a class="next" href="../k3d/"><span>Next</span><b>Try it on k3d</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.4.1/deploy/chart/README.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.5.0/deploy/chart/README.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>

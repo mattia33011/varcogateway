@@ -27,7 +27,7 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.4.1</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.5.0</span></nav>
 </header>
 </div>
 <div class="layout">
@@ -67,12 +67,12 @@ section it is <code>http://localhost:8080</code>. <code>issuerURL</code> is that
 field and the reason. Install:</p>
 <pre><code class="language-sh">helm repo add varcogateway https://mattia33011.github.io/varcogateway
 helm repo update varcogateway
-helm install varco varcogateway/varco <span class="hljs-attr">--version</span> 0.4.1 <span class="hljs-attr">-n</span> varco <span class="hljs-attr">-f</span> values.yaml
+helm install varco varcogateway/varco <span class="hljs-attr">--version</span> 0.5.0 <span class="hljs-attr">-n</span> varco <span class="hljs-attr">-f</span> values.yaml
 kubectl <span class="hljs-attr">-n</span> varco rollout status deployment/varco
 kubectl <span class="hljs-attr">-n</span> varco logs deployment/varco
 </code></pre>
 <p><code>helm search repo varcogateway --versions</code> lists the versions. The same chart is also the OCI package
-<code>oci://ghcr.io/mattia33011/charts/varco</code>: <code>helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.4.1 ...</code>.</p>
+<code>oci://ghcr.io/mattia33011/charts/varco</code>: <code>helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.5.0 ...</code>.</p>
 <p>The log shows <code>configuration loaded</code>, <code>database open</code>, <code>gateway available</code> for each Gateway of the
 configuration and <code>Starting workers</code>. Varco does not start with a configuration it cannot read: the log says
 which field.</p>
@@ -85,7 +85,7 @@ kubectl <span class="hljs-attr">-n</span> varco create rolebinding varco-read-op
 <p>A person with no binding signs in and sees &quot;No access&quot;, with the name and groups Varco saw.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../requirements/"><span>Previous</span><b>Requirements</b></a><a class="next" href="../open-the-panel/"><span>Next</span><b>Open the panel</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.4.1/README.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.5.0/README.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>

@@ -27,17 +27,20 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.4.1</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.5.0</span></nav>
 </header>
 </div>
 <div class="layout">
 <details class="sidebar" data-narrow="860" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/" aria-current="page">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../ai-assistant/">From an AI assistant</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li><li><a href="../limits/">Limits in detail</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
-<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#draft-and-deploy">Draft and deploy</a></li><li><a href="#the-path-the-backend-receives">The path the Backend receives</a></li><li><a href="#states">States</a></li><li><a href="#change-the-address">Change the address</a></li><li><a href="#duplicate">Duplicate</a></li><li><a href="#withdraw-or-delete">Withdraw or delete</a></li><li><a href="#send-a-test-request">Send a test request</a></li><li><a href="#warnings">Warnings</a></li><li><a href="#see-the-traffic">See the traffic</a></li></ul></nav></details>
+<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#draft-and-deploy">Draft and deploy</a></li><li><a href="#the-path-the-backend-receives">The path the Backend receives</a></li><li><a href="#calls-from-the-browser">Calls from the browser</a></li><li><a href="#states">States</a></li><li><a href="#change-the-address">Change the address</a></li><li><a href="#duplicate">Duplicate</a></li><li><a href="#environments-and-promotion">Environments and promotion</a></li><li><a href="#withdraw-or-delete">Withdraw or delete</a></li><li><a href="#send-a-test-request">Send a test request</a></li><li><a href="#warnings">Warnings</a></li><li><a href="#see-the-traffic">See the traffic</a></li><li><a href="#see-the-calls">See the calls</a></li></ul></nav></details>
 <main id="content">
 <h1>Manage APIs</h1>
 <div class="prose"><p>An API is a host and a path prefix on a Gateway, forwarded to one Backend. The <strong>APIs</strong> page lists them with their
 address and state, those that need you first. Open one to see its path: the address, the gate that asks for a Key, and
 the Backend.</p>
+<p>What changes in the cluster shows at once, whoever changed it: a colleague in the panel, <code>kubectl</code> or GitOps. If
+somebody deletes the API you are looking at, the panel says so and goes back to the list; if you were editing it, the page stays,
+so that you can copy what you wrote.</p>
 <h2 id="draft-and-deploy">Draft and deploy</h2>
 <p><strong>New</strong> creates a draft. Nothing is exposed until you deploy it. In <strong>Edit</strong> you set:</p>
 <div class="table" tabindex="0"><table><thead>
@@ -61,7 +64,11 @@ the Backend.</p>
 </tr>
 <tr>
 <td>Rate limit</td>
-<td>Optional: requests per second or per minute, for the whole API.</td>
+<td>Optional: requests per second or per minute, for the whole API. On agentgateway each proxy replica counts on its own: 5 per minute with 4 replicas is up to 20 in total. The panel shows the sum; for a total, divide it by the replicas.</td>
+</tr>
+<tr>
+<td>Web pages that can call it (CORS)</td>
+<td>Optional: the origins whose pages may call the API from the browser. See <a href="#calls-from-the-browser">below</a>.</td>
 </tr>
 <tr>
 <td>Path the Backend receives</td>
@@ -102,9 +109,17 @@ on the page of the API, where its state updates by itself.</p>
 <td><code>/whatsapp</code></td>
 </tr>
 </tbody>
-</table></div><p>The form shows an example request that follows what you type. Only the path of the request changes: links, redirects and
+</table></div><p>The form shows each choice with what becomes of the same request, on the path of your API. Only the path of the request changes: links, redirects and
 cookie paths that the application writes itself are not rewritten. If they carry its own path, configure the application
 with the public one, or expose it on the path it already uses.</p>
+<h2 id="calls-from-the-browser">Calls from the browser</h2>
+<p>Before a page calls an API of another origin, the browser asks with a request of its own, the preflight, which never
+carries the Key. Without settings a Protected API answers it 401, and the page cannot call it. Write the origins of the
+pages, such as <code>https://app.example.com</code>, and the Gateway answers the preflight by itself. You can also say which methods
+and headers the pages may use: when empty, every method and the headers <code>Authorization</code> and <code>Content-Type</code>.</p>
+<p>This does not open the API: the call itself needs its Key all the same. A Key that a page sends can be read by whoever
+uses the page, so do not give a public site the Key of an application that must stay secret.</p>
+<p>On a Public API without the settings the preflight goes to the Backend. If the Backend already answers it, leave them empty.</p>
 <h2 id="states">States</h2>
 <div class="table" tabindex="0"><table><thead>
 <tr>
@@ -150,6 +165,37 @@ new address cannot be prepared, the old one keeps answering.</p>
 <p><strong>Duplicate</strong>, at the bottom of the page of an API, creates a draft with the same settings. You choose its name and its
 path prefix. The copy is always <strong>Protected</strong>, even if the original is Public, and Accesses are not copied. Only what is
 saved is copied, so save your edits first.</p>
+<h2 id="environments-and-promotion">Environments and promotion</h2>
+<p>An administrator can list environments, in order, and say which one each Gateway belongs to:</p>
+<pre><code class="language-yaml"><span class="hljs-attr">config:</span>
+  <span class="hljs-attr">environments:</span> [<span class="hljs-string">staging</span>, <span class="hljs-string">production</span>]
+  <span class="hljs-attr">gatewayClasses:</span>
+    <span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">agentgateway</span>
+      <span class="hljs-attr">driver:</span> <span class="hljs-string">agentgateway</span>
+      <span class="hljs-attr">gateways:</span>
+        <span class="hljs-bullet">-</span> {<span class="hljs-attr">namespace:</span> <span class="hljs-string">gateway</span>, <span class="hljs-attr">name:</span> <span class="hljs-string">staging</span>, <span class="hljs-attr">environment:</span> <span class="hljs-string">staging</span>, <span class="hljs-attr">probeAddress:</span> <span class="hljs-string">staging.gateway.svc</span>, <span class="hljs-attr">hosts:</span> [{<span class="hljs-attr">name:</span> <span class="hljs-string">staging.example.test</span>, <span class="hljs-attr">protocol:</span> <span class="hljs-string">HTTP</span>}]}
+        <span class="hljs-bullet">-</span> {<span class="hljs-attr">namespace:</span> <span class="hljs-string">gateway</span>, <span class="hljs-attr">name:</span> <span class="hljs-string">public</span>, <span class="hljs-attr">environment:</span> <span class="hljs-string">production</span>, <span class="hljs-attr">probeAddress:</span> <span class="hljs-string">public.gateway.svc</span>, <span class="hljs-attr">hosts:</span> [{<span class="hljs-attr">name:</span> <span class="hljs-string">api.example.test</span>, <span class="hljs-attr">protocol:</span> <span class="hljs-string">HTTP</span>}]}
+</code></pre>
+<p>An API is in the environment of its Gateway. The panel shows it next to the name, and the list can be narrowed to one.</p>
+<p><strong>Promote to production</strong>, on the page of a <strong>Ready</strong> API, copies what is deployed to a draft in the next environment:</p>
+<ol>
+<li>The first time, choose a name, a Gateway and a host, or an API that exists there already.</li>
+<li>For a new API, choose its Backend. It starts empty, so that production never points at staging by mistake.</li>
+<li>Deploy it there. A promotion changes no live API.</li>
+</ol>
+<div class="table" tabindex="0"><table><thead>
+<tr>
+<th>Copied</th>
+<th>Not copied</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Path prefix, path the Backend receives, protection, rate limit, timeout</td>
+<td>Host, Backend, browser origins, Accesses, Keys, changes not deployed yet</td>
+</tr>
+</tbody>
+</table></div><p>The two APIs stay linked. Each page shows the settings that differ, and the next promotion goes to the same API.</p>
 <h2 id="withdraw-or-delete">Withdraw or delete</h2>
 <p><strong>Withdraw</strong> takes the API off its address and keeps the draft and the Accesses, so you can deploy it again.
 <strong>Delete</strong> also removes the draft and the Accesses. Consumers and Keys stay in both cases.</p>
@@ -194,9 +240,23 @@ the latency, over the last hour, day or week. The Gateway measures them and Prom
 </ol>
 <p>Varco works without it, and does not look for one by itself. When there are no figures the page says why, and never
 shows a zero for something it does not know. The numbers are estimates of Prometheus, not an exact count to bill from.</p>
+<h2 id="see-the-calls">See the calls</h2>
+<p>Above the figures, <strong>Calls</strong> shows single calls: status, method, path, duration and Consumer, and for each one the
+headers and the body of the request and of the response. Nothing is recorded until somebody presses <strong>Record calls</strong>.
+From then on every call to that API shows a second or two after it is made. The recording stops by itself after 15 minutes, or
+with <strong>Stop</strong>.</p>
+<ul>
+<li>The last 200 calls are kept, in the memory of Varco only: they go with the next recording, or when Varco restarts.</li>
+<li>Only who may change the API sees them, the same people who can send a test request. The history says who recorded.</li>
+<li>Keys, cookies, <code>Authorization</code> and other headers and parameters whose name says that they are secret are hidden.
+<strong>Bodies are shown as they are</strong>: they may hold personal data.</li>
+<li>The first 16 KB of each body are kept. What is not text shows as its size.</li>
+</ul>
+<p>It works on Gateways of agentgateway, and needs <code>recording.enabled</code> in the
+<a href="../helm-chart/#recording-of-calls">values of the chart</a>. It does not need Prometheus.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../first-api/"><span>Previous</span><b>A first API</b></a><a class="next" href="../consumers-and-keys/"><span>Next</span><b>Consumers and Keys</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.4.1/docs/using-varco.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.5.0/docs/using-varco.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>
