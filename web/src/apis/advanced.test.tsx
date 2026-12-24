@@ -328,7 +328,10 @@ describe("delete", () => {
       ).toBeInTheDocument();
       expect(router.state.location.pathname).toBe("/apis");
       expect(screen.queryByText(/no longer exists/)).not.toBeInTheDocument();
-      expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+      // The focus moves in an effect, which may run after the text is there.
+      await vi.waitFor(() =>
+        expect(screen.getByRole("heading", { level: 1 })).toHaveFocus(),
+      );
     },
   );
 });
