@@ -17,6 +17,7 @@ import { sentenceOf } from "@/consumers/look";
 import { ConsumerPath } from "@/consumers/path";
 import { DeleteConsumer } from "@/consumers/delete-consumer";
 import { deletionFailure } from "@/consumers/refusal";
+import { useLeaveWhenGone } from "@/hooks/removed";
 import { useConsumer, useDeleteConsumer } from "@/consumers/use-consumers";
 
 const link = "text-primary underline-offset-4 hover:underline";
@@ -41,6 +42,15 @@ function ConsumerScreen({ consumerName }: { consumerName: string }) {
   const { consumer, error, failed, outdated, refetch } =
     useConsumer(consumerName);
   const remove = useDeleteConsumer(consumerName);
+  const leaving = useLeaveWhenGone(
+    isMissing(error) && consumer !== undefined,
+    "/consumers",
+    consumerName,
+  );
+
+  if (leaving) {
+    return null;
+  }
 
   if (!consumer) {
     return (
@@ -88,30 +98,18 @@ function ConsumerScreen({ consumerName }: { consumerName: string }) {
         </IssueKey>
       }
     >
-      {isMissing(error) ? (
-        <Notice tone="warning" role="alert" title="This Consumer is gone">
+      {outdated && (
+        <Notice tone="warning" role="status">
           <p>
-            It no longer exists: if it was being deleted, the server has
-            finished. What follows was read before it went.{" "}
-            <Link to="/consumers" className={`${link} underline`}>
-              Back to Consumers
-            </Link>
+            {failed && error
+              ? `The Consumer could not be read again: ${explain(error)} `
+              : ""}
+            What is shown may be out of date.
           </p>
+          <div>
+            <Retry onRetry={refetch} />
+          </div>
         </Notice>
-      ) : (
-        outdated && (
-          <Notice tone="warning" role="status">
-            <p>
-              {failed && error
-                ? `The Consumer could not be read again: ${explain(error)} `
-                : ""}
-              What is shown may be out of date.
-            </p>
-            <div>
-              <Retry onRetry={refetch} />
-            </div>
-          </Notice>
-        )
       )}
       {consumer.deleting && (
         <Notice

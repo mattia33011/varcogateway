@@ -66,7 +66,7 @@ export function DuplicateApi({
           </DialogDescription>
         </DialogHeader>
         <NameApiForm
-          placeholder={`${api.name}-v2`}
+          example={`${api.name}-v2`}
           create={async (name) =>
             body(
               await client.POST("/apis/{apiName}/duplicate", {

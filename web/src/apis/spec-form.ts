@@ -21,6 +21,10 @@ export interface FormValues {
   protection: Schemas["Protection"];
   limitRequests: string;
   limitUnit: Schemas["RateLimitUnit"];
+  /** Lists, separated by commas. Without origins there are no CORS settings. */
+  corsOrigins: string;
+  corsMethods: string;
+  corsHeaders: string;
   /** What becomes of the path prefix; the spec has only `rewritePrefix`. */
   pathMode: "keep" | "remove" | "replace";
   /** Only for "replace". */
@@ -49,6 +53,9 @@ export const fields: Field[] = [
   "protection",
   "limitRequests",
   "limitUnit",
+  "corsOrigins",
+  "corsMethods",
+  "corsHeaders",
 ];
 
 export const fieldLabels: Record<Field, string> = {
@@ -68,6 +75,9 @@ export const fieldLabels: Record<Field, string> = {
   protection: "Protection",
   limitRequests: "Rate limit",
   limitUnit: "Rate limit unit",
+  corsOrigins: "Browser origins",
+  corsMethods: "Browser methods",
+  corsHeaders: "Browser headers",
 };
 
 export const gatewayKey = (gateway: Schemas["GatewayRef"] | undefined) =>
@@ -86,7 +96,7 @@ const modeOf = (rewrite: string | undefined): FormValues["pathMode"] =>
   !rewrite ? "keep" : rewrite === "/" ? "remove" : "replace";
 
 export function toForm(spec: Spec): FormValues {
-  const { address, backend, rateLimit, rewritePrefix } = spec;
+  const { address, backend, cors, rateLimit, rewritePrefix } = spec;
   const pathMode = modeOf(rewritePrefix);
   return {
     gateway: gatewayKey(address?.gateway),
@@ -102,6 +112,9 @@ export function toForm(spec: Spec): FormValues {
     protection: spec.protection,
     limitRequests: text(rateLimit?.requests),
     limitUnit: rateLimit?.unit ?? "minute",
+    corsOrigins: cors?.allowedOrigins.join(", ") ?? "",
+    corsMethods: cors?.allowedMethods?.join(", ") ?? "",
+    corsHeaders: cors?.allowedHeaders?.join(", ") ?? "",
     pathMode,
     rewritePrefix: pathMode === "replace" ? text(rewritePrefix) : "",
     timeoutSeconds: text(spec.timeoutSeconds),
@@ -146,6 +159,25 @@ function toRewrite({ pathMode, rewritePrefix }: FormValues) {
   return pathMode === "remove" ? "/" : rewritePrefix.trim();
 }
 
+/** The items of a list typed with commas or spaces between them. */
+const items = (value: string) => value.split(/[\s,]+/).filter(Boolean);
+
+function toCors(values: FormValues): Spec["cors"] {
+  const allowedOrigins = items(values.corsOrigins);
+  if (allowedOrigins.length === 0) {
+    return undefined;
+  }
+  const methods = items(values.corsMethods.toUpperCase());
+  const headers = items(values.corsHeaders);
+  return {
+    allowedOrigins,
+    ...(methods.length > 0 && {
+      allowedMethods: methods as NonNullable<Schemas["Cors"]["allowedMethods"]>,
+    }),
+    ...(headers.length > 0 && { allowedHeaders: headers }),
+  };
+}
+
 /** The draft to save. Only meaningful for values that pass `validate`. */
 export function toSpec(values: FormValues): Spec {
   const requests = number(values.limitRequests);
@@ -162,6 +194,7 @@ export function toSpec(values: FormValues): Spec {
         requests === undefined
           ? undefined
           : { requests, unit: values.limitUnit },
+      cors: toCors(values),
       rewritePrefix: toRewrite(values),
       timeoutSeconds: number(values.timeoutSeconds),
     }),
@@ -240,6 +273,41 @@ const whole = (max: number) => (value: string) =>
     ? undefined
     : `Enter a whole number from 1 to ${max}.`;
 
+const origin =
+  /^(\*|https?:\/\/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?)$/;
+const headerName = /^[A-Za-z0-9!#$%&'*+.^_|~-]{1,256}$/;
+export const corsMethods = [
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "OPTIONS",
+];
+
+/** Every item valid and there once, no more than `max`, and "*" alone. */
+const list =
+  (max: number, check: (item: string) => string | undefined) =>
+  (value: string) => {
+    const all = items(value);
+    for (const item of all) {
+      const error = check(item);
+      if (error) {
+        return error;
+      }
+    }
+    if (new Set(all).size < all.length) {
+      return "The same value is there twice.";
+    }
+    if (all.length > max) {
+      return `Use at most ${max}.`;
+    }
+    return all.includes("*") && all.length > 1
+      ? "“*” already allows all of them: use it alone."
+      : undefined;
+  };
+
 const checks: Partial<Record<Field, (value: string) => string | undefined>> = {
   host: checkHost,
   pathPrefix: checkPath,
@@ -252,6 +320,19 @@ const checks: Partial<Record<Field, (value: string) => string | undefined>> = {
   // The longest duration in seconds of an HTTPRoute.
   timeoutSeconds: whole(99999),
   limitRequests: whole(2147483647),
+  corsOrigins: list(64, (item) =>
+    item.length <= 253 && origin.test(item)
+      ? undefined
+      : `“${item}” is not an origin: write it as https://app.example.com, without a path.`,
+  ),
+  corsMethods: list(7, (item) =>
+    corsMethods.includes(item)
+      ? undefined
+      : `“${item}” is not one of ${corsMethods.join(", ")}.`,
+  ),
+  corsHeaders: list(63, (item) =>
+    headerName.test(item) ? undefined : `“${item}” is not a header name.`,
+  ),
 };
 
 /** The values without what is not used: the other backend, a unit alone. */
@@ -278,6 +359,13 @@ function used(values: FormValues): Record<Field, string> {
   if (!result.limitRequests) {
     result.limitUnit = "";
   }
+  result.corsOrigins = items(values.corsOrigins).join(", ");
+  result.corsMethods = result.corsOrigins
+    ? items(values.corsMethods.toUpperCase()).join(", ")
+    : "";
+  result.corsHeaders = result.corsOrigins
+    ? items(values.corsHeaders).join(", ")
+    : "";
   return result;
 }
 
@@ -385,6 +473,10 @@ const paths: Record<string, Field> = {
   rateLimit: "limitRequests",
   "rateLimit.requests": "limitRequests",
   "rateLimit.unit": "limitUnit",
+  cors: "corsOrigins",
+  "cors.allowedOrigins": "corsOrigins",
+  "cors.allowedMethods": "corsMethods",
+  "cors.allowedHeaders": "corsHeaders",
   rewritePrefix: "rewritePrefix",
   timeoutSeconds: "timeoutSeconds",
 };

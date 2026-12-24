@@ -24,6 +24,16 @@ beforeEach(() => {
       disconnect() {}
     },
   );
+  // Nor an EventSource: nothing is ever told, unless a test puts its own.
+  vi.stubGlobal(
+    "EventSource",
+    class {
+      static readonly CLOSED = 2;
+      readyState = 1;
+      addEventListener() {}
+      close() {}
+    },
+  );
 });
 
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));

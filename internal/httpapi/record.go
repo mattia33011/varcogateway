@@ -32,6 +32,12 @@ var recordedChanges = map[string]func(request any) ([]history.Event, bool){
 	"sendTestRequest": records(func(r SendTestRequestRequestObject) []history.Event {
 		return []history.Event{{Action: history.APITest, Name: r.ApiName, Method: string(r.Body.Method)}}
 	}),
+	"startRecording": records(func(r StartRecordingRequestObject) []history.Event {
+		return []history.Event{{Action: history.APIStartRecording, Name: r.ApiName}}
+	}),
+	"stopRecording": records(func(r StopRecordingRequestObject) []history.Event {
+		return []history.Event{{Action: history.APIStopRecording, Name: r.ApiName}}
+	}),
 	"saveDraft": records(func(r SaveDraftRequestObject) []history.Event {
 		return []history.Event{{Action: history.APISaveDraft, Name: r.ApiName}}
 	}),

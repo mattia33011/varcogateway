@@ -184,6 +184,7 @@ func (c *Config) validate() error {
 		p.add("keys.maxLifetimeDays", "must be at least 1, or 0 for no maximum")
 	}
 	c.validateMetrics(&p)
+	c.validateRecording(&p)
 	c.validateGatewayClasses(&p)
 
 	return errors.Join(p...)
@@ -206,6 +207,31 @@ func (c *Config) validateMetrics(p *problems) {
 		p.add("prometheus.url", "%v", err)
 	}
 	p.caBundle("prometheus.caBundle", c.Prometheus.CABundle)
+}
+
+func (c *Config) validateRecording(p *problems) {
+	r := c.Recording
+	if r.ListenAddress == "" && r.URL == "" {
+		return
+	}
+	if p.required("recording.listenAddress", r.ListenAddress) {
+		_, port, err := net.SplitHostPort(r.ListenAddress)
+		if n, atoiErr := strconv.Atoi(port); err != nil || atoiErr != nil || n < 1 || n > 65535 {
+			p.add("recording.listenAddress", "%q is not a valid address: use host:port or :port", r.ListenAddress)
+		}
+		for name, other := range map[string]string{"the panel": c.ListenAddress, "the metrics": c.Metrics.ListenAddress} {
+			if _, taken, err := net.SplitHostPort(other); err == nil && taken == port {
+				p.add("recording.listenAddress", "must not use the port of %s", name)
+			}
+		}
+	}
+	if p.required("recording.url", r.URL) {
+		if u, err := parseWebURL(r.URL); err != nil {
+			p.add("recording.url", "%v", err)
+		} else if u.Path != "" && u.Path != "/" {
+			p.add("recording.url", "must not contain a path")
+		}
+	}
 }
 
 func (c *Config) validateOIDC(p *problems) {

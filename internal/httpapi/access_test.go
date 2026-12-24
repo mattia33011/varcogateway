@@ -143,7 +143,9 @@ func TestReaderOnlyReads(t *testing.T) {
 		want := http.StatusForbidden
 		// A Developer asks and withdraws with the entry minimum alone: Varco
 		// decides from who owns the request.
-		if tt.method == "GET" || id == "createRequest" || id == "withdrawRequest" {
+		// The recorded calls hold what the callers sent: reading is not enough.
+		recorded := id == "getRecording" || id == "getRecordedCall"
+		if tt.method == "GET" && !recorded || id == "createRequest" || id == "withdrawRequest" {
 			want = http.StatusNotImplemented
 		}
 		if _, p := do(t, h, request(tt.method, BasePath+tt.path, tt.body)); p.Status != want {

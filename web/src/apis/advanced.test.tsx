@@ -311,15 +311,24 @@ describe("delete", () => {
     expect(router.state.location.pathname).toBe("/apis/orders");
   });
 
-  it("does not leave for the list when somebody else deleted it", async () => {
-    const state = mock();
-    const router = open("orders", "");
-    await screen.findByRole("button", { name: "Delete API" });
-    state.apis.splice(0, 1);
-    readAgain();
-    expect(
-      await screen.findByRole("alert", { name: "This API no longer exists" }),
-    ).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/apis/orders");
-  });
+  it.each(["", "?tab=configuration", "?tab=traffic", "?tab=test"])(
+    "leaves %s for the list, which says why, when somebody else deleted it",
+    async (search) => {
+      const state = mock();
+      const router = open("orders", search);
+      await screen.findByRole("heading", { level: 1, name: "orders" });
+      state.apis = state.apis.filter(({ name }) => name !== "orders");
+      readAgain();
+      expect(
+        await screen.findByText(
+          (_, element) =>
+            element?.tagName === "P" &&
+            element.textContent === "The API orders was deleted.",
+        ),
+      ).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe("/apis");
+      expect(screen.queryByText(/no longer exists/)).not.toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+    },
+  );
 });

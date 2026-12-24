@@ -21,6 +21,7 @@ import (
 	"github.com/mattia33011/varcogateway/internal/driver/core"
 	"github.com/mattia33011/varcogateway/internal/gateways"
 	"github.com/mattia33011/varcogateway/internal/httpapi"
+	"github.com/mattia33011/varcogateway/internal/live"
 	"github.com/mattia33011/varcogateway/internal/probe"
 )
 
@@ -77,6 +78,7 @@ func newWatching(ctx context.Context, logger *slog.Logger, cfg *config.Config, r
 			Gateways: checker, Drivers: available, Confirmations: controller.NewConfirmations(),
 			Probe: prober, Certificates: controller.NewCertificateChecks(time.Duration(cfg.Probe.CertificateIntervalSeconds) * time.Second), Settle: controller.DefaultSettle, OrphanGrace: controller.DefaultOrphanGrace,
 			RequestRetention: time.Duration(cfg.Requests.RetentionDays) * 24 * time.Hour, Changes: controller.NewChanges(),
+			Live: live.NewHub(),
 		},
 	}
 }

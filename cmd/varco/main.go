@@ -153,6 +153,11 @@ func serve(ctx context.Context, logger *slog.Logger, configPath string) error {
 		return err
 	}
 
+	recorder, err := newRecorder(logger, cfg, cluster, watched)
+	if err != nil {
+		return err
+	}
+
 	files, err := web.Dist()
 	if err != nil {
 		return fmt.Errorf("open embedded web panel: %w", err)
@@ -177,6 +182,8 @@ func serve(ctx context.Context, logger *slog.Logger, configPath string) error {
 		KeyMaxLifetimeDays: cfg.Keys.MaxLifetimeDays,
 		Sender:             watched.sender(),
 		Traffic:            prometheus,
+		Live:               watched.controller.Live,
+		Recorder:           recorder,
 	})
 	if err != nil {
 		return err
@@ -193,6 +200,11 @@ func serve(ctx context.Context, logger *slog.Logger, configPath string) error {
 		return errors.Join(err, listener.Close())
 	}
 
+	copies, err := listenRecording(ctx, logger, cfg, recorder)
+	if err != nil {
+		return errors.Join(err, listener.Close(), exposed.close())
+	}
+
 	// A database that cannot be opened does not prevent startup.
 	ctx, stopBackground := context.WithCancel(ctx)
 	var background sync.WaitGroup
@@ -202,6 +214,8 @@ func serve(ctx context.Context, logger *slog.Logger, configPath string) error {
 	})
 	background.Go(func() { watched.run(ctx) })
 	background.Go(func() { exposed.serve(ctx) })
+	background.Go(func() { copies.serve(ctx) })
+	background.Go(func() { recorder.Run(ctx) })
 	err = srv.Serve(ctx, listener)
 	stopBackground()
 	background.Wait()

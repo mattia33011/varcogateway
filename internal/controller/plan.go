@@ -178,6 +178,6 @@ func (d *desired) driverAPI(api *v1alpha1.Api, keys []driver.Key) driver.API {
 	return driver.API{
 		Host: d.driverHost, Name: api.Name, Route: d.route.Name, Labels: managed(nil),
 		Protection: api.Spec.Deployed.Protection, Keys: keys, RateLimit: api.Spec.Deployed.RateLimit,
-		External: d.external,
+		CORS: api.Spec.Deployed.CORS, External: d.external,
 	}
 }

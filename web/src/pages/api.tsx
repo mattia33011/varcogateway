@@ -1,6 +1,7 @@
 // Copyright Mattia Iaria
 // SPDX-License-Identifier: Apache-2.0
 
+import { ActivityIcon, EyeIcon, PencilIcon, SendIcon } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
 
@@ -17,6 +18,7 @@ import { LeaveGuard } from "@/apis/leave-guard";
 import { isStopped } from "@/apis/list";
 import { DuplicateApi } from "@/apis/duplicate-api";
 import { ApiNotices, DeployNotes } from "@/apis/notices";
+import { Calls } from "@/apis/calls";
 import { TestView } from "@/apis/test-request";
 import { TrafficView } from "@/apis/traffic";
 import { DeployFailure, Overview } from "@/apis/overview";
@@ -26,6 +28,7 @@ import { describeValue, fieldLabels, fields } from "@/apis/spec-form";
 import { useApi } from "@/apis/use-api";
 import { useDeploy } from "@/apis/use-deploy";
 import { useDraftForm, type DraftForm } from "@/apis/use-draft-form";
+import { useLeaveWhenGone } from "@/hooks/removed";
 import { useWithdrawFlow } from "@/apis/use-withdraw-flow";
 import { WithdrawButton, WithdrawDialog } from "@/apis/withdraw";
 import { YamlView } from "@/apis/yaml-view";
@@ -114,6 +117,8 @@ function Orphaned({ form }: { form: DraftForm }) {
 function ApiScreen({ apiName, user }: { apiName: string; user: string }) {
   const view = useView();
   const canEdit = useCan("apis.update");
+  // Reading is not enough: the calls hold what the callers sent.
+  const canSeeCalls = useCan("apis.test");
   const { api, error, failed, outdated, refetch } = useApi(apiName);
   const gateways = useQuery({ ...gatewaysQuery, refetchInterval: 30_000 });
   const form = useDraftForm(apiName, api, user);
@@ -128,6 +133,12 @@ function ApiScreen({ apiName, user }: { apiName: string; user: string }) {
     }
   });
   const withdraw = useWithdrawFlow(apiName);
+  // Edits that are not saved are not thrown away: they can still be copied.
+  const leaving = useLeaveWhenGone(
+    isMissing(error) && api !== undefined && !form.edit,
+    "/apis",
+    apiName,
+  );
   const guard = (
     <LeaveGuard
       dirty={form.edit !== null}
@@ -135,6 +146,9 @@ function ApiScreen({ apiName, user }: { apiName: string; user: string }) {
     />
   );
 
+  if (leaving) {
+    return null;
+  }
   if (!api || !form.values) {
     return (
       <Page title={apiName} above={<BackTo to="/apis">APIs</BackTo>}>
@@ -199,7 +213,12 @@ function ApiScreen({ apiName, user }: { apiName: string; user: string }) {
       case "test":
         return <TestView api={api} gateways={gateways.data} />;
       case "traffic":
-        return <TrafficView api={api} />;
+        return (
+          <>
+            {canSeeCalls && <Calls api={api} />}
+            <TrafficView api={api} />
+          </>
+        );
     }
   }
 
@@ -221,7 +240,7 @@ function ApiScreen({ apiName, user }: { apiName: string; user: string }) {
           : view === "test"
             ? "Sent from Varco to the Gateway. This does not check your DNS or anything in front of the Gateway."
             : view === "traffic"
-              ? "What the Gateway counted, read from Prometheus."
+              ? "What this API is asked, and what it answers."
               : sentenceOf(api, outdated)
       }
       actions={
@@ -233,16 +252,27 @@ function ApiScreen({ apiName, user }: { apiName: string; user: string }) {
           >
             {api.deployed && (
               <>
-                <Button asChild variant="outline">
-                  <Link to={{ search: "?tab=traffic" }}>Traffic</Link>
+                <Button
+                  asChild
+                  variant="outline"
+                  className="border-primary-border bg-primary-soft text-primary hover:bg-primary-soft hover:text-primary hover:underline"
+                >
+                  <Link to={{ search: "?tab=traffic" }}>
+                    <ActivityIcon aria-hidden />
+                    Traffic
+                  </Link>
                 </Button>
                 <Button asChild variant="outline">
-                  <Link to={{ search: "?tab=test" }}>Test</Link>
+                  <Link to={{ search: "?tab=test" }}>
+                    <SendIcon aria-hidden />
+                    Test
+                  </Link>
                 </Button>
               </>
             )}
             <Button asChild variant="outline">
               <Link to={{ search: "?tab=configuration" }}>
+                {canEdit ? <PencilIcon aria-hidden /> : <EyeIcon aria-hidden />}
                 {canEdit ? "Edit" : "See the settings"}
               </Link>
             </Button>
@@ -321,7 +351,7 @@ function ApiScreen({ apiName, user }: { apiName: string; user: string }) {
           <DuplicateApi api={api} unsaved={form.edit !== null} />
           <span aria-hidden className="flex-1" />
           {api.status && <WithdrawButton api={api} flow={withdraw} />}
-          <DeleteApi api={api} gone={isMissing(error)} />
+          <DeleteApi api={api} />
         </footer>
       )}
     </Page>

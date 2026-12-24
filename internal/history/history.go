@@ -47,6 +47,8 @@ const (
 	APIDelete         Action = "api.delete"
 	APIDuplicate      Action = "api.duplicate"
 	APITest           Action = "api.test"
+	APIStartRecording Action = "api.startRecording"
+	APIStopRecording  Action = "api.stopRecording"
 	AccessGrant       Action = "access.grant"
 	AccessRemove      Action = "access.remove"
 	ConsumerCreate    Action = "consumer.create"
@@ -77,6 +79,7 @@ var resourceTypes = map[Action]string{
 	SessionLogin: typeSession, SessionLogout: typeSession,
 	APICreate: typeAPI, APISaveDraft: typeAPI, APIDeploy: typeAPI, APIWithdraw: typeAPI,
 	APIDiscardChanges: typeAPI, APIDelete: typeAPI, APIDuplicate: typeAPI, APITest: typeAPI,
+	APIStartRecording: typeAPI, APIStopRecording: typeAPI,
 	AccessGrant: typeAPI, AccessRemove: typeAPI,
 	ConsumerCreate: typeConsumer, ConsumerUpdate: typeConsumer, ConsumerDelete: typeConsumer,
 	RequestCreate: typeRequest, RequestApprove: typeRequest, RequestReject: typeRequest,

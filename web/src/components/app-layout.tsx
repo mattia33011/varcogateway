@@ -4,6 +4,7 @@
 import { useEffect, useRef } from "react";
 import { Outlet, useLocation } from "react-router";
 
+import { useLiveChanges } from "@/api/live";
 import { AppRail, PhoneAccount } from "@/components/app-rail";
 
 const mainId = "main";
@@ -30,6 +31,7 @@ function useFocusOnNavigation() {
 
 export function AppLayout() {
   useFocusOnNavigation();
+  useLiveChanges();
   return (
     <div className="flex min-h-svh flex-col md:flex-row">
       <a

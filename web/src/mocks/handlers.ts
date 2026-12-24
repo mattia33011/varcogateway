@@ -212,7 +212,7 @@ export function createHandlers(
       }
       // A Developer has no other operation than their own.
       const own =
-        /^\/(me(\/applications)?|catalog(\/.*)?|requests(\/.*)?|consumers\/[^/]+\/keys(\/.*)?)$/;
+        /^\/(me(\/applications)?|changes|catalog(\/.*)?|requests(\/.*)?|consumers\/[^/]+\/keys(\/.*)?)$/;
       return state.me.level === "developer" && !own.test(path)
         ? forbidden()
         : undefined;
@@ -489,6 +489,15 @@ export function createHandlers(
         ...(end < matching.length && { nextCursor: String(end) }),
       });
     }),
+
+    // Open, and silent: the state changes only when it is read.
+    http.untyped.get(
+      `${base}/changes`,
+      () =>
+        new HttpResponse(new ReadableStream(), {
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+    ),
 
     // Nothing of the API reaches a real backend while mocking.
     http.untyped.all(`${base}/*`, () =>

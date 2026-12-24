@@ -17,11 +17,14 @@ func TestMissingCapabilities(t *testing.T) {
 		ProtectedAPIs:    true,
 		ExternalBackends: true,
 		RateLimitUnits:   []v1alpha1.RateLimitUnit{v1alpha1.RateLimitPerSecond, v1alpha1.RateLimitPerMinute},
+		CORS:             true,
 	}
 	perMinute := driver.Capabilities{RateLimitUnits: []v1alpha1.RateLimitUnit{v1alpha1.RateLimitPerMinute}}
 	service := &v1alpha1.Backend{Type: v1alpha1.BackendTypeService}
 	external := &v1alpha1.Backend{Type: v1alpha1.BackendTypeExternal}
 	limit := &v1alpha1.RateLimit{Requests: 1, Unit: v1alpha1.RateLimitPerSecond}
+
+	cors := &v1alpha1.CORS{AllowedOrigins: []v1alpha1.CORSOrigin{"*"}}
 
 	tests := map[string]struct {
 		capabilities driver.Capabilities
@@ -47,12 +50,15 @@ func TestMissingCapabilities(t *testing.T) {
 			perMinute, v1alpha1.Exposure{Protection: v1alpha1.ProtectionPublic, RateLimit: limit},
 			[]string{"rateLimit.unit"},
 		},
+		"CORS": {
+			none, v1alpha1.Exposure{Protection: v1alpha1.ProtectionPublic, CORS: cors}, []string{"cors"},
+		},
 		"everything missing is reported at once": {
-			none, v1alpha1.Exposure{Backend: external, RateLimit: limit},
-			[]string{"protection", "backend.type", "rateLimit"},
+			none, v1alpha1.Exposure{Backend: external, RateLimit: limit, CORS: cors},
+			[]string{"protection", "backend.type", "rateLimit", "cors"},
 		},
 		"everything offered": {
-			all, v1alpha1.Exposure{Backend: external, RateLimit: limit}, nil,
+			all, v1alpha1.Exposure{Backend: external, RateLimit: limit, CORS: cors}, nil,
 		},
 	}
 	for name, test := range tests {

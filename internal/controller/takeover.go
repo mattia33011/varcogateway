@@ -66,8 +66,9 @@ func covers(pattern, host string) bool {
 
 // hostServed returns a reason if someone else serves the host on the Gateway,
 // or if Varco is not allowed to find out.
-func (r *reconciler) hostServed(ctx context.Context, ref v1alpha1.GatewayRef, host string) (*v1alpha1.Reason, error) {
-	reason, err := r.othersOn(ctx, ref, host)
+func (r *reconciler) hostServed(ctx context.Context, want *desired) (*v1alpha1.Reason, error) {
+	ref, host := want.gateway, want.host
+	reason, err := r.othersOn(ctx, ref, host, takenPorts(want.listenerSet))
 	switch {
 	case apierrors.IsForbidden(err):
 		r.options.Logger.WarnContext(ctx, "host not checked", "host", host, "error", err)
@@ -81,7 +82,17 @@ func (r *reconciler) hostServed(ctx context.Context, ref v1alpha1.GatewayRef, ho
 	return reason, err
 }
 
-func (r *reconciler) othersOn(ctx context.Context, ref v1alpha1.GatewayRef, host string) (*v1alpha1.Reason, error) {
+// takenPorts are the ports on which a ListenerSet takes its host.
+func takenPorts(ls *gatewayv1.ListenerSet) []gatewayv1.PortNumber {
+	ports := make([]gatewayv1.PortNumber, len(ls.Spec.Listeners))
+	for i, l := range ls.Spec.Listeners {
+		ports[i] = l.Port
+	}
+	return ports
+}
+
+func (r *reconciler) othersOn(ctx context.Context, ref v1alpha1.GatewayRef, host string,
+	taken []gatewayv1.PortNumber) (*v1alpha1.Reason, error) {
 	parents, err := r.parentsOf(ctx, ref)
 	if err != nil {
 		return nil, err
@@ -118,7 +129,7 @@ func (r *reconciler) othersOn(ctx context.Context, ref v1alpha1.GatewayRef, host
 		if r.generatedFor(candidate.object, own) {
 			continue
 		}
-		if answers(candidate, parents, host) {
+		if answers(candidate, parents, host, taken) {
 			return served(candidate.kind, candidate.object.GetNamespace(), candidate.object.GetName()), nil
 		}
 	}
@@ -137,11 +148,11 @@ func carries(l listener, host string) bool {
 	return web && (l.hostname == "" || covers(l.hostname, host))
 }
 
-// answers tells whether a route can answer on the host. On the port Varco takes
-// that is any route reaching the host, with or without naming it; on other
+// answers tells whether a route can answer on the host. On the ports Varco
+// takes that is any route reaching the host, with or without naming it; on other
 // ports, which Varco leaves alone, only a route that names it shows that the
 // host is not dedicated.
-func answers(candidate route, parents []parent, host string) bool {
+func answers(candidate route, parents []parent, host string, taken []gatewayv1.PortNumber) bool {
 	named := slices.ContainsFunc(candidate.hostnames, func(h gatewayv1.Hostname) bool { return string(h) == host })
 	reached := len(candidate.hostnames) == 0 ||
 		slices.ContainsFunc(candidate.hostnames, func(h gatewayv1.Hostname) bool { return covers(string(h), host) })
@@ -153,7 +164,7 @@ func answers(candidate route, parents []parent, host string) bool {
 			for _, l := range p.listeners {
 				selected := (ref.SectionName == nil || *ref.SectionName == l.name) && (ref.Port == nil || *ref.Port == l.port)
 				if selected && carries(l, host) && l.routes.contains(candidate.object.GetNamespace()) &&
-					(named || l.port == httpPort && reached) {
+					(named || reached && slices.Contains(taken, l.port)) {
 					return true
 				}
 			}

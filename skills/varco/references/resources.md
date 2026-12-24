@@ -31,6 +31,7 @@ Optional fields of `draft`:
 |---|---|
 | `backend.service.namespace` | Without it, the namespace of Varco. Another namespace needs a `ReferenceGrant` there. |
 | `rateLimit` | `{requests: 100, unit: second}`, or `minute`. It counts for the whole API and per replica of the proxy, not per Consumer. |
+| `cors` | `{allowedOrigins: ["https://app.example.com"]}`, or `["*"]`: lets web pages call the API from the browser; the Gateway answers the preflight without a Key, the call still needs it. Optional `allowedMethods` (default all) and `allowedHeaders` (default `Authorization` and `Content-Type`). Only where the Gateway offers it. |
 | `rewritePrefix` | The path the Backend receives. For an API on `/shop/orders` and a request to `/shop/orders/7`: absent keeps the path (`/shop/orders/7`), `/` removes the prefix (`/7`), `/v2` replaces it (`/v2/7`). Links, redirects and cookie paths written by the application are not rewritten. |
 | `timeoutSeconds` | Without it, the Gateway decides. |
 

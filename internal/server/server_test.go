@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/mattia33011/varcogateway/internal/httpapi"
+	"github.com/mattia33011/varcogateway/internal/live"
 	"github.com/mattia33011/varcogateway/internal/permissions"
 	"github.com/mattia33011/varcogateway/internal/permissions/permissionstest"
 	"github.com/mattia33011/varcogateway/internal/session"
@@ -45,6 +46,7 @@ func newTestServer(t *testing.T, files fs.FS, logs io.Writer) *Server {
 			return session.Identity{User: "oidc:editor@example.com"}, nil
 		},
 		Permissions: permissions.New(permissionstest.Granting(permissionstest.Edit...), "apim"),
+		Live:        live.NewHub(),
 		Login: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/plain")
 			_, _ = io.WriteString(w, "login handler "+r.URL.Path) //nolint:gosec // plain text, in a test
@@ -179,13 +181,29 @@ func TestServeUntilCancelled(t *testing.T) {
 		t.Errorf("status = %d", res.StatusCode)
 	}
 
+	// An open stream of changes, which never ends by itself, is ended too.
+	req, err = http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+ln.Addr().String()+"/api/v1/changes", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = stream.Body.Close() }()
+	if ct := stream.Header.Get("Content-Type"); ct != "text/event-stream" {
+		t.Fatalf("Content-Type = %q, status = %d", ct, stream.StatusCode)
+	}
+
 	cancel()
 	select {
 	case err := <-done:
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(5 * time.Second):
+	// net/http waits 5 seconds for a connection that was opened and never used, which
+	// the client can leave. A stream that is not ended gives an error, above.
+	case <-time.After(2 * shutdownTimeout):
 		t.Fatal("did not stop")
 	}
 	if s.ready.Load() {

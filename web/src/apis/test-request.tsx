@@ -14,12 +14,14 @@ import { PlusIcon, XIcon } from "lucide-react";
 import { api as client, ApiError, body, type Schemas } from "@/api/client";
 import { explain } from "@/api/explain";
 import { inTime } from "@/api/queries";
+import { block, kindOf, readable } from "@/apis/message";
 import { forgetKey, handedKey } from "@/apis/handed-key";
 import { formatAddress } from "@/apis/list";
 import { writeFailure } from "@/apis/writes";
 import { Box, Notice } from "@/components/box";
+import { Example } from "@/components/example";
 import { EmptyState } from "@/components/page";
-import { StatusMark, type StatusKind } from "@/components/status-mark";
+import { StatusMark } from "@/components/status-mark";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -142,24 +144,6 @@ const failures: Record<NonNullable<Result["failure"]>["kind"], string> = {
   timeout: `Nothing answered in ${testSeconds} seconds`,
 };
 
-/** Indented when it is whole JSON, and as it came otherwise. */
-function readable({ body: text = "", contentType, bodyCut }: Result) {
-  if (bodyCut || !contentType?.includes("json")) {
-    return text;
-  }
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    return text;
-  }
-}
-
-const kindOf = (status: number): StatusKind =>
-  status < 400 ? "ready" : status < 500 ? "waiting" : "error";
-
-const block =
-  "overflow-auto rounded-lg border bg-code px-4 py-3 font-mono text-[12.5px] leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring";
-
 function Answer({ result }: { result: Result }) {
   const { status, durationMs, failure, answeredBy, backendPath, headers } =
     result;
@@ -213,7 +197,7 @@ function Answer({ result }: { result: Result }) {
               aria-label="Body of the answer"
               className={`${block} max-h-[28rem] whitespace-pre-wrap wrap-anywhere`}
             >
-              {readable(result)}
+              {readable(result.body, result.contentType, result.bodyCut)}
             </pre>
             {result.bodyCut && (
               <p className="text-[13px] text-warning">
@@ -379,6 +363,7 @@ function TestForm({
               <>
                 Added after{" "}
                 <code className="break-all">{formatAddress(address)}</code>
+                <Example>/items/1</Example>
               </>
             }
           >
@@ -386,7 +371,6 @@ function TestForm({
               {...described(`${id}-path`, fields.path, true)}
               {...plain}
               value={path}
-              placeholder="/items/1"
               onChange={(event) => setPath(event.target.value)}
             />
           </Field>
@@ -409,7 +393,7 @@ function TestForm({
                 ? "This host is served without HTTPS: the Key travels unencrypted. It is used once, and Varco does not keep it."
                 : handed && key === handed
                   ? "The new Key. The Gateway may need a few seconds to accept it. It stays here until you leave this page."
-                  : "Paste one you have. Without it you see how the Gateway refuses a call. Varco uses it once and does not keep it."
+                  : "Paste one you have: it starts with vk_. Without it you see how the Gateway refuses a call. Varco uses it once and does not keep it."
             }
           >
             <Input
@@ -419,7 +403,6 @@ function TestForm({
               data-1p-ignore
               data-lpignore="true"
               value={key}
-              placeholder="vk_…"
               onChange={(event) => setKey(event.target.value)}
             />
           </Field>
@@ -428,13 +411,18 @@ function TestForm({
           id={`${id}-query`}
           label="Query (optional)"
           error={fields.query}
-          help="As it is sent, with spaces and special characters already encoded."
+          help={
+            <>
+              What follows the question mark, with spaces and special characters
+              already encoded.
+              <Example>{"page=2&sort=name"}</Example>
+            </>
+          }
         >
           <Input
             {...described(`${id}-query`, fields.query, true)}
             {...plain}
             value={query}
-            placeholder="page=2&sort=name"
             onChange={(event) => setQuery(event.target.value)}
           />
         </Field>
@@ -442,6 +430,10 @@ function TestForm({
           <legend className="pb-1.5 text-[13px] font-medium">
             Headers (optional)
           </legend>
+          <p className="text-[13px] text-muted-foreground">
+            A name and a value each.
+            <Example>Content-Type and application/json</Example>
+          </p>
           {rows.map((row, index) => {
             const nameError = fields[`${row.id}.name`];
             const valueError = fields[`${row.id}.value`];
@@ -456,7 +448,6 @@ function TestForm({
                     aria-invalid={nameError ? true : undefined}
                     aria-describedby={error ? errorId : undefined}
                     value={row.name}
-                    placeholder="Content-Type"
                     onChange={(event) =>
                       change(row.id, { name: event.target.value })
                     }
@@ -467,7 +458,6 @@ function TestForm({
                     aria-invalid={valueError ? true : undefined}
                     aria-describedby={error ? errorId : undefined}
                     value={row.value}
-                    placeholder="application/json"
                     onChange={(event) =>
                       change(row.id, { value: event.target.value })
                     }

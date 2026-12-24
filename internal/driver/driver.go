@@ -56,7 +56,7 @@ type Driver interface {
 
 	// Generate returns what one route of an API needs beside the route itself:
 	// the protection with its Keys, or the opening of a Public API, the rate
-	// limit and the external backend. It fails, rather than return less, when
+	// limit, the answers to browsers (CORS) and the external backend. It fails, rather than return less, when
 	// the API needs something the driver does not offer.
 	Generate(api API) (Output, error)
 
@@ -135,6 +135,8 @@ type API struct {
 	Keys []Key
 	// RateLimit is nil when there is no limit.
 	RateLimit *v1alpha1.RateLimit
+	// CORS is nil when the preflight of browsers is left to the backend.
+	CORS *v1alpha1.CORS
 	// External is the backend outside the cluster, nil when the backend is a
 	// Service, which the core handles alone.
 	External *ExternalBackend

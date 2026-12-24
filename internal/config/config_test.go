@@ -58,6 +58,9 @@ metrics:
 prometheus:
   url: http://prometheus.monitoring.svc:9090
   tokenFile: /tmp/token
+recording:
+  listenAddress: ":4318"
+  url: http://varco:4318
 permissions:
   listCacheSeconds: 0
 gatewayClasses:
@@ -161,7 +164,8 @@ func TestLoadFull(t *testing.T) {
 		t.Errorf("explicit values not kept: %+v", got)
 	}
 	if got.Keys.MaxLifetimeDays != 90 || got.Metrics.ListenAddress != ":9090" ||
-		got.Prometheus.URL != "http://prometheus.monitoring.svc:9090" || got.Prometheus.TokenFile != "/tmp/token" {
+		got.Prometheus.URL != "http://prometheus.monitoring.svc:9090" || got.Prometheus.TokenFile != "/tmp/token" ||
+		!got.Recording.Enabled() || got.Recording.URL != "http://varco:4318" {
 		t.Errorf("explicit values not kept: %+v", got)
 	}
 	if !reflect.DeepEqual(got.BackendNamespaces, []string{"shop", "billing"}) {
@@ -236,45 +240,51 @@ gatewayClasses:
 		"claim prefix system:":   {minimal + "  claimPrefix: \"system:\"\n", "oidc.claimPrefix"},
 		"claim prefix in system": {minimal + "  claimPrefix: \"system:oidc:\"\n", "oidc.claimPrefix"},
 		// A claim could complete it into a reserved name, such as system:masters.
-		"claim prefix of system:": {minimal + "  claimPrefix: sys\n", "oidc.claimPrefix"},
-		"empty username":          {minimal + "  usernameClaim: \"\"\n", "oidc.usernameClaim"},
-		"empty groups":            {minimal + "  groupsClaim: \"\"\n", "oidc.groupsClaim"},
-		"empty secret file":       {minimal + "  clientSecretFile: \"\"\n", "oidc.clientSecretFile"},
-		"bad oidc CA":             {minimal + "  caBundle: nonsense\n", "oidc.caBundle"},
-		"bad probe CA":            {minimal + "probe:\n  caBundle: nonsense\n", "probe.caBundle"},
-		"empty listen":            {minimal + "listenAddress: \"\"\n", "listenAddress"},
-		"listen no port":          {minimal + "listenAddress: localhost\n", "listenAddress"},
-		"listen bad port":         {minimal + "listenAddress: \":70000\"\n", "listenAddress"},
-		"empty db path":           {minimal + "database:\n  path: \"\"\n", "database.path"},
-		"zero retention":          {minimal + "history:\n  retentionDays: 0\n", "history.retentionDays"},
-		"short request retention": {minimal + "requests:\n  retentionDays: 6\n", "requests.retentionDays"},
-		"no pending requests":     {minimal + "requests:\n  maxPending: 0\n", "requests.maxPending"},
-		"no default key limit":    {minimal + "keys:\n  defaultLimit: 0\n", "keys.defaultLimit"},
-		"negative key life":       {minimal + "keys:\n  maxLifetimeDays: -1\n", "keys.maxLifetimeDays"},
-		"metrics without a port":  {minimal + "metrics:\n  listenAddress: localhost\n", "metrics.listenAddress"},
-		"metrics with the panel":  {minimal + "metrics:\n  listenAddress: \":8080\"\n", "metrics.listenAddress"},
-		"prometheus address":      {minimal + "prometheus:\n  url: prometheus:9090\n", "prometheus.url"},
-		"token without address":   {minimal + "prometheus:\n  tokenFile: /tmp/token\n", "prometheus.url"},
-		"prometheus CA":           {minimal + "prometheus:\n  url: https://p.example.com\n  caBundle: nothing\n", "prometheus.caBundle"},
-		"negative list cache":     {minimal + "permissions:\n  listCacheSeconds: -1\n", "permissions.listCacheSeconds"},
-		"long list cache":         {minimal + "permissions:\n  listCacheSeconds: 301\n", "permissions.listCacheSeconds"},
-		"bad backend ns":          {minimal + "backendNamespaces: [\"a.b\"]\n", "backendNamespaces[0]"},
-		"repeated backend ns":     {minimal + "backendNamespaces: [shop, shop]\n", "backendNamespaces[1]"},
-		"class without name":      {minimal + "gatewayClasses:\n  - driver: core\n", "gatewayClasses[0].name"},
-		"class without driver":    {minimal + "gatewayClasses:\n  - name: gc\n", "gatewayClasses[0].driver"},
-		"unknown driver":          {minimal + "gatewayClasses:\n  - {name: gc, driver: magic}\n", "gatewayClasses[0].driver"},
-		"repeated class":          {minimal + "gatewayClasses:\n  - {name: gc, driver: core}\n  - {name: gc, driver: core}\n", "gatewayClasses[1].name"},
-		"missing probe address":   {gateway("agentgateway", "", httpHost), "probeAddress: required"},
-		"probe with scheme":       {gateway("agentgateway", "        probeAddress: http://public.edge.svc\n", httpHost), "probeAddress"},
-		"probe with port":         {gateway("agentgateway", "        probeAddress: public.edge.svc:80\n", httpHost), "probeAddress"},
-		"probe port too high":     {gateway("agentgateway", probe+"        probePort: 70000\n", httpHost), "probePort"},
-		"probe port negative":     {gateway("agentgateway", probe+"        probePort: -1\n", httpHost), "probePort"},
-		"wildcard host":           {gateway("agentgateway", probe, "          - {name: \"*.example.com\", protocol: HTTP}\n"), "hosts[0].name"},
-		"ip host":                 {gateway("agentgateway", probe, "          - {name: 10.0.0.1, protocol: HTTP}\n"), "hosts[0].name"},
-		"repeated host":           {gateway("agentgateway", probe, httpHost+httpHost), "hosts[1].name"},
-		"bad protocol":            {gateway("agentgateway", probe, "          - {name: api.example.com, protocol: TCP}\n"), "hosts[0].protocol"},
-		"https without cert":      {gateway("agentgateway", probe, "          - {name: api.example.com, protocol: HTTPS}\n"), "hosts[0].certificateSecret: required"},
-		"http with cert":          {gateway("agentgateway", probe, "          - {name: api.example.com, protocol: HTTP, certificateSecret: x}\n"), "hosts[0].certificateSecret"},
+		"claim prefix of system:":  {minimal + "  claimPrefix: sys\n", "oidc.claimPrefix"},
+		"empty username":           {minimal + "  usernameClaim: \"\"\n", "oidc.usernameClaim"},
+		"empty groups":             {minimal + "  groupsClaim: \"\"\n", "oidc.groupsClaim"},
+		"empty secret file":        {minimal + "  clientSecretFile: \"\"\n", "oidc.clientSecretFile"},
+		"bad oidc CA":              {minimal + "  caBundle: nonsense\n", "oidc.caBundle"},
+		"bad probe CA":             {minimal + "probe:\n  caBundle: nonsense\n", "probe.caBundle"},
+		"empty listen":             {minimal + "listenAddress: \"\"\n", "listenAddress"},
+		"listen no port":           {minimal + "listenAddress: localhost\n", "listenAddress"},
+		"listen bad port":          {minimal + "listenAddress: \":70000\"\n", "listenAddress"},
+		"empty db path":            {minimal + "database:\n  path: \"\"\n", "database.path"},
+		"zero retention":           {minimal + "history:\n  retentionDays: 0\n", "history.retentionDays"},
+		"short request retention":  {minimal + "requests:\n  retentionDays: 6\n", "requests.retentionDays"},
+		"no pending requests":      {minimal + "requests:\n  maxPending: 0\n", "requests.maxPending"},
+		"no default key limit":     {minimal + "keys:\n  defaultLimit: 0\n", "keys.defaultLimit"},
+		"negative key life":        {minimal + "keys:\n  maxLifetimeDays: -1\n", "keys.maxLifetimeDays"},
+		"metrics without a port":   {minimal + "metrics:\n  listenAddress: localhost\n", "metrics.listenAddress"},
+		"metrics with the panel":   {minimal + "metrics:\n  listenAddress: \":8080\"\n", "metrics.listenAddress"},
+		"recording with no port":   {minimal + "recording:\n  listenAddress: localhost\n  url: http://varco:4318\n", "recording.listenAddress"},
+		"recording on the panel":   {minimal + "recording:\n  listenAddress: \":8080\"\n  url: http://varco:4318\n", "recording.listenAddress"},
+		"recording on the metrics": {minimal + "metrics:\n  listenAddress: \":9090\"\nrecording:\n  listenAddress: \":9090\"\n  url: http://varco:4318\n", "recording.listenAddress"},
+		"recording without a url":  {minimal + "recording:\n  listenAddress: \":4318\"\n", "recording.url"},
+		"recording url with path":  {minimal + "recording:\n  listenAddress: \":4318\"\n  url: http://varco:4318/logs\n", "recording.url"},
+		"recording never opened":   {minimal + "recording:\n  url: http://varco:4318\n", "recording"},
+		"prometheus address":       {minimal + "prometheus:\n  url: prometheus:9090\n", "prometheus.url"},
+		"token without address":    {minimal + "prometheus:\n  tokenFile: /tmp/token\n", "prometheus.url"},
+		"prometheus CA":            {minimal + "prometheus:\n  url: https://p.example.com\n  caBundle: nothing\n", "prometheus.caBundle"},
+		"negative list cache":      {minimal + "permissions:\n  listCacheSeconds: -1\n", "permissions.listCacheSeconds"},
+		"long list cache":          {minimal + "permissions:\n  listCacheSeconds: 301\n", "permissions.listCacheSeconds"},
+		"bad backend ns":           {minimal + "backendNamespaces: [\"a.b\"]\n", "backendNamespaces[0]"},
+		"repeated backend ns":      {minimal + "backendNamespaces: [shop, shop]\n", "backendNamespaces[1]"},
+		"class without name":       {minimal + "gatewayClasses:\n  - driver: core\n", "gatewayClasses[0].name"},
+		"class without driver":     {minimal + "gatewayClasses:\n  - name: gc\n", "gatewayClasses[0].driver"},
+		"unknown driver":           {minimal + "gatewayClasses:\n  - {name: gc, driver: magic}\n", "gatewayClasses[0].driver"},
+		"repeated class":           {minimal + "gatewayClasses:\n  - {name: gc, driver: core}\n  - {name: gc, driver: core}\n", "gatewayClasses[1].name"},
+		"missing probe address":    {gateway("agentgateway", "", httpHost), "probeAddress: required"},
+		"probe with scheme":        {gateway("agentgateway", "        probeAddress: http://public.edge.svc\n", httpHost), "probeAddress"},
+		"probe with port":          {gateway("agentgateway", "        probeAddress: public.edge.svc:80\n", httpHost), "probeAddress"},
+		"probe port too high":      {gateway("agentgateway", probe+"        probePort: 70000\n", httpHost), "probePort"},
+		"probe port negative":      {gateway("agentgateway", probe+"        probePort: -1\n", httpHost), "probePort"},
+		"wildcard host":            {gateway("agentgateway", probe, "          - {name: \"*.example.com\", protocol: HTTP}\n"), "hosts[0].name"},
+		"ip host":                  {gateway("agentgateway", probe, "          - {name: 10.0.0.1, protocol: HTTP}\n"), "hosts[0].name"},
+		"repeated host":            {gateway("agentgateway", probe, httpHost+httpHost), "hosts[1].name"},
+		"bad protocol":             {gateway("agentgateway", probe, "          - {name: api.example.com, protocol: TCP}\n"), "hosts[0].protocol"},
+		"https without cert":       {gateway("agentgateway", probe, "          - {name: api.example.com, protocol: HTTPS}\n"), "hosts[0].certificateSecret: required"},
+		"http with cert":           {gateway("agentgateway", probe, "          - {name: api.example.com, protocol: HTTP, certificateSecret: x}\n"), "hosts[0].certificateSecret"},
 		"repeated gateway": {minimal + `
 gatewayClasses:
   - {name: a, driver: core, gateways: [{namespace: edge, name: public}]}

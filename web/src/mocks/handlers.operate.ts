@@ -13,6 +13,82 @@ import { newDraft, type MockState } from "@/mocks/state";
 type Http = ReturnType<typeof createOpenApiHttp<paths>>;
 type Api = Schemas["Api"];
 
+function recordingOf(state: MockState, api: Api): Schemas["Recording"] {
+  const found = state.recordings[api.name];
+  if (found) {
+    return {
+      state: found.active ? "recording" : "ended",
+      startedBy: state.me.user,
+      startedAt: found.startedAt,
+      endsAt: found.endsAt,
+      total: found.calls.length,
+      calls: found.calls.map(({ call }) => call),
+    };
+  }
+  const ref = api.deployedSpec?.address?.gateway;
+  return {
+    state:
+      ref && gatewayOf(state, ref)?.driver !== "agentgateway"
+        ? "unsupported"
+        : state.recordingEnabled
+          ? "none"
+          : "disabled",
+    total: 0,
+    calls: [],
+  };
+}
+
+/** What a recording finds: an answer of the Backend and a refusal. */
+function recordedCalls(api: Api, now: number): Schemas["RecordedCallDetail"][] {
+  const prefix = api.deployedSpec?.address?.pathPrefix ?? "";
+  const at = (ago: number) => new Date(now - ago).toISOString();
+  return [
+    {
+      call: {
+        id: 2,
+        time: at(1_000),
+        durationMs: 42.4,
+        method: "POST",
+        path: `${prefix}/7?token=hidden`,
+        status: 201,
+        consumer: "web-shop",
+      },
+      request: {
+        headers: [
+          { name: "authorization" },
+          { name: "content-type", value: "application/json" },
+        ],
+        bodySize: 14,
+        body: '{"quantity":2}',
+        bodyCut: false,
+      },
+      response: {
+        headers: [{ name: "content-type", value: "image/png" }],
+        bodySize: 2048,
+        bodyCut: false,
+      },
+    },
+    {
+      call: {
+        id: 1,
+        time: at(3_000),
+        durationMs: 0.4,
+        method: "GET",
+        path: prefix,
+        status: 401,
+        error: "api key authentication failure: no API Key found",
+      },
+      request: { headers: [], bodySize: 0, bodyCut: false },
+      response: {
+        headers: [{ name: "content-type", value: "text/plain" }],
+        bodySize: 21,
+        body: "authentication failed",
+        bodyCut: false,
+      },
+    },
+  ];
+}
+
 /** Steps of each period: how many, and how many minutes each. */
 const periods = { "1h": [30, 2], "24h": [48, 30], "7d": [56, 180] } as const;
 
@@ -251,6 +327,71 @@ export function operateHandlers(
           entry!.outcome = "failure";
         }
         return response(200).json(result);
+      },
+    ),
+
+    http.get("/apis/{apiName}/recording", ({ params, response }) => {
+      if (!allowed("apis.test")) {
+        return response.untyped(forbidden());
+      }
+      const api = find(params.apiName);
+      return api
+        ? response(200).json(recordingOf(state, api))
+        : response.untyped(notFound());
+    }),
+
+    http.post("/apis/{apiName}/recording", ({ params, response }) => {
+      if (!allowed("apis.test")) {
+        return response.untyped(forbidden());
+      }
+      const api = find(params.apiName);
+      if (!api) {
+        return response.untyped(notFound());
+      }
+      if (!api.deployed) {
+        return response.untyped(notDeployed());
+      }
+      if (
+        !["none", "recording", "ended"].includes(recordingOf(state, api).state)
+      ) {
+        return response.untyped(
+          problem(
+            409,
+            "recordingRefused",
+            "Recording is turned off in the configuration of Varco.",
+          ),
+        );
+      }
+      const now = Date.now();
+      state.recordings[api.name] = {
+        active: true,
+        startedAt: new Date(now).toISOString(),
+        endsAt: new Date(now + 15 * 60_000).toISOString(),
+        calls: recordedCalls(api, now),
+      };
+      record("api.startRecording", "api", api.name);
+      return response(200).json(recordingOf(state, api));
+    }),
+
+    http.delete("/apis/{apiName}/recording", ({ params, response }) => {
+      if (!allowed("apis.test")) {
+        return response.untyped(forbidden());
+      }
+      const recording = state.recordings[params.apiName];
+      if (recording) {
+        recording.active = false;
+      }
+      record("api.stopRecording", "api", params.apiName);
+      return response(204).empty();
+    }),
+
+    http.get(
+      "/apis/{apiName}/recording/calls/{callId}",
+      ({ params, response }) => {
+        const found = state.recordings[params.apiName]?.calls.find(
+          ({ call }) => String(call.id) === String(params.callId),
+        );
+        return found ? response(200).json(found) : response.untyped(notFound());
       },
     ),
 

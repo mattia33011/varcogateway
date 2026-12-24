@@ -12,12 +12,16 @@ Before it creates the `ListenerSet` of a host, Varco refuses the deploy (`hostIn
 if it finds on the same `Gateway`:
 
 - a listener, of the `Gateway` or of an admitted `ListenerSet` of others, with exactly that name, on any port;
-- on port 80, an `HTTPRoute` or `GRPCRoute` that can answer on that host: it names the host, covers it with a
+- on the port that Varco takes, which is 80 for a host with `protocol: HTTP` and 443 for one with `protocol: HTTPS`,
+  an `HTTPRoute` or `GRPCRoute` that can answer on that host: it names the host, covers it with a
   wildcard, or **declares no host** and is attached to a listener with no name or with a wildcard that covers it;
 - on other ports, a route that names exactly that host.
 
-A generic route without `hostnames` (for example a redirect or a landing page on the whole `Gateway`) therefore
-blocks every host. Narrow it with `hostnames`, or bind it with `sectionName` to a listener that does not cover the
+For an `HTTPS` host, a generic redirect from HTTP on port 80 is therefore not in the way: Varco takes nothing on that
+port, and the redirect keeps answering.
+
+A generic route without `hostnames` (for example a landing page on the whole `Gateway`) therefore blocks every host
+whose port it answers on. Narrow it with `hostnames`, or bind it with `sectionName` to a listener that does not cover the
 hosts of Varco.
 
 What counts is what the resources declare, in the namespaces that the listeners admit, even if the implementation

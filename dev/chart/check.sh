@@ -82,6 +82,17 @@ grep -q '^kind: ServiceMonitor$' "$OUT/full.yaml" && grep -q '^    release: prom
 grep -q 'grafana_dashboard: "1"' "$OUT/full.yaml" && grep -q '"uid": "varco"' "$OUT/full.yaml" || fail "full: no dashboard"
 grep -q 'secretName: prometheus-token' "$OUT/full.yaml" && grep -q 'mountPath: /etc/varco/prometheus$' "$OUT/full.yaml" || fail "full: the token of Prometheus is not mounted"
 
+echo "== recording of calls"
+for r in minimal storage full; do
+  ! grep -v '^ *#' "$OUT/$r.yaml" | sed '/kind: CustomResourceDefinition/,/^---$/d' | grep -q 'recording' || fail "$r: a recording that nobody asked for"
+done
+grep -q '^  name: varco-recording$' "$OUT/recording.yaml" || fail "recording: no Service"
+grep -q '^      url: http://varco-recording.apim.svc.cluster.local:4318$' "$OUT/recording.yaml" || fail "recording: Varco does not know the address of the Service"
+# The only writes outside the release namespace: one policy per Gateway, by name.
+writes=$(awk -v RS='---' '/kind: Role\n/ && /app.kubernetes.io\/name: varco/ && !/namespace: apim\n/' "$OUT/recording.yaml" | grep -E 'verbs: \[.*(create|update|patch|delete)' | sort -u | tr -s ' ')
+[[ $writes == $' verbs: [create]\n verbs: [get, update, delete]' ]] || fail "recording: other writes outside the release namespace: $writes"
+grep -q '^      - varco-recording-apim-public$' "$OUT/recording.yaml" || fail "recording: the policy is not named"
+
 echo "== a change of the configuration restarts the pod"
 a=$(render -f "$CI/minimal.yaml" | grep 'checksum/config')
 b=$(render -f "$CI/minimal.yaml" --set config.history.retentionDays=10 | grep 'checksum/config')
@@ -90,7 +101,7 @@ c=$(render -f "$CI/minimal.yaml" | grep 'checksum/config')
 [[ $a == "$c" ]] || fail "the checksum is not stable"
 
 echo "== the config is copied as it is"
-render -f "$CI/full.yaml" | grep -q 'retentionDays: 30' || fail "config lost"
+grep -q 'retentionDays: 30' "$OUT/full.yaml" || fail "config lost"
 
 echo "== values that must be refused"
 refused() {
@@ -125,6 +136,8 @@ refused "a list cache that is too long" "listCacheSeconds" --set config.permissi
 refused "a negative list cache" "listCacheSeconds" --set config.permissions.listCacheSeconds=-1
 refused "metrics in config" "metrics" --set config.metrics.listenAddress=:9090
 refused "metrics on the port of the panel" "metrics.port" --set metrics.enabled=true --set metrics.port=8080
+refused "a recording on the port of the panel" "recording.port" --set recording.enabled=true --set recording.port=8080
+refused "recording in config" "recording" --set config.recording.url=http://x
 refused "a ServiceMonitor without metrics" "metrics.enabled" --set metrics.serviceMonitor.enabled=true
 refused "a token without its file" "tokenFile" --set prometheusToken.name=x
 refused "an address of Prometheus that is not one" "url" --set config.prometheus.url=prometheus:9090

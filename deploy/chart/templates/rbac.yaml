@@ -88,6 +88,20 @@ rules:
   - apiGroups: [agentgateway.dev]
     resources: [agentgatewaypolicies]
     verbs: [list, watch]
+{{- if $.Values.recording.enabled }}
+  # The policy that makes a Gateway send the recorded calls, one per Gateway. Only
+  # `create` cannot be limited to a name.
+  - apiGroups: [agentgateway.dev]
+    resources: [agentgatewaypolicies]
+    verbs: [create]
+  - apiGroups: [agentgateway.dev]
+    resources: [agentgatewaypolicies]
+    verbs: [get, update, delete]
+    resourceNames:
+{{- range get $gateways $namespace | sortAlpha }}
+      - varco-recording-{{ $release }}-{{ . }}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- if has $namespace $backends }}

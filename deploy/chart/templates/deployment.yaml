@@ -54,6 +54,10 @@ spec:
             - name: metrics
               containerPort: {{ .Values.metrics.port }}
             {{- end }}
+            {{- if .Values.recording.enabled }}
+            - name: recording
+              containerPort: {{ .Values.recording.port }}
+            {{- end }}
           livenessProbe:
             httpGet: {path: /healthz, port: http}
             periodSeconds: 20

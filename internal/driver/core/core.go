@@ -38,6 +38,8 @@ func (d coreDriver) Generate(api driver.API) (driver.Output, error) {
 		missing = "protected APIs"
 	case api.RateLimit != nil:
 		missing = "rate limits"
+	case api.CORS != nil:
+		missing = "CORS settings"
 	case api.External != nil:
 		missing = "external backends"
 	default:

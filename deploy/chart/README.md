@@ -106,6 +106,9 @@ APIs that a Developer sees is kept for `config.permissions.listCacheSeconds`.
 | `metrics.enabled` | `false` | Opens `/metrics` on a port and a ClusterIP Service (`<name>-metrics`) of its own. **It has no authentication and tells the names of APIs and hosts**: limit who reaches it with a NetworkPolicy if that matters. |
 | `metrics.port` | `9090` | Not the port of the panel. |
 | `metrics.serviceMonitor.enabled` | `false` | A `ServiceMonitor` for the Prometheus operator, whose definitions must be installed. `interval` (`30s`) and `labels` are its own. |
+| `recording.enabled` | `false` | Lets who may change an API record its calls. See [Recording of calls](#recording-of-calls). |
+| `recording.port` | `4318` | The port, and that of the Service `<name>-recording`. Not the port of the panel or of the metrics. |
+| `recording.clusterDomain` | `cluster.local` | Only for a cluster with another domain. |
 | `grafana.dashboard.enabled` | `false` | The dashboard in a ConfigMap, for the sidecar of Grafana. |
 | `grafana.dashboard.labels` | `grafana_dashboard: "1"` | The labels that the sidecar looks for. |
 | `image.repository` | `ghcr.io/mattia33011/varco` | A default: the one the release publishes. Override it for another registry. |
@@ -163,6 +166,8 @@ Role `<name>` in each **Gateway namespace** (read only): `gateways`: get, named
 watch (policies of others that can prevail, #9; the controller does not start
 without it). In each **backend namespace**: `services`: get, list; `endpointslices`:
 list; `referencegrants`: list (Varco never writes one, it tells you what to apply).
+With `recording.enabled` alone, each Gateway namespace also gets `agentgatewaypolicies`: create, and get, update,
+delete limited to the names `varco-recording-<namespace>-<gateway>`.
 
 ClusterRole `<name>-<namespace>` (what no namespace can hold):
 
@@ -180,6 +185,21 @@ namespaces) because the namespaces a Gateway admits are not known from `config`;
 the controller watches the kinds of every driver compiled in when the cluster serves
 them. `apis/finalizers` is not needed: generated resources are owned without
 `blockOwnerDeletion`.
+
+## Recording of calls
+
+With `recording.enabled`, who may change an API can record its calls from the panel, for 15 minutes at a time, and
+see their headers and bodies. Before you turn it on:
+
+- **Varco writes in the namespaces of the Gateways**, which it otherwise only reads. While a recording runs there is one
+  `AgentgatewayPolicy` for its Gateway, removed at the end. Kubernetes cannot limit `create` to a name, so the
+  ServiceAccount could create other policies there.
+- The Gateway sends the copies to the Service `<name>-recording` in plain HTTP. Varco answers only to a path with a
+  random secret that changes at every start. If you have NetworkPolicies, let the pods of the Gateways reach the port;
+  nothing else needs to.
+- The calls are kept in memory only, 200 for each API. With large bodies this can take some tens of MB: check `resources`.
+
+[The limits in detail](../../docs/limits.md#recorded-calls).
 
 ## Metrics and dashboard
 

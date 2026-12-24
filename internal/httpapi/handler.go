@@ -17,7 +17,9 @@ import (
 	middleware "github.com/oapi-codegen/nethttp-middleware"
 
 	"github.com/mattia33011/varcogateway/internal/history"
+	"github.com/mattia33011/varcogateway/internal/live"
 	"github.com/mattia33011/varcogateway/internal/permissions"
+	"github.com/mattia33011/varcogateway/internal/recording"
 )
 
 // BasePath is where the operations of the contract are served.
@@ -63,6 +65,10 @@ type Options struct {
 	Sender Sender
 	// Traffic reads the traffic of an API. When nil none is configured.
 	Traffic TrafficReader
+	// Live tells what changes. When nil nothing is ever told.
+	Live *live.Hub
+	// Recorder records the calls of APIs; nil when that is off.
+	Recorder *recording.Recorder
 	// Now is the clock, that of the machine when nil.
 	Now func() time.Time
 }

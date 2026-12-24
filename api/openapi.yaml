@@ -29,7 +29,8 @@ info:
     ## Asynchronous changes
 
     Writes are answered before the cluster has caught up. Statuses never report
-    an outdated success: the panel polls until the status settles. Anything
+    an outdated success: the panel polls until the status settles, and hears of the
+    changes from `GET /changes`. Anything
     being removed stays listed until it is gone from the cluster.
 servers:
   - url: /api/v1
@@ -65,6 +66,28 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /changes:
+    get:
+      tags: [session]
+      operationId: streamChanges
+      summary: What changes, as it changes
+      description: |
+        Server-sent events, so that the panel reads again at once what changed.
+        An event `changed` carries a JSON array of kinds, among `apis`,
+        `consumers`, `keys`, `requests` and `recordings`: neither names nor contents, which are
+        for the operations that check who may see them. Some changes may be
+        missed while the stream is closed: the panel reads everything again when
+        it opens, and still polls. The stream ends after a few minutes, and the
+        browser opens another.
+      responses:
+        "200":
+          description: The stream.
+          content:
+            text/event-stream:
+              schema: { type: string }
         "401": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -574,6 +597,88 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /apis/{apiName}/recording:
+    parameters:
+      - $ref: "#/components/parameters/ApiName"
+    get:
+      tags: [apis]
+      operationId: getRecording
+      summary: The calls recorded of an API
+      description: |
+        Needs `apis.test`, as the calls hold what the callers sent. Nothing is
+        recorded until somebody starts it. The calls are only in the memory of
+        Varco: the last 200, lost when it restarts.
+      responses:
+        "200":
+          description: The recording, also when there is none.
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Recording" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [apis]
+      operationId: startRecording
+      summary: Record the calls of a deployed API for 15 minutes
+      description: |
+        Needs `apis.test`. The Gateway sends Varco a copy of every call to the
+        API until the recording ends. What was recorded before is forgotten. An
+        API that is not deployed answers `409 notDeployed`; `409
+        recordingRefused` says in `detail` why it cannot start.
+      responses:
+        "200":
+          description: The recording that has started.
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Recording" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [apis]
+      operationId: stopRecording
+      summary: Stop recording the calls of an API
+      description: |
+        Needs `apis.test`. What was recorded stays until the next recording. Also
+        answers when nothing is being recorded.
+      responses:
+        "204": { description: Nothing is recorded any more. }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /apis/{apiName}/recording/calls/{callId}:
+    parameters:
+      - $ref: "#/components/parameters/ApiName"
+      - name: callId
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      tags: [apis]
+      operationId: getRecordedCall
+      summary: One recorded call, with its headers and bodies
+      description: |
+        Needs `apis.test`. Of the headers that may hold a secret
+        (`Authorization`, cookies and those whose name says so) only the name is
+        known. The bodies are shown as they are: they may hold personal data.
+      responses:
+        "200":
+          description: The call.
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RecordedCallDetail" }
+        "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
   /apis/{apiName}/traffic:
@@ -1123,8 +1228,11 @@ components:
 
     Capabilities:
       type: object
-      required: [protectedApis, externalBackends, rateLimitUnits, rateLimitPerReplica, trafficMetrics]
+      required: [protectedApis, externalBackends, rateLimitUnits, rateLimitPerReplica, trafficMetrics, cors]
       properties:
+        cors:
+          type: boolean
+          description: True when the Gateway can answer the preflight of browsers by itself.
         trafficMetrics:
           type: boolean
           description: >-
@@ -1177,6 +1285,7 @@ components:
         backend: { $ref: "#/components/schemas/Backend" }
         protection: { $ref: "#/components/schemas/Protection" }
         rateLimit: { $ref: "#/components/schemas/RateLimit" }
+        cors: { $ref: "#/components/schemas/Cors" }
         rewritePrefix:
           type: string
           description: Replaces the path prefix. Absent means no rewrite.
@@ -1262,6 +1371,34 @@ components:
       properties:
         requests: { type: integer, minimum: 1 }
         unit: { $ref: "#/components/schemas/RateLimitUnit" }
+
+    Cors:
+      type: object
+      description: >-
+        Lets web pages of other origins call the API from the browser. The Gateway answers
+        the preflight by itself, before it asks for a Key; the request that follows needs its
+        Key all the same. Absent means that the preflight goes on like any other request: a
+        Protected API refuses it with 401, as browsers send it without the Key.
+      required: [allowedOrigins]
+      properties:
+        allowedOrigins:
+          type: array
+          description: Such as `https://app.example.com`, or `*` alone for every origin.
+          minItems: 1
+          maxItems: 64
+          items: { type: string }
+        allowedMethods:
+          type: array
+          description: Absent means all of them.
+          maxItems: 7
+          items: { type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS] }
+        allowedHeaders:
+          type: array
+          description: >-
+            Headers the page may send, or `*` alone. Absent means `Authorization` and
+            `Content-Type`. A Protected API always allows `Authorization`.
+          maxItems: 63
+          items: { type: string }
 
     ApiStatus:
       type: string
@@ -1353,6 +1490,89 @@ components:
     TestMethod:
       type: string
       enum: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS]
+
+    Recording:
+      type: object
+      required: [state, total, calls]
+      properties:
+        state:
+          type: string
+          description: |
+            `none` when nothing was recorded, `ended` when what is shown is of a
+            recording that is over. `disabled` when the configuration of Varco does
+            not allow it, `unsupported` when the Gateway cannot.
+          enum: [none, recording, ended, disabled, unsupported]
+        startedBy: { type: string }
+        startedAt: { type: string, format: date-time }
+        endsAt:
+          type: string
+          format: date-time
+          description: When it ends by itself, or when it ended.
+        total:
+          type: integer
+          minimum: 0
+          description: Every call of the recording, those no longer kept included.
+        calls:
+          type: array
+          description: The last ones, the newest first.
+          items: { $ref: "#/components/schemas/RecordedCall" }
+
+    RecordedCall:
+      type: object
+      required: [id, time, durationMs, method, path]
+      properties:
+        id: { type: integer, format: int64 }
+        time: { type: string, format: date-time }
+        durationMs: { type: number, minimum: 0 }
+        method: { type: string }
+        path:
+          type: string
+          description: |
+            With the query, as the caller wrote it. The values of parameters whose
+            name says that they are secret are hidden.
+        backendPath:
+          type: string
+          description: The path that was forwarded, without the query, when it is another.
+        status:
+          type: integer
+          description: Absent when nothing was answered.
+        consumer:
+          type: string
+          description: The Consumer of the Key, on a Protected API that let the call in.
+        error:
+          type: string
+          description: What the Gateway says of a call that it refused or could not serve.
+
+    RecordedCallDetail:
+      type: object
+      required: [call, request, response]
+      properties:
+        call: { $ref: "#/components/schemas/RecordedCall" }
+        request: { $ref: "#/components/schemas/RecordedMessage" }
+        response: { $ref: "#/components/schemas/RecordedMessage" }
+
+    RecordedMessage:
+      type: object
+      required: [headers, bodySize, bodyCut]
+      properties:
+        headers:
+          type: array
+          items:
+            type: object
+            required: [name]
+            properties:
+              name: { type: string }
+              value:
+                type: string
+                description: Absent when it is hidden.
+        bodySize:
+          type: integer
+          minimum: 0
+          description: In bytes, up to the 2 MB that the Gateway reads.
+        body:
+          type: string
+          description: The first 16 KB. Absent when it is not text.
+        bodyCut: { type: boolean }
 
     TestHeader:
       type: object
@@ -1913,6 +2133,7 @@ components:
             - resourceDeleting
             - notDeployed
             - testInProgress
+            - recordingRefused
             - keyReplaced
             - validationFailed
             - deployBlocked
@@ -1960,6 +2181,8 @@ components:
             - api.delete
             - api.duplicate
             - api.test
+            - api.startRecording
+            - api.stopRecording
             - access.grant
             - access.remove
             - consumer.create

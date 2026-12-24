@@ -34,6 +34,7 @@ func toGateway(g gateways.Gateway) Gateway {
 			RateLimitUnits:      []RateLimitUnit{},
 			RateLimitPerReplica: g.Capabilities.RateLimitPerReplica,
 			TrafficMetrics:      g.Capabilities.Traffic != nil,
+			Cors:                g.Capabilities.CORS,
 		},
 	}
 	for _, u := range g.Capabilities.RateLimitUnits {

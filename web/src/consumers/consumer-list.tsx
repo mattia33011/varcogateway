@@ -15,6 +15,7 @@ import {
   Needs,
   NoMatch,
 } from "@/components/list-pane";
+import { Removed } from "@/components/removed";
 import {
   briefOf,
   expiryRemark,
@@ -53,6 +54,7 @@ export function ConsumerListContent({
   ];
   return (
     <>
+      <Removed what="Consumer" present={consumers} />
       {outdated && (
         <ListOutdated error={failed ? error : null} onRetry={refetch} />
       )}

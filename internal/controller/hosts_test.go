@@ -209,6 +209,52 @@ func TestHostServedByOthers(t *testing.T) {
 	}
 }
 
+// A host served with HTTPS is taken on port 443 alone: a generic route on port
+// 80, such as the redirect to HTTPS, keeps answering and is not in the way,
+// while one on port 443 would stop.
+func TestSecureHostServedByOthers(t *testing.T) {
+	plain := httpListener("http", "", 80)
+	secure := httpListener("https", "", 443)
+	secure.Protocol = gatewayv1.HTTPSProtocolType
+	secure.TLS = &gatewayv1.ListenerTLSConfig{CertificateRefs: []gatewayv1.SecretObjectReference{{Name: "theirs"}}}
+	for name, test := range map[string]struct {
+		section string
+		hosts   []string
+		taken   bool
+	}{
+		"generic redirect on port 80":   {"http", nil, false},
+		"wildcard on port 80":           {"http", []string{"*.example.test"}, false},
+		"naming the host on port 80":    {"http", []string{secureHost}, true},
+		"generic route on port 443":     {"https", nil, true},
+		"wildcard on port 443":          {"https", []string{"*.example.test"}, true},
+		"another host on port 443":      {"https", []string{otherHost}, false},
+		"generic route on both of them": {"", nil, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			gatewayWith(t, func(s *gatewayv1.GatewaySpec) { s.Listeners = []gatewayv1.Listener{plain, secure} })
+			parents := onGateway()
+			if test.section != "" {
+				parents[0].SectionName = new(gatewayv1.SectionName(test.section))
+			}
+			theirs(t, theirRoute(gatewayNamespace, "theirs", parents, test.hosts...))
+			e := publicExposure("/orders")
+			e.Address.Host = secureHost
+			f.api("orders", e)
+			a := f.mustReconcile("orders")
+			if !test.taken {
+				expectState(t, a, v1alpha1.ApiStateWaiting, v1alpha1.ReasonWaitingForController)
+				f.listenerSet(secureHost)
+				return
+			}
+			expectState(t, a, v1alpha1.ApiStateError, v1alpha1.ReasonHostInUse)
+			if f.listenerSetExists(secureHost) {
+				t.Error("the host was taken from others")
+			}
+		})
+	}
+}
+
 // filterTheirs returns the routes of the namespace of the fixture that others
 // created.
 func filterTheirs(f *fixture) []gatewayv1.HTTPRoute {

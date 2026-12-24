@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { Schemas } from "@/api/client";
 import { refusalOfUpdate } from "@/consumers/refusal";
 import { useUpdateConsumer } from "@/consumers/use-consumers";
+import { Example } from "@/components/example";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -114,7 +115,6 @@ function EditConsumerForm({
         <Input
           id={`${id}-owner`}
           {...register("owner")}
-          placeholder="oidc:dana@example.com"
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
@@ -137,6 +137,7 @@ function EditConsumerForm({
         >
           The identity of a Developer, with the prefix of the login. Leave it
           empty for no owner.
+          <Example>oidc:dana@example.com</Example>
         </p>
       </div>
       <div className="flex flex-col gap-1.5">
@@ -148,7 +149,6 @@ function EditConsumerForm({
           {...register("maxKeys")}
           inputMode="numeric"
           autoComplete="off"
-          placeholder="Default"
           disabled={!allowed}
           aria-invalid={errors.maxKeys ? true : undefined}
           aria-describedby={`${id}-limit-help${errors.maxKeys ? ` ${id}-limit-error` : ""}`}

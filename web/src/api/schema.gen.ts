@@ -21,6 +21,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What changes, as it changes
+         * @description Server-sent events, so that the panel reads again at once what changed.
+         *     An event `changed` carries a JSON array of kinds, among `apis`,
+         *     `consumers`, `keys`, `requests` and `recordings`: neither names nor contents, which are
+         *     for the operations that check who may see them. Some changes may be
+         *     missed while the stream is closed: the panel reads everything again when
+         *     it opens, and still polls. The stream ends after a few minutes, and the
+         *     browser opens another.
+         */
+        get: operations["streamChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalog": {
         parameters: {
             query?: never;
@@ -435,6 +461,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/apis/{apiName}/recording": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                apiName: components["parameters"]["ApiName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The calls recorded of an API
+         * @description Needs `apis.test`, as the calls hold what the callers sent. Nothing is
+         *     recorded until somebody starts it. The calls are only in the memory of
+         *     Varco: the last 200, lost when it restarts.
+         */
+        get: operations["getRecording"];
+        put?: never;
+        /**
+         * Record the calls of a deployed API for 15 minutes
+         * @description Needs `apis.test`. The Gateway sends Varco a copy of every call to the
+         *     API until the recording ends. What was recorded before is forgotten. An
+         *     API that is not deployed answers `409 notDeployed`; `409
+         *     recordingRefused` says in `detail` why it cannot start.
+         */
+        post: operations["startRecording"];
+        /**
+         * Stop recording the calls of an API
+         * @description Needs `apis.test`. What was recorded stays until the next recording. Also
+         *     answers when nothing is being recorded.
+         */
+        delete: operations["stopRecording"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/apis/{apiName}/recording/calls/{callId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                apiName: components["parameters"]["ApiName"];
+                callId: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * One recorded call, with its headers and bodies
+         * @description Needs `apis.test`. Of the headers that may hold a secret
+         *     (`Authorization`, cookies and those whose name says so) only the name is
+         *     known. The bodies are shown as they are: they may hold personal data.
+         */
+        get: operations["getRecordedCall"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/apis/{apiName}/traffic": {
         parameters: {
             query?: never;
@@ -780,6 +867,8 @@ export interface components {
             capabilities: components["schemas"]["Capabilities"];
         };
         Capabilities: {
+            /** @description True when the Gateway can answer the preflight of browsers by itself. */
+            cors: boolean;
             /** @description True when Varco knows the metrics of this implementation, so that Prometheus can tell the traffic of an API. */
             trafficMetrics: boolean;
             protectedApis: boolean;
@@ -808,6 +897,7 @@ export interface components {
             backend?: components["schemas"]["Backend"];
             protection: components["schemas"]["Protection"];
             rateLimit?: components["schemas"]["RateLimit"];
+            cors?: components["schemas"]["Cors"];
             /** @description Replaces the path prefix. Absent means no rewrite. */
             rewritePrefix?: string;
             /** @description Absent means the behaviour of the implementation. */
@@ -873,6 +963,15 @@ export interface components {
         RateLimit: {
             requests: number;
             unit: components["schemas"]["RateLimitUnit"];
+        };
+        /** @description Lets web pages of other origins call the API from the browser. The Gateway answers the preflight by itself, before it asks for a Key; the request that follows needs its Key all the same. Absent means that the preflight goes on like any other request: a Protected API refuses it with 401, as browsers send it without the Key. */
+        Cors: {
+            /** @description Such as `https://app.example.com`, or `*` alone for every origin. */
+            allowedOrigins: string[];
+            /** @description Absent means all of them. */
+            allowedMethods?: ("GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS")[];
+            /** @description Headers the page may send, or `*` alone. Absent means `Authorization` and `Content-Type`. A Protected API always allows `Authorization`. */
+            allowedHeaders?: string[];
         };
         /**
          * @description Absent on a draft that exposes nothing.
@@ -944,6 +1043,65 @@ export interface components {
         };
         /** @enum {string} */
         TestMethod: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
+        Recording: {
+            /**
+             * @description `none` when nothing was recorded, `ended` when what is shown is of a
+             *     recording that is over. `disabled` when the configuration of Varco does
+             *     not allow it, `unsupported` when the Gateway cannot.
+             * @enum {string}
+             */
+            state: "none" | "recording" | "ended" | "disabled" | "unsupported";
+            startedBy?: string;
+            /** Format: date-time */
+            startedAt?: string;
+            /**
+             * Format: date-time
+             * @description When it ends by itself, or when it ended.
+             */
+            endsAt?: string;
+            /** @description Every call of the recording, those no longer kept included. */
+            total: number;
+            /** @description The last ones, the newest first. */
+            calls: components["schemas"]["RecordedCall"][];
+        };
+        RecordedCall: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            time: string;
+            durationMs: number;
+            method: string;
+            /**
+             * @description With the query, as the caller wrote it. The values of parameters whose
+             *     name says that they are secret are hidden.
+             */
+            path: string;
+            /** @description The path that was forwarded, without the query, when it is another. */
+            backendPath?: string;
+            /** @description Absent when nothing was answered. */
+            status?: number;
+            /** @description The Consumer of the Key, on a Protected API that let the call in. */
+            consumer?: string;
+            /** @description What the Gateway says of a call that it refused or could not serve. */
+            error?: string;
+        };
+        RecordedCallDetail: {
+            call: components["schemas"]["RecordedCall"];
+            request: components["schemas"]["RecordedMessage"];
+            response: components["schemas"]["RecordedMessage"];
+        };
+        RecordedMessage: {
+            headers: {
+                name: string;
+                /** @description Absent when it is hidden. */
+                value?: string;
+            }[];
+            /** @description In bytes, up to the 2 MB that the Gateway reads. */
+            bodySize: number;
+            /** @description The first 16 KB. Absent when it is not text. */
+            body?: string;
+            bodyCut: boolean;
+        };
         TestHeader: {
             name: string;
             value: string;
@@ -1316,7 +1474,7 @@ export interface components {
             status: number;
             detail?: string;
             /** @enum {string} */
-            code: "unauthenticated" | "forbidden" | "originRejected" | "notFound" | "nameTaken" | "nameInUse" | "duplicateRequest" | "requestLimitReached" | "keyLimitReached" | "apiNotRequestable" | "notOwner" | "alreadyDecided" | "revisionMismatch" | "resourceDeleting" | "notDeployed" | "testInProgress" | "keyReplaced" | "validationFailed" | "deployBlocked" | "clusterUnavailable" | "databaseUnavailable" | "internal";
+            code: "unauthenticated" | "forbidden" | "originRejected" | "notFound" | "nameTaken" | "nameInUse" | "duplicateRequest" | "requestLimitReached" | "keyLimitReached" | "apiNotRequestable" | "notOwner" | "alreadyDecided" | "revisionMismatch" | "resourceDeleting" | "notDeployed" | "testInProgress" | "recordingRefused" | "keyReplaced" | "validationFailed" | "deployBlocked" | "clusterUnavailable" | "databaseUnavailable" | "internal";
             errors?: {
                 /**
                  * @description Path of the value inside the request body, such as `name`,
@@ -1336,7 +1494,7 @@ export interface components {
             time: string;
             actor: string;
             /** @enum {string} */
-            action: "session.login" | "session.logout" | "api.create" | "api.saveDraft" | "api.deploy" | "api.withdraw" | "api.discardChanges" | "api.delete" | "api.duplicate" | "api.test" | "access.grant" | "access.remove" | "consumer.create" | "consumer.update" | "consumer.delete" | "request.create" | "request.approve" | "request.reject" | "request.withdraw" | "key.create" | "key.revoke" | "key.replace" | "key.changeExpiry";
+            action: "session.login" | "session.logout" | "api.create" | "api.saveDraft" | "api.deploy" | "api.withdraw" | "api.discardChanges" | "api.delete" | "api.duplicate" | "api.test" | "api.startRecording" | "api.stopRecording" | "access.grant" | "access.remove" | "consumer.create" | "consumer.update" | "consumer.delete" | "request.create" | "request.approve" | "request.reject" | "request.withdraw" | "key.create" | "key.revoke" | "key.replace" | "key.changeExpiry";
             resourceType: components["schemas"]["ResourceType"];
             resourceName?: string;
             /**
@@ -1423,6 +1581,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    streamChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stream. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
                 };
             };
             401: components["responses"]["Problem"];
@@ -1957,6 +2137,105 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRecording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                apiName: components["parameters"]["ApiName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recording, also when there is none. */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recording"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    startRecording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                apiName: components["parameters"]["ApiName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recording that has started. */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recording"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    stopRecording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                apiName: components["parameters"]["ApiName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Nothing is recorded any more. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRecordedCall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                apiName: components["parameters"]["ApiName"];
+                callId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The call. */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordedCallDetail"];
+                };
+            };
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

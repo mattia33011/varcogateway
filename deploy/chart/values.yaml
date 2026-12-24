@@ -92,6 +92,16 @@ metrics:
     interval: 30s
     labels: {}
 
+# Lets who may change an API see its calls, with headers and bodies, for 15 minutes
+# at a time. The Gateways send the copies to a port and a Service of their own, in
+# plain HTTP inside the cluster. Off by default: it also lets Varco create policies
+# of agentgateway in the namespaces of the Gateways (see README.md).
+recording:
+  enabled: false
+  port: 4318
+  # The domain of the cluster, for the address the Gateways send to.
+  clusterDomain: cluster.local
+
 # The dashboard (dashboards/varco.json) in a ConfigMap, for the sidecar of
 # Grafana: labels is what it looks for.
 grafana:
