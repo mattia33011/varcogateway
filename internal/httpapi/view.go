@@ -42,6 +42,9 @@ func (o operations) observation(api *v1alpha1.Api) (current bool, unconfirmed *v
 // stateOf tells the state of an API; none for a draft that exposes nothing.
 func (o operations) stateOf(api *v1alpha1.Api) verdict {
 	status := api.Status
+	if !status.State.Exposes() {
+		status.State = ""
+	}
 	current, unconfirmed := o.observation(api)
 	reported := verdict{status.State, status.Reason}
 	switch {

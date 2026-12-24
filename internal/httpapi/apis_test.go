@@ -379,7 +379,7 @@ func TestFormatRulesMatchTheResource(t *testing.T) {
 		strings.Repeat("a.", 126) + "a", strings.Repeat("a.", 127) + "a", "a..b", ".a", "a.", "*.a", "A.b", "a:80", "http://a",
 	}
 	paths := []string{
-		"/", "/a", "/a/", "/a/b.c", "/a%20b", "/a%2", "/a%zz", "/a%2f", "/a%2F", "//", "/a//b", "/.", "/..", "/a/.", "/a/..",
+		"/", "/a", "/a/", "/a/b.c", "/a%20b", "/a%2", "/a%zz", "/a%2f", "/a%2F", "/a/%2e%2E/b", "/a/.%2e", "/%2E.", "/a/%2e", "/%2e%2e%2e", "/a%2eb", "/a%00b", "/a%0A", "/a%1f", "/a%5cb", "/a%5C", "/a%7F", "/a%7e", "//", "/a//b", "/.", "/..", "/a/.", "/a/..",
 		"/./a", "/../a", "/.a", "/..a", "/a b", "/a?b", "/a#b", "a", "/é", "/~!$&'()*+,;=:@-._", "/\\",
 		"/" + strings.Repeat("a", 1023), "/" + strings.Repeat("a", 1024),
 	}
@@ -575,8 +575,10 @@ func TestStatusThatIsNotCurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(ApiStatusWithdrawing, ReasonCodeWaitingForController)
-	p.observe("orders", v1alpha1.ApiStatus{})
-	expect("", "")
+	for _, state := range []v1alpha1.ApiState{v1alpha1.ApiStateDraft, v1alpha1.ApiStateWithdrawn, ""} {
+		p.observe("orders", v1alpha1.ApiStatus{State: state})
+		expect("", "")
+	}
 	p.controller.stopped.Store(true)
 	expect("", "")
 	p.observe("orders", v1alpha1.ApiStatus{State: v1alpha1.ApiStateWithdrawing})

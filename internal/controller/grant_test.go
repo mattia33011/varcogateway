@@ -99,5 +99,5 @@ func TestMissingReferenceGrant(t *testing.T) {
 		t.Errorf("%d grants", len(f.grants()))
 	}
 	f.withdraw("orders")
-	expectState(t, f.mustReconcile("orders"), "", "")
+	expectState(t, f.mustReconcile("orders"), v1alpha1.ApiStateWithdrawn, "")
 }

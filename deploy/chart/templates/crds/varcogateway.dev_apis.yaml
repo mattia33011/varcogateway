@@ -28,6 +28,14 @@ spec:
     - jsonPath: .spec.deployed.address.pathPrefix
       name: Path
       type: string
+    - jsonPath: .spec.draft.address.host
+      name: Draft Host
+      priority: 1
+      type: string
+    - jsonPath: .spec.draft.address.pathPrefix
+      name: Draft Path
+      priority: 1
+      type: string
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
@@ -119,6 +127,11 @@ spec:
                             && !self.endsWith(''/..'')'
                         - message: must not contain an encoded slash
                           rule: '!self.contains(''%2f'') && !self.contains(''%2F'')'
+                        - message: must not contain encoded '.' or '..' segments
+                          rule: '!self.matches(''/([.]|%2[eE]){1,2}(/|$)'')'
+                        - message: must not contain an encoded backslash or control
+                            character
+                          rule: '!self.matches(''%([01][0-9a-fA-F]|7[fF]|5[cC])'')'
                     type: object
                   backend:
                     description: |-
@@ -269,6 +282,10 @@ spec:
                         !self.contains(''/../'') && !self.endsWith(''/.'') && !self.endsWith(''/..'')'
                     - message: must not contain an encoded slash
                       rule: '!self.contains(''%2f'') && !self.contains(''%2F'')'
+                    - message: must not contain encoded '.' or '..' segments
+                      rule: '!self.matches(''/([.]|%2[eE]){1,2}(/|$)'')'
+                    - message: must not contain an encoded backslash or control character
+                      rule: '!self.matches(''%([01][0-9a-fA-F]|7[fF]|5[cC])'')'
                   timeoutSeconds:
                     description: |-
                       TimeoutSeconds, when absent, leaves the behaviour of the implementation.
@@ -319,6 +336,11 @@ spec:
                             && !self.endsWith(''/..'')'
                         - message: must not contain an encoded slash
                           rule: '!self.contains(''%2f'') && !self.contains(''%2F'')'
+                        - message: must not contain encoded '.' or '..' segments
+                          rule: '!self.matches(''/([.]|%2[eE]){1,2}(/|$)'')'
+                        - message: must not contain an encoded backslash or control
+                            character
+                          rule: '!self.matches(''%([01][0-9a-fA-F]|7[fF]|5[cC])'')'
                     type: object
                   backend:
                     description: |-
@@ -469,6 +491,10 @@ spec:
                         !self.contains(''/../'') && !self.endsWith(''/.'') && !self.endsWith(''/..'')'
                     - message: must not contain an encoded slash
                       rule: '!self.contains(''%2f'') && !self.contains(''%2F'')'
+                    - message: must not contain encoded '.' or '..' segments
+                      rule: '!self.matches(''/([.]|%2[eE]){1,2}(/|$)'')'
+                    - message: must not contain an encoded backslash or control character
+                      rule: '!self.matches(''%([01][0-9a-fA-F]|7[fF]|5[cC])'')'
                   timeoutSeconds:
                     description: |-
                       TimeoutSeconds, when absent, leaves the behaviour of the implementation.
@@ -730,6 +756,10 @@ spec:
                         !self.contains(''/../'') && !self.endsWith(''/.'') && !self.endsWith(''/..'')'
                     - message: must not contain an encoded slash
                       rule: '!self.contains(''%2f'') && !self.contains(''%2F'')'
+                    - message: must not contain encoded '.' or '..' segments
+                      rule: '!self.matches(''/([.]|%2[eE]){1,2}(/|$)'')'
+                    - message: must not contain an encoded backslash or control character
+                      rule: '!self.matches(''%([01][0-9a-fA-F]|7[fF]|5[cC])'')'
                 type: object
               reason:
                 description: Reason explains a state.
@@ -810,12 +840,14 @@ spec:
                 - message
                 type: object
               state:
-                description: State is absent on a draft that exposes nothing.
+                description: State is absent until the controller has seen the API.
                 enum:
+                - draft
                 - waiting
                 - ready
                 - error
                 - withdrawing
+                - withdrawn
                 - deleting
                 type: string
             type: object

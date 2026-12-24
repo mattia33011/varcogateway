@@ -54,6 +54,8 @@ type Hostname string
 // +kubebuilder:validation:Pattern=`^/([-A-Za-z0-9/._~!$&'()*+,;=:@]|%[0-9a-fA-F]{2})*$`
 // +kubebuilder:validation:XValidation:rule="!self.contains('//') && !self.contains('/./') && !self.contains('/../') && !self.endsWith('/.') && !self.endsWith('/..')",message="must not contain empty, '.' or '..' segments"
 // +kubebuilder:validation:XValidation:rule="!self.contains('%2f') && !self.contains('%2F')",message="must not contain an encoded slash"
+// +kubebuilder:validation:XValidation:rule="!self.matches('/([.]|%2[eE]){1,2}(/|$)')",message="must not contain encoded '.' or '..' segments"
+// +kubebuilder:validation:XValidation:rule="!self.matches('%([01][0-9a-fA-F]|7[fF]|5[cC])')",message="must not contain an encoded backslash or control character"
 type Path string
 
 // NamespaceName is the name of a namespace.
@@ -231,17 +233,27 @@ type ApiSpec struct {
 
 // ApiState is the state of an API in the cluster.
 //
-// +kubebuilder:validation:Enum=waiting;ready;error;withdrawing;deleting
+// +kubebuilder:validation:Enum=draft;waiting;ready;error;withdrawing;withdrawn;deleting
 type ApiState string
 
 // The states of an API.
 const (
+	// ApiStateDraft was never deployed.
+	ApiStateDraft       ApiState = "draft"
 	ApiStateWaiting     ApiState = "waiting"
 	ApiStateReady       ApiState = "ready"
 	ApiStateError       ApiState = "error"
 	ApiStateWithdrawing ApiState = "withdrawing"
-	ApiStateDeleting    ApiState = "deleting"
+	// ApiStateWithdrawn was deployed, and exposes nothing any more.
+	ApiStateWithdrawn ApiState = "withdrawn"
+	ApiStateDeleting  ApiState = "deleting"
 )
+
+// Exposes tells whether something of the API may be in the cluster: neither a
+// draft nor a withdrawn one, nor one that the controller has not seen yet.
+func (s ApiState) Exposes() bool {
+	return s != "" && s != ApiStateDraft && s != ApiStateWithdrawn
+}
 
 // AccessState is the state of an Access in the cluster.
 //
@@ -311,7 +323,7 @@ type ApiStatus struct {
 	//
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
-	// State is absent on a draft that exposes nothing.
+	// State is absent until the controller has seen the API.
 	//
 	// +optional
 	State ApiState `json:"state,omitempty"`
@@ -360,6 +372,8 @@ type ApiStatus struct {
 // +kubebuilder:printcolumn:name="Protection",type=string,JSONPath=`.spec.deployed.protection`
 // +kubebuilder:printcolumn:name="Host",type=string,JSONPath=`.spec.deployed.address.host`
 // +kubebuilder:printcolumn:name="Path",type=string,JSONPath=`.spec.deployed.address.pathPrefix`
+// +kubebuilder:printcolumn:name="Draft Host",type=string,priority=1,JSONPath=`.spec.draft.address.host`
+// +kubebuilder:printcolumn:name="Draft Path",type=string,priority=1,JSONPath=`.spec.draft.address.pathPrefix`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 // +kubebuilder:validation:XValidation:rule="size(self.metadata.name) <= 63 && self.metadata.name.matches('^[a-z0-9]([a-z0-9-]*[a-z0-9])?$')",message="the name must be lowercase letters, digits and dashes, at most 63 characters"
 type Api struct {

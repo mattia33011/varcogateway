@@ -13,6 +13,8 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/mattia33011/varcogateway/api/v1alpha1"
 )
 
 // The resources must be able to represent what the contract says, with the same
@@ -113,6 +115,10 @@ func TestContractEnums(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			want, got := contractEnum(tt.contract), resourceEnum(t, tt.resource)
+			if name == "API state" {
+				// The contract has no status for an API that exposes nothing.
+				got = slices.DeleteFunc(got, func(s string) bool { return !v1alpha1.ApiState(s).Exposes() })
+			}
 			if len(want) == 0 || !slices.Equal(got, want) {
 				t.Errorf("resource allows %v, contract %v", got, want)
 			}

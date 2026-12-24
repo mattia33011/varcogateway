@@ -36,7 +36,7 @@ func TestLaterAPIConflicts(t *testing.T) {
 
 	// Once the address is free the other, still deployed on it, gets it.
 	f.withdraw("first")
-	expectState(t, f.mustReconcile("first"), "", "")
+	expectState(t, f.mustReconcile("first"), v1alpha1.ApiStateWithdrawn, "")
 	expectState(t, f.mustReconcile("second"), v1alpha1.ApiStateWaiting, v1alpha1.ReasonWaitingForController)
 	f.route("second")
 }

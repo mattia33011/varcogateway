@@ -486,7 +486,7 @@ func TestRemovedDeploy(t *testing.T) {
 	}
 	route.Finalizers = nil
 	f.update(route)
-	expectState(t, f.mustReconcile("orders"), "", "")
+	expectState(t, f.mustReconcile("orders"), v1alpha1.ApiStateWithdrawn, "")
 	if f.routeExists("orders") {
 		t.Error("the route is still there")
 	}
@@ -502,7 +502,7 @@ func TestWithdrawWithoutGateway(t *testing.T) {
 	f.gateways.list, f.gateways.unchecked = nil, true
 	a.Spec.Deployed = nil
 	f.update(a)
-	expectState(t, f.mustReconcile("orders"), "", "")
+	expectState(t, f.mustReconcile("orders"), v1alpha1.ApiStateWithdrawn, "")
 	if f.routeExists("orders") {
 		t.Error("the route is still there")
 	}

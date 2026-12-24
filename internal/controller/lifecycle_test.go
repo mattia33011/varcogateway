@@ -117,7 +117,7 @@ func TestWithdrawInOrder(t *testing.T) {
 	var steps []string
 	f.use(recording(&steps))
 	a := f.mustReconcile("orders")
-	expectState(t, a, "", "")
+	expectState(t, a, v1alpha1.ApiStateWithdrawn, "")
 	if !slices.Equal(steps, inOrder) {
 		t.Errorf("steps = %q, want %q", steps, inOrder)
 	}
@@ -224,7 +224,7 @@ func TestRemovalStopsAtTheFirstFailure(t *testing.T) {
 				t.Error("the removal did not complete")
 			}
 			if !deletion {
-				expectState(t, f.getAPI("orders"), "", "")
+				expectState(t, f.getAPI("orders"), v1alpha1.ApiStateWithdrawn, "")
 			}
 		})
 	}
@@ -237,7 +237,7 @@ func TestHostReleasedByTheLastAPI(t *testing.T) {
 	f.deploy("orders", publicExposure("/orders"))
 	f.deploy("users", publicExposure("/users"))
 	f.withdraw("orders")
-	expectState(t, f.mustReconcile("orders"), "", "")
+	expectState(t, f.mustReconcile("orders"), v1alpha1.ApiStateWithdrawn, "")
 	if !f.listenerSetExists(apiHost) || !f.routeExists("users") {
 		t.Fatal("the other API lost its host")
 	}
@@ -279,7 +279,7 @@ func TestHostKeptForAttachedRoutes(t *testing.T) {
 	}
 	f.get("theirs", foreign)
 	f.withdraw("orders")
-	expectState(t, f.mustReconcile("orders"), "", "")
+	expectState(t, f.mustReconcile("orders"), v1alpha1.ApiStateWithdrawn, "")
 	if !f.listenerSetExists(apiHost) {
 		t.Error("the ListenerSet of an attached route went")
 	}

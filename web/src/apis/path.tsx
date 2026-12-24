@@ -18,6 +18,7 @@ import {
   Gate,
   Stage,
   Wire,
+  Breakable,
   Wrapping,
   type WireKind,
 } from "@/components/gate";
@@ -65,9 +66,10 @@ export function BackendEnd({
   children?: ReactNode;
 }) {
   const { backend } = shownSpec(api);
+  const shown = formatBackend(backend);
   const outside = backend?.type === "external";
   return (
-    <End label="Backend" value={formatBackend(backend)}>
+    <End label="Backend" value={shown && <Breakable>{shown}</Breakable>}>
       {outside && (
         <span className="text-[13px] text-text-3">Outside the cluster</span>
       )}

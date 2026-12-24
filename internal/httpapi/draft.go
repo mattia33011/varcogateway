@@ -101,6 +101,10 @@ func matching(pattern *regexp.Regexp, message string) func(string) string {
 }
 
 var (
+	// What a Backend may decode before it looks at the segments.
+	encodedDots    = regexp.MustCompile(`/([.]|%2[eE]){1,2}(/|$)`)
+	encodedControl = regexp.MustCompile(`%([01][0-9a-fA-F]|7[fF]|5[cC])`)
+
 	checkLabel = matching(labelPattern,
 		"Use lowercase letters, digits and hyphens, starting and ending with a letter or digit.")
 	checkResourceName = matching(resourcePattern, "This is not the name of a resource.")
@@ -121,6 +125,10 @@ func checkPathValue(v string) string {
 		return `Empty, "." and ".." segments are not allowed.`
 	case strings.Contains(strings.ToLower(v), "%2f"):
 		return "An encoded slash is not allowed."
+	case encodedDots.MatchString(v):
+		return `Encoded "." and ".." segments are not allowed.`
+	case encodedControl.MatchString(v):
+		return "An encoded backslash or control character is not allowed."
 	}
 	return ""
 }

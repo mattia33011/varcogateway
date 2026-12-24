@@ -223,16 +223,16 @@ describe("the key dialog", () => {
     expect(shown.getByLabelText("Key value")).toHaveClass("font-mono");
     const example = shown.getByLabelText("Example call");
     expect(example).toHaveTextContent("https://api.example.com/orders");
-    expect(example).toHaveTextContent(`Authorization: Bearer ${value}`);
+    expect(example).toHaveTextContent("Authorization: Bearer $VARCO_KEY");
 
     await user.click(shown.getByRole("button", { name: "Copy key" }));
     expect(await navigator.clipboard.readText()).toBe(value);
     expect(await shown.findByText("Key copied.")).toBeInTheDocument();
     expect(shown.getByRole("button", { name: "Copied" })).toBeVisible();
     await user.click(shown.getByRole("button", { name: "Copy example" }));
-    expect(await navigator.clipboard.readText()).toContain(
-      `Authorization: Bearer ${value}`,
-    );
+    const copied = await navigator.clipboard.readText();
+    expect(copied).toContain("Authorization: Bearer $VARCO_KEY");
+    expect(copied).not.toContain(value);
   });
 
   it("keeps the value out of every place but the dialog, and loses it on close", async () => {

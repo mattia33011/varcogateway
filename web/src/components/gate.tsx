@@ -100,6 +100,14 @@ export const Wrapping = ({ parts }: { parts: string[] }) =>
     </Fragment>
   ));
 
+/**
+ * An address that wraps after a slash or before a port, so that a number is not
+ * cut in two while there is another place.
+ */
+export const Breakable = ({ children }: { children: string }) => (
+  <Wrapping parts={children.match(/:?[^/:]*\/?/g)?.filter(Boolean) ?? []} />
+);
+
 /** Whether something passes between two points of the path. */
 export type WireKind = "open" | "still" | "waiting" | "stopped" | "off";
 
