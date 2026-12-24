@@ -55,13 +55,14 @@ func (o operations) ListMyApplications(ctx context.Context, _ ListMyApplications
 		}
 		for _, a := range view.Apis {
 			if deployed[a.ApiName] {
-				item.Accesses = append(item.Accesses, DeveloperAccess{ApiName: a.ApiName, Status: a.Status})
+				item.Accesses = append(item.Accesses, DeveloperAccess{ApiName: a.ApiName, Status: a.Status, Environment: a.Environment})
 			}
 		}
 		for _, k := range view.Keys {
 			item.Keys = append(item.Keys, DeveloperKey{
 				Id: k.Id, Prefix: k.Prefix, Note: k.Note, CreatedAt: k.CreatedAt, Status: k.Status,
 				ExpiresAt: k.ExpiresAt, ExpiringSoon: k.ExpiringSoon, ReplacedBy: k.ReplacedBy,
+				Environment: k.Environment,
 			})
 		}
 		item.KeyCount = keyCount(v1alpha1.ConsumerName(c.Name), rest.keys)

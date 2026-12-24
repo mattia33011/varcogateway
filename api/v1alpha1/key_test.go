@@ -108,7 +108,7 @@ func TestKeySchemaIsClosed(t *testing.T) {
 	root := definition.Spec.Versions[0].Schema.OpenAPIV3Schema
 	spec := root.Properties["spec"]
 	got := slices.Sorted(maps.Keys(spec.Properties))
-	if want := []string{"consumerName", "createdBy", "expiresAt", "hash", "note", "prefix", "replaces"}; !slices.Equal(got, want) {
+	if want := []string{"consumerName", "createdBy", "environment", "expiresAt", "hash", "note", "prefix", "replaces"}; !slices.Equal(got, want) {
 		t.Errorf("fields of the spec = %v, want %v", got, want)
 	}
 	var walk func(path string, s apiextensionsv1.JSONSchemaProps)

@@ -37,7 +37,7 @@ context that can read the namespace of Varco.
 |---|---|
 | `apis` | `spec.draft` is what gets edited. `spec.deployed` is what is live; without it the API is a draft. `spec.access` lists the Consumers that may call it, and takes effect without a deploy. `status` is what Varco verified. |
 | `consumers` | An application that calls APIs. `spec.owner` is set when it came from an access request. |
-| `keys` | `spec.consumerName`, `hash` and `prefix`, with an optional `expiresAt`. `status.state` is `expired` once it has passed. Only the expiry can change, and only to an earlier moment: that is done in the panel. |
+| `keys` | `spec.consumerName`, `hash` and `prefix`, with an optional `expiresAt` and `environment`, the only one whose APIs it opens. `status.state` is `expired` once it has passed. Only the expiry can change, and only to an earlier moment: that is done in the panel. |
 | `accessrequests` | A Developer asking for access. `status.state` is `pending`, `approved`, `rejected` or `withdrawn`. |
 
 ```sh
@@ -84,7 +84,10 @@ on and ask the user to confirm its name and port, because a wrong port leaves th
 
 **Create a Key.** The Consumer must exist, and the Key opens only the APIs that list the Consumer in `spec.access`.
 `FILE` must not exist and must be outside any git repository. There is no confirmation code, so ask first. If the
-configuration sets `keys.maxLifetimeDays`, choose an expiry within it: only the panel enforces it.
+configuration sets `keys.maxLifetimeDays`, choose an expiry within it: only the panel enforces it. If the configuration has
+`environments`, ask which one the Key is for and pass `--environment`: without it the Key opens production too.
+
+**Promote an API** to the next environment in the panel, not here: it copies only what is live and links the two APIs.
 
 **Rotate a Key**: create the new one with `--replaces` and the resource name of the old one, wait until the user says that the application uses it, then revoke the old one.
 

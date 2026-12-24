@@ -21,6 +21,7 @@ import (
 	"github.com/mattia33011/varcogateway/internal/live"
 	"github.com/mattia33011/varcogateway/internal/permissions"
 	"github.com/mattia33011/varcogateway/internal/recording"
+	"github.com/mattia33011/varcogateway/internal/updates"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -52,8 +53,14 @@ type Options struct {
 	MaxPendingRequests int
 	DefaultKeyLimit    int
 	KeyMaxLifetimeDays int
-	Sender             httpapi.Sender
-	Traffic            httpapi.TrafficReader
+	// Environments are those of the configuration, in order.
+	Environments []string
+	// Version is that of Varco.
+	Version string
+	// Updates knows of a newer version. Nil when nobody looks for one.
+	Updates *updates.Checker
+	Sender  httpapi.Sender
+	Traffic httpapi.TrafficReader
 	// Live tells the open panels what changes. The server closes it when it stops.
 	Live *live.Hub
 	// Recorder is nil when calls cannot be recorded.
@@ -77,7 +84,8 @@ func New(o Options) (*Server, error) {
 		Cluster: o.Cluster, Namespace: o.Namespace, BackendNamespaces: o.BackendNamespaces,
 		Gateways: o.Gateways, Controller: o.Controller,
 		MaxPendingRequests: o.MaxPendingRequests, DefaultKeyLimit: o.DefaultKeyLimit,
-		KeyMaxLifetimeDays: o.KeyMaxLifetimeDays, Sender: o.Sender, Traffic: o.Traffic, Live: o.Live, Recorder: o.Recorder,
+		KeyMaxLifetimeDays: o.KeyMaxLifetimeDays, Environments: o.Environments,
+		Version: o.Version, Updates: o.Updates, Sender: o.Sender, Traffic: o.Traffic, Live: o.Live, Recorder: o.Recorder,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build API handler: %w", err)

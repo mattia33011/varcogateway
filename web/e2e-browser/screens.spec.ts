@@ -71,6 +71,55 @@ const screens: Screen[] = [
   },
   // One API in each status.
   { name: "api ready", path: "/apis/orders", heading: "orders" },
+  // Environments: the list, an API that is ahead, the promotion, a Key.
+  {
+    name: "environments list",
+    scenario: "environments",
+    path: "/apis",
+    heading: "APIs",
+  },
+  {
+    name: "environments source",
+    scenario: "environments",
+    path: "/apis/orders",
+    heading: "orders",
+  },
+  {
+    name: "environments target",
+    scenario: "environments",
+    path: "/apis/orders-production",
+    heading: "orders-production",
+  },
+  {
+    name: "environments promote again",
+    scenario: "environments",
+    path: "/apis/orders",
+    heading: "orders",
+    prepare: async (page) => {
+      await page.getByRole("button", { name: "Promote to production" }).click();
+      await expect(dialog(page).getByRole("table")).toBeVisible();
+    },
+  },
+  {
+    name: "environments promote to a new api",
+    scenario: "environments",
+    path: "/apis/catalog",
+    heading: "catalog",
+    prepare: async (page) => {
+      await page.getByRole("button", { name: "Promote to production" }).click();
+      await expect(dialog(page).getByLabel("Name")).toBeVisible();
+    },
+  },
+  {
+    name: "environments new key",
+    scenario: "environments",
+    path: "/consumers/web-shop",
+    heading: "web-shop",
+    prepare: async (page) => {
+      await page.getByRole("button", { name: "Create Key" }).click();
+      await expect(dialog(page).getByLabel("Environment")).toBeVisible();
+    },
+  },
   {
     name: "api error foreign policy",
     path: "/apis/payments",

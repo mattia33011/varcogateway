@@ -16,6 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
+	"github.com/mattia33011/varcogateway/internal/gateways"
 )
 
 // NewKeyReconciler returns the reconciler of the Keys: it puts the finalizer on
@@ -125,7 +126,16 @@ func (r *reconciler) stateOfKey(ctx context.Context, key *v1alpha1.Key) (v1alpha
 		}
 		return v1alpha1.KeyStateExpired, nil, false, nil
 	}
+	if name := string(key.Spec.Environment); name != "" && !slices.ContainsFunc(r.options.Gateways.List(),
+		func(g gateways.Gateway) bool { return g.Environment == name }) {
+		return v1alpha1.KeyStateError, because(v1alpha1.ReasonInvalidResource, "",
+			"The environment %s of this Key is not in the configuration of Varco: no API accepts it.", name), false, nil
+	}
 	for i := range apis {
+		// Those of another environment never have the Key.
+		if e := apis[i].Spec.Deployed; e != nil && !key.Opens(r.environmentOf(e.Address)) {
+			continue
+		}
 		// A Key that works under an Access that works keeps working while the
 		// Gateway applies a change of the API, such as another Key added.
 		if key.Status.State == v1alpha1.KeyStateActive && wasActive(&apis[i], key.Spec.ConsumerName) {

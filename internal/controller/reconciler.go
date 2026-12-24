@@ -564,7 +564,7 @@ func (r *reconciler) generate(ctx context.Context, api *v1alpha1.Api, want *desi
 	var keys []driver.Key
 	if api.Spec.Deployed.Protection != v1alpha1.ProtectionPublic {
 		var err error
-		if keys, err = r.keysOf(ctx, api); err != nil {
+		if keys, err = r.keysOf(ctx, api, api.Spec.Deployed.Address); err != nil {
 			return generation{}, nil, err
 		}
 	}
@@ -644,7 +644,7 @@ func (r *reconciler) refreshProtection(ctx context.Context, api *v1alpha1.Api, r
 		if !d.Enforced(host, route, existing) {
 			continue
 		}
-		keys, err := r.keysOf(ctx, api)
+		keys, err := r.keysOf(ctx, api, api.Spec.Deployed.Address)
 		if err != nil {
 			return false, err
 		}

@@ -3,6 +3,7 @@
 
 import type { Schemas } from "@/api/client";
 import { conflicts, deployBlockers } from "@/mocks/checks";
+import { refreshEnvironments } from "@/mocks/promotion";
 import { addAccessRequests, dana, omar } from "@/mocks/state.access";
 
 /** The situations of the session that can be tried out. */
@@ -19,6 +20,8 @@ export const scenarios = [
   "developer",
   /** Omar, an approver: requests of several people, one he cannot decide. */
   "approver",
+  /** Staging and production: an API that is ahead, one still to promote. */
+  "environments",
   "no-access",
   "signed-out",
   "unreachable",
@@ -170,6 +173,7 @@ function createMe(scenario: MockScenario): Schemas["Me"] {
       user: "oidc:guest@example.com",
       groups: ["oidc:staff"],
       canEnter: false,
+      version: "0.4.1",
       level: "developer",
       actions: [],
     };
@@ -179,6 +183,7 @@ function createMe(scenario: MockScenario): Schemas["Me"] {
       user: "oidc:viewer@example.com",
       groups: ["oidc:viewers"],
       canEnter: true,
+      version: "0.4.1",
       level: "operator",
       actions: [],
     };
@@ -188,6 +193,7 @@ function createMe(scenario: MockScenario): Schemas["Me"] {
       user: dana,
       groups: ["oidc:developers"],
       canEnter: true,
+      version: "0.4.1",
       level: "developer",
       actions: [],
     };
@@ -196,6 +202,7 @@ function createMe(scenario: MockScenario): Schemas["Me"] {
     user: scenario === "approver" ? omar : "oidc:operator@example.com",
     groups: ["oidc:operators"],
     canEnter: true,
+    version: "0.4.1",
     level: "operator",
     actions: [
       "apis.create",
@@ -365,6 +372,58 @@ function addWarnings(state: MockState) {
     ],
     apis: [{ apiName: "orders", status: "active" }],
   });
+}
+
+/** The Gateway of the examples is staging; another one is production. */
+function addEnvironments(state: MockState) {
+  state.me.environments = ["staging", "production"];
+  const [staging, internal] = state.gateways;
+  staging!.environment = "staging";
+  internal!.environment = "staging";
+  state.gateways.push({
+    ...staging!,
+    name: "production",
+    environment: "production",
+    hosts: [{ name: "live.example.com", protocol: "HTTPS" }],
+  });
+  const orders = state.apis.find(({ name }) => name === "orders")!;
+  const live = key("9d0c", "2026-10-20T08:00:00Z");
+  live.environment = "production";
+  const shop = state.consumers.find(({ name }) => name === "web-shop")!;
+  shop.keys[0]!.environment = "staging";
+  shop.keys.push(live);
+  state.apis.push(
+    exposed(
+      "orders-production",
+      {
+        ...orders.draft,
+        address: {
+          gateway: { namespace: "gateways", name: "production" },
+          host: "live.example.com",
+          pathPrefix: "/orders",
+        },
+        rateLimit: { requests: 20, unit: "second" },
+      },
+      {
+        promotedFrom: {
+          apiName: "orders",
+          exists: true,
+          deployed: true,
+          differences: [],
+        },
+        accessCount: 1,
+        access: [{ consumerName: "web-shop", status: "active", keys: [live] }],
+      },
+    ),
+  );
+  shop.apis.push({ apiName: "orders-production", status: "active" });
+  for (const api of state.apis) {
+    for (const access of api.access) {
+      if (api.name !== "orders-production") {
+        access.keys = access.keys.filter((item) => item !== live);
+      }
+    }
+  }
 }
 
 /** Example data; a new copy on every call. */
@@ -606,7 +665,14 @@ export function createState(scenario: MockScenario = "editor"): MockState {
       },
     ],
   };
+  if (scenario === "environments") {
+    addEnvironments(state);
+  }
   if (scenario === "warnings") {
+    state.me.update = {
+      version: "0.5.0",
+      url: "https://github.com/mattia33011/varcogateway/releases/tag/v0.5.0",
+    };
     addWarnings(state);
   }
   if (scenario === "key-states") {
@@ -625,5 +691,6 @@ export function createState(scenario: MockScenario = "editor"): MockState {
       pathPrefix: "/orders",
     }),
   );
+  refreshEnvironments(state);
   return state;
 }

@@ -31,6 +31,7 @@ import (
 	"github.com/mattia33011/varcogateway/internal/permissions"
 	"github.com/mattia33011/varcogateway/internal/server"
 	"github.com/mattia33011/varcogateway/internal/session"
+	"github.com/mattia33011/varcogateway/internal/updates"
 	"github.com/mattia33011/varcogateway/web"
 )
 
@@ -158,6 +159,11 @@ func serve(ctx context.Context, logger *slog.Logger, configPath string) error {
 		return err
 	}
 
+	var newer *updates.Checker
+	if cfg.Updates.Check {
+		newer = updates.New(logger, version)
+	}
+
 	files, err := web.Dist()
 	if err != nil {
 		return fmt.Errorf("open embedded web panel: %w", err)
@@ -180,6 +186,9 @@ func serve(ctx context.Context, logger *slog.Logger, configPath string) error {
 		MaxPendingRequests: cfg.Requests.MaxPending,
 		DefaultKeyLimit:    cfg.Keys.DefaultLimit,
 		KeyMaxLifetimeDays: cfg.Keys.MaxLifetimeDays,
+		Environments:       cfg.Environments,
+		Version:            version,
+		Updates:            newer,
 		Sender:             watched.sender(),
 		Traffic:            prometheus,
 		Live:               watched.controller.Live,
@@ -216,6 +225,7 @@ func serve(ctx context.Context, logger *slog.Logger, configPath string) error {
 	background.Go(func() { exposed.serve(ctx) })
 	background.Go(func() { copies.serve(ctx) })
 	background.Go(func() { recorder.Run(ctx) })
+	background.Go(func() { newer.Run(ctx) })
 	err = srv.Serve(ctx, listener)
 	stopBackground()
 	background.Wait()

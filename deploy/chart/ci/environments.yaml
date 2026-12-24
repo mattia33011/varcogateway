@@ -1,0 +1,25 @@
+# Two environments, each on a Gateway of its own.
+config:
+  publicURL: https://varco.example.com
+  oidc:
+    issuerURL: https://login.example.com
+    clientID: varco
+  environments: [staging, production]
+  gatewayClasses:
+    - name: agentgateway
+      driver: agentgateway
+      gateways:
+        - namespace: edge
+          name: staging
+          environment: staging
+          probeAddress: staging.edge.svc
+          hosts:
+            - {name: staging.example.com, protocol: HTTP}
+        - namespace: edge
+          name: production
+          environment: production
+          probeAddress: production.edge.svc
+          hosts:
+            - {name: api.example.com, protocol: HTTP}
+oidcClientSecret:
+  name: varco-oidc

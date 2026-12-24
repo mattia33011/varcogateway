@@ -199,3 +199,36 @@ export function draftErrors(state: MockState, spec: Spec) {
   }
   return errors;
 }
+
+export const canonical = (value: unknown): string =>
+  JSON.stringify(value, (_key, item: unknown) =>
+    item && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item).sort())
+      : item,
+  );
+
+/** Brings what a list shows in line with the draft and the deployed version. */
+export function refresh(state: MockState, api: Schemas["Api"]) {
+  const shown = api.deployedSpec ?? api.draft;
+  api.pendingChanges =
+    api.deployedSpec !== undefined &&
+    canonical(api.draft) !== canonical(api.deployedSpec);
+  api.protection = shown.protection;
+  if (shown.address) {
+    api.address = shown.address;
+  } else {
+    delete api.address;
+  }
+  if (shown.backend) {
+    api.backend = shown.backend;
+  } else {
+    delete api.backend;
+  }
+  if (shown.rateLimit) {
+    api.rateLimit = shown.rateLimit;
+  } else {
+    delete api.rateLimit;
+  }
+  api.warnings = conflicts(state, api.name, api.draft);
+  api.deployBlockers = deployBlockers(state, api.name, api.draft);
+}

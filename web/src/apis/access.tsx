@@ -16,6 +16,8 @@ import { StatusMark } from "@/components/status-mark";
 import { Button } from "@/components/ui/button";
 import { KeyChip, RevokingNote } from "@/consumers/key-chip";
 import { ChangeExpiry } from "@/consumers/change-expiry";
+import { Tag } from "@/components/tag";
+import { useEnvironments } from "@/environments/use-environments";
 import { ReplaceKey, type KeyPlace } from "@/consumers/replace-key";
 import { RevokeKey } from "@/consumers/revoke-key";
 import { atMoment, onDay, timeLeft } from "@/hooks/dates";
@@ -92,6 +94,7 @@ export function KeyRow({
   held?: string | undefined;
 }) {
   const gone = item.status === "revoking" || revoking;
+  const environments = useEnvironments();
   return (
     <li
       tabIndex={-1}
@@ -102,6 +105,12 @@ export function KeyRow({
           <KeyChip prefix={item.prefix} status={item.status} />
           {item.note && (
             <span className="text-muted-foreground"> · {item.note}</span>
+          )}
+          {(item.environment || environments.length > 0) && (
+            <>
+              {" "}
+              <Tag tone="neutral">{item.environment ?? "All environments"}</Tag>
+            </>
           )}
         </span>
         <span className="text-muted-foreground">
@@ -266,6 +275,7 @@ function ConsumerRow({
 export function AccessSection({ api }: { api: Schemas["Api"] }) {
   const changes = useAccessChanges(api.name);
   const open = (api.deployedSpec ?? api.draft).protection === "public";
+  const unplaced = useEnvironments().length > 0 && !api.environment;
   return (
     <Box
       title="Who has a Key"
@@ -279,7 +289,14 @@ export function AccessSection({ api }: { api: Schemas["Api"] }) {
       aside={
         <div className="flex flex-wrap gap-2">
           <GrantAccess api={api} />
-          <IssueKey api={api} variant="outline">
+          <IssueKey
+            api={api}
+            variant="outline"
+            {...(unplaced && {
+              disabled: true,
+              reason: "Choose a Gateway first: it decides the environment.",
+            })}
+          >
             Add key
           </IssueKey>
         </div>

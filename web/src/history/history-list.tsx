@@ -65,6 +65,12 @@ function sentence(entry: Entry): ReactNode {
           {what} was created from {whose} by {who}
         </>
       );
+    case "api.promote":
+      return (
+        <>
+          {whose} was promoted to {what} by {who}
+        </>
+      );
     case "api.test":
       return (
         <>

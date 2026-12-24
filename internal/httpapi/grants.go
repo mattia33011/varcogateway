@@ -124,11 +124,19 @@ func (o operations) AddKeyToApi(ctx context.Context, request AddKeyToApiRequestO
 	if err := o.checkLifetime(request.Body.ExpiresAt); err != nil {
 		return nil, err
 	}
+	environment := o.environmentOf(shownExposure(&rest.apis[i]))
+	if environment == "" && len(o.environments) > 0 {
+		return nil, refuse(http.StatusUnprocessableEntity, ProblemCodeValidationFailed,
+			"Choose the Gateway of this API first: the key is for its environment.",
+			FieldError{Field: "name", Message: "The API has no Gateway yet, so the key would have no environment."})
+	}
 	consumer, err := o.claimConsumer(ctx, cluster, request.Body.Name, rest)
 	if err != nil {
 		return nil, err
 	}
-	key, value, err := o.issue(ctx, cluster, consumer.Name, newKey{expiresAt: request.Body.ExpiresAt})
+	key, value, err := o.issue(ctx, cluster, consumer.Name, newKey{
+		expiresAt: request.Body.ExpiresAt, environment: v1alpha1.EnvironmentName(environment),
+	})
 	if err != nil {
 		o.undo(ctx, cluster, consumer)
 		return nil, err

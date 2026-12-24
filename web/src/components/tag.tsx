@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { cn } from "cn";
 
 const tones = {
+  neutral: "border-border bg-transparent text-text-2",
   pending: "border-transparent bg-primary-soft text-primary",
   caution: "border-transparent bg-warning-soft text-warning",
 };

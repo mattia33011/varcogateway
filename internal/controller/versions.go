@@ -325,7 +325,7 @@ func (r *reconciler) holdPrevious(ctx context.Context, api *v1alpha1.Api, p prio
 			"api", api.Name, "route", p.route.Name)
 		return err == nil && gone, err
 	}
-	keys, err := r.keysOf(ctx, api)
+	keys, err := r.keysOf(ctx, api, &p.address)
 	if err != nil {
 		return false, err
 	}

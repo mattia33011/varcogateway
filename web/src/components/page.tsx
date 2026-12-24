@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 /** A page: its name, what it is about in a sentence, then the content. */
 export function Page({
   title,
+  mark,
   description,
   actions,
   above,
@@ -13,6 +14,8 @@ export function Page({
   children,
 }: {
   title: string;
+  /** A short tag under the title. */
+  mark?: ReactNode;
   /** Over the title, such as the way back. */
   above?: ReactNode;
   description?: ReactNode;
@@ -36,6 +39,7 @@ export function Page({
             >
               {title}
             </Title>
+            {mark && <div className="flex">{mark}</div>}
             {description && (
               <p className="max-w-[60ch] text-lg leading-normal text-pretty text-text-2">
                 {description}

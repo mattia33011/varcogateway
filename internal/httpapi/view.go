@@ -95,6 +95,8 @@ func (o operations) summary(api *v1alpha1.Api, all []v1alpha1.Api) ApiSummary {
 		PreviousAddress: toAddress(api.Status.PreviousAddress),
 		AccessCount:     len(api.Spec.Access),
 		Warnings:        toReasons(warnings(api, all)),
+		Environment:     optional(o.environmentOf(shownExposure(api))),
+		PromotedFrom:    o.promotedFrom(api, all),
 		Reason:          toReasonPointer(state.reason),
 	}
 	if state.state != "" {
@@ -113,6 +115,7 @@ func (o operations) detail(api *v1alpha1.Api, all []v1alpha1.Api, keys []v1alpha
 		Name: s.Name, Deployed: s.Deployed, Status: s.Status, Reason: s.Reason,
 		PendingChanges: s.PendingChanges, Address: s.Address, Protection: s.Protection,
 		PreviousAddress: s.PreviousAddress, Backend: s.Backend, RateLimit: s.RateLimit, AccessCount: s.AccessCount, Warnings: s.Warnings,
+		Environment: s.Environment, PromotedFrom: s.PromotedFrom, Promotion: o.promotion(api, all),
 		BackendDown: s.BackendDown, CertificateExpiring: s.CertificateExpiring,
 		Draft:          toSpec(api.Spec.Draft),
 		DraftRevision:  fingerprint(api.Spec.Draft),
@@ -150,10 +153,11 @@ func (o operations) accesses(api *v1alpha1.Api, keys []v1alpha1.Key) []Access {
 		reported[s.ConsumerName] = s
 	}
 	out := []Access{}
+	environment := o.environmentOf(shownExposure(api))
 	add := func(consumer v1alpha1.ConsumerName, state v1alpha1.AccessState, why *v1alpha1.Reason) {
 		out = append(out, Access{
 			ConsumerName: string(consumer), Status: AccessStatus(state), Reason: toReasonPointer(why),
-			Keys: o.keysOf(consumer, state, keys),
+			Keys: o.keysOf(consumer, state, opening(keys, environment)),
 		})
 	}
 	for _, a := range api.Spec.Access {
@@ -179,6 +183,11 @@ func (o operations) accesses(api *v1alpha1.Api, keys []v1alpha1.Key) []Access {
 		}
 	}
 	return out
+}
+
+// opening leaves out the Keys of other environments, which the API never has.
+func opening(keys []v1alpha1.Key, environment string) []v1alpha1.Key {
+	return slices.DeleteFunc(slices.Clone(keys), func(k v1alpha1.Key) bool { return !k.Opens(environment) })
 }
 
 // ownKeys returns the Keys of a Consumer, oldest first.
@@ -228,7 +237,7 @@ func (o operations) keyItem(k v1alpha1.Key, own []v1alpha1.Key) Key {
 	out := Key{
 		Id: k.Name, Prefix: k.Spec.Prefix, CreatedAt: k.CreationTimestamp.UTC(),
 		Note: optional(k.Spec.Note), CreatedBy: optional(k.Spec.CreatedBy),
-		Status: KeyStatusWaiting,
+		Status: KeyStatusWaiting, Environment: optional(string(k.Spec.Environment)),
 	}
 	if by := replacementOf(k, own); by != nil {
 		out.ReplacedBy = &KeyReplacement{Id: by.Name, Prefix: by.Spec.Prefix, CreatedAt: by.CreationTimestamp.UTC()}

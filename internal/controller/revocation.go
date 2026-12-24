@@ -123,7 +123,7 @@ func (r *reconciler) routeInEffect(ctx context.Context, api *v1alpha1.Api, route
 		}
 		address = &found
 	}
-	keys, err := r.keysOf(ctx, api)
+	keys, err := r.keysOf(ctx, api, address)
 	if err != nil {
 		return false, err
 	}

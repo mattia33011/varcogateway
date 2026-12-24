@@ -564,6 +564,39 @@ paths:
         "422": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /apis/{apiName}/promote:
+    parameters:
+      - $ref: "#/components/parameters/ApiName"
+    post:
+      tags: [apis]
+      operationId: promoteApi
+      summary: Write what is deployed to the draft of an API of the next environment
+      description: |
+        Needs `apis.create`, and `apis.update` for an API that exists. Copies
+        path prefix, protection, rate limit, timeout and rewrite prefix from
+        the deployed settings, never from pending changes, and makes the target
+        follow this API. The host, the backend, the browser origins and the
+        accesses of the target stay as they are: a new one has no backend, no
+        origin and no access. Nothing is deployed. `409 notPromotable` unless
+        the API is `ready` and there is a next environment, `409
+        revisionMismatch` if either side changed since it was read.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PromoteRequest" }
+      responses:
+        "200":
+          description: The API of the next environment, with its new draft.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Api" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /apis/{apiName}/test-request:
     parameters:
       - $ref: "#/components/parameters/ApiName"
@@ -791,7 +824,8 @@ paths:
         last. If a step fails, what was created is removed, and nothing else.
         An existing consumer name answers `409`: grant access instead. So does
         a name that an access or a key still refers to, and one that is being
-        deleted. If the process stops between the steps, a consumer or a key
+        deleted. With environments the key is for that of the API, which needs
+        a Gateway first. If the process stops between the steps, a consumer or a key
         without access stays: it accepts nothing, and the history entries stay
         unconfirmed.
       requestBody:
@@ -938,6 +972,10 @@ paths:
               properties:
                 note: { type: string, maxLength: 200 }
                 expiresAt: { $ref: "#/components/schemas/KeyExpiry" }
+                environment:
+                  description: Required when the configuration has environments.
+                  allOf:
+                    - $ref: "#/components/schemas/Environment"
       responses:
         "201": { $ref: "#/components/responses/KeyCreated" }
         "403": { $ref: "#/components/responses/Problem" }
@@ -1022,6 +1060,12 @@ paths:
               properties:
                 note: { type: string, maxLength: 200 }
                 expiresAt: { $ref: "#/components/schemas/KeyExpiry" }
+                environment:
+                  description: |
+                    Only for a key of every environment, to give the new one a
+                    single environment. Otherwise the new key has that of the old.
+                  allOf:
+                    - $ref: "#/components/schemas/Environment"
                 oldExpiresAt:
                   description: |
                     When the old key stops working. Absent: when it is revoked,
@@ -1146,7 +1190,7 @@ components:
 
     Me:
       type: object
-      required: [user, groups, canEnter, level, actions]
+      required: [user, groups, canEnter, level, actions, version]
       properties:
         user:
           type: string
@@ -1162,9 +1206,30 @@ components:
           description: |
             The longest life of a key made in the panel. With it every key needs
             an expiry. Absent means no maximum.
+        version:
+          type: string
+          description: Of Varco, without the v. `dev` for a build that is not a release.
+        update:
+          $ref: "#/components/schemas/Update"
+        environments:
+          type: array
+          description: |
+            In the order of promotion. Absent when the configuration has none.
+            With them every new key needs one.
+          items: { $ref: "#/components/schemas/Environment" }
         actions:
           type: array
           items: { $ref: "#/components/schemas/Action" }
+
+    Update:
+      type: object
+      description: |
+        A release newer than the running one, for who can enter as an operator.
+        Absent when there is none, or it is not known.
+      required: [version, url]
+      properties:
+        version: { type: string }
+        url: { type: string, description: The page of the release. }
 
     Level:
       type: string
@@ -1217,6 +1282,7 @@ components:
             How many replicas of the proxy are ready, at the last check. With
             `rateLimitPerReplica`, a rate limit lets through up to this many times its
             requests in total. Absent when Varco cannot tell, or when no limit depends on it.
+        environment: { $ref: "#/components/schemas/Environment" }
         hosts:
           type: array
           items:
@@ -1429,6 +1495,11 @@ components:
           description: Deployed value, or the draft one if not deployed.
           allOf:
             - $ref: "#/components/schemas/Protection"
+        environment:
+          description: That of the Gateway. Absent without environments, or without a Gateway.
+          allOf:
+            - $ref: "#/components/schemas/Environment"
+        promotedFrom: { $ref: "#/components/schemas/PromotedFrom" }
         previousAddress:
           description: |
             Address of the previous version, present while it still answers
@@ -1739,6 +1810,7 @@ components:
               type: array
               description: What is missing or prevents deploying the draft.
               items: { $ref: "#/components/schemas/Reason" }
+            promotion: { $ref: "#/components/schemas/Promotion" }
 
     AccessStatus:
       type: string
@@ -1782,6 +1854,7 @@ components:
             required: [apiName, status]
             properties:
               apiName: { $ref: "#/components/schemas/Name" }
+              environment: { $ref: "#/components/schemas/Environment" }
               status: { $ref: "#/components/schemas/AccessStatus" }
               reason: { $ref: "#/components/schemas/Reason" }
 
@@ -1807,6 +1880,104 @@ components:
             True when less than a sixth of its life is left, and at most 14 days.
             Never for a key that was replaced: its end is expected.
         replacedBy: { $ref: "#/components/schemas/KeyReplacement" }
+        environment: { $ref: "#/components/schemas/KeyEnvironment" }
+
+    Environment:
+      type: string
+      description: The name of an environment of the configuration.
+      example: staging
+      pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+      maxLength: 63
+
+    KeyEnvironment:
+      description: |
+        The only environment whose APIs accept the key. Absent when those of
+        every environment do, as for a key made before there were environments.
+      allOf:
+        - $ref: "#/components/schemas/Environment"
+
+    PromotedField:
+      type: string
+      description: |
+        A setting that a promotion copies. The host, the backend, the browser
+        origins and the accesses belong to each environment, and keys are never
+        copied.
+      enum: [pathPrefix, rewritePrefix, protection, rateLimit, timeoutSeconds]
+
+    PromotedFrom:
+      type: object
+      description: |
+        The API of the environment before that this one follows, and the settings
+        in which what runs there differs from what runs here, or from the draft
+        while this one is not deployed.
+      required: [apiName, exists, deployed, differences]
+      properties:
+        apiName: { $ref: "#/components/schemas/Name" }
+        environment: { $ref: "#/components/schemas/Environment" }
+        exists: { type: boolean }
+        deployed:
+          type: boolean
+          description: Without it there is nothing to compare, and no difference is listed.
+        differences:
+          type: array
+          items: { $ref: "#/components/schemas/PromotedField" }
+
+    PromotionTarget:
+      type: object
+      description: An API of the next environment that a promotion can write.
+      required: [apiName, linked, deployed, draftRevision, differences, draftDifferences]
+      properties:
+        apiName: { $ref: "#/components/schemas/Name" }
+        linked:
+          type: boolean
+          description: |
+            True for the one that follows this API already. The others can be
+            made to follow it.
+        deployed: { type: boolean }
+        draftRevision: { type: string }
+        differences:
+          type: array
+          description: Between what is deployed here and what runs there.
+          items: { $ref: "#/components/schemas/PromotedField" }
+        draftDifferences:
+          type: array
+          description: Between what is deployed here and its draft, which a promotion writes.
+          items: { $ref: "#/components/schemas/PromotedField" }
+
+    Promotion:
+      type: object
+      description: |
+        Where the API can be promoted. Present for an API of an environment
+        that has a next one.
+      required: [environment, targets]
+      properties:
+        environment: { $ref: "#/components/schemas/Environment" }
+        sourceRevision:
+          type: string
+          description: Of what is deployed. Absent when the API cannot be promoted now.
+        blocked:
+          type: string
+          description: Why it cannot be promoted now.
+        targets:
+          type: array
+          description: The linked one first, alone when there is one.
+          items: { $ref: "#/components/schemas/PromotionTarget" }
+
+    PromoteRequest:
+      type: object
+      required: [name, sourceRevision]
+      properties:
+        name: { $ref: "#/components/schemas/Name" }
+        sourceRevision:
+          type: string
+          description: Of the deployed settings that were seen, from `promotion`.
+        targetRevision:
+          type: string
+          description: |
+            The draft revision of the API to write, which exists. Absent to
+            create one, with `gateway` and `host`.
+        gateway: { $ref: "#/components/schemas/GatewayRef" }
+        host: { type: string, maxLength: 253 }
 
     KeyReplacement:
       type: object
@@ -1880,6 +2051,7 @@ components:
         expiresAt: { $ref: "#/components/schemas/KeyExpiry" }
         expiringSoon: { type: boolean }
         replacedBy: { $ref: "#/components/schemas/KeyReplacement" }
+        environment: { $ref: "#/components/schemas/KeyEnvironment" }
 
     RequestState:
       type: string
@@ -2014,6 +2186,7 @@ components:
           example: "https://api.example.com/orders"
         protection: { $ref: "#/components/schemas/Protection" }
         rateLimit: { $ref: "#/components/schemas/RateLimit" }
+        environment: { $ref: "#/components/schemas/Environment" }
         requestable: { type: boolean }
         notRequestable:
           description: Present exactly when `requestable` is false.
@@ -2032,6 +2205,7 @@ components:
       properties:
         apiName: { $ref: "#/components/schemas/Name" }
         status: { $ref: "#/components/schemas/AccessStatus" }
+        environment: { $ref: "#/components/schemas/Environment" }
 
     Application:
       type: object
@@ -2142,6 +2316,7 @@ components:
             - testInProgress
             - recordingRefused
             - keyReplaced
+            - notPromotable
             - validationFailed
             - deployBlocked
             - clusterUnavailable
@@ -2187,6 +2362,7 @@ components:
             - api.discardChanges
             - api.delete
             - api.duplicate
+            - api.promote
             - api.test
             - api.startRecording
             - api.stopRecording
@@ -2209,7 +2385,7 @@ components:
           type: string
           description: |
             The Consumer of an access or of a key; for `api.duplicate`, the API
-            that was copied. Absent for the others.
+            that was copied; for `api.promote`, the API it was promoted from. Absent for the others.
         method:
           type: string
           description: Of a test request.

@@ -71,6 +71,13 @@ spec:
                   panel.
                 maxLength: 1024
                 type: string
+              environment:
+                description: |-
+                  Environment is the only environment whose APIs accept the key. Absent means
+                  that those of every environment do.
+                maxLength: 63
+                pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                type: string
               expiresAt:
                 description: |-
                   ExpiresAt is when the key stops being accepted. It can be added or brought
@@ -115,6 +122,9 @@ spec:
             - message: a key cannot be changed
               rule: has(self.replaces) == has(oldSelf.replaces) && (!has(self.replaces)
                 || self.replaces == oldSelf.replaces)
+            - message: a key cannot be changed
+              rule: has(self.environment) == has(oldSelf.environment) && (!has(self.environment)
+                || self.environment == oldSelf.environment)
             - message: the expiry of a key can only be brought forward
               rule: '!has(oldSelf.expiresAt) || (has(self.expiresAt) && self.expiresAt
                 <= oldSelf.expiresAt)'

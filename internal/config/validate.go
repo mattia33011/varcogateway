@@ -265,6 +265,18 @@ func reachesSystemNames(prefix string) bool {
 func (c *Config) validateGatewayClasses(p *problems) {
 	classes := map[string]bool{}
 	gateways := map[string]bool{}
+	// Whether each environment has a Gateway.
+	environments := map[string]bool{}
+	for i, name := range c.Environments {
+		field := fmt.Sprintf("environments[%d]", i)
+		if p.required(field, name) && !dnsLabel.MatchString(name) {
+			p.add(field, "%q must be lowercase letters, digits and dashes, at most 63 characters", name)
+		}
+		if _, twice := environments[name]; twice {
+			p.add(field, "%q is listed twice", name)
+		}
+		environments[name] = false
+	}
 	for i, class := range c.GatewayClasses {
 		field := fmt.Sprintf("gatewayClasses[%d]", i)
 		p.resourceName(field+".name", class.Name)
@@ -285,6 +297,20 @@ func (c *Config) validateGatewayClasses(p *problems) {
 			}
 			gateways[key] = true
 			validateGateway(p, gwField, class.Driver, gw)
+			_, known := environments[gw.Environment]
+			switch {
+			case len(environments) == 0 && gw.Environment != "":
+				p.add(gwField+".environment", "only used with environments")
+			case len(environments) > 0 && p.required(gwField+".environment", gw.Environment) && !known:
+				p.add(gwField+".environment", "%q is not one of environments", gw.Environment)
+			case known:
+				environments[gw.Environment] = true
+			}
+		}
+	}
+	for i, name := range c.Environments {
+		if name != "" && !environments[name] {
+			p.add(fmt.Sprintf("environments[%d]", i), "no Gateway belongs to %q", name)
 		}
 	}
 }

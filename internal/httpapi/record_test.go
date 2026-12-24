@@ -151,6 +151,7 @@ var wantEntries = map[string][]string{
 		"access.grant api name=orders related=shop",
 	},
 	"duplicateApi":    {"api.duplicate api name=orders-v2 related=orders"},
+	"promoteApi":      {"api.promote api name=orders-prod related=orders"},
 	"sendTestRequest": {"api.test api name=orders related="},
 	"startRecording":  {"api.startRecording api name=orders related="},
 	"stopRecording":   {"api.stopRecording api name=orders related="},

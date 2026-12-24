@@ -18,6 +18,7 @@ import (
 	"github.com/mattia33011/varcogateway/internal/live"
 	"github.com/mattia33011/varcogateway/internal/permissions"
 	"github.com/mattia33011/varcogateway/internal/recording"
+	"github.com/mattia33011/varcogateway/internal/updates"
 )
 
 // Gateways tells what is known about the configured Gateways, as
@@ -51,11 +52,15 @@ type operations struct {
 	defaultKeyLimit   int
 	// keyMaxLifetimeDays is zero without a maximum.
 	keyMaxLifetimeDays int
-	sender             Sender
-	traffic            TrafficReader
-	live               *live.Hub
-	recorder           *recording.Recorder
-	now                func() time.Time
+	// environments are in the order of promotion.
+	environments []string
+	version      string
+	updates      *updates.Checker
+	sender       Sender
+	traffic      TrafficReader
+	live         *live.Hub
+	recorder     *recording.Recorder
+	now          func() time.Time
 	// testing holds who has a test request in flight.
 	testing *sync.Map
 	// requests serialises the checks and the writes that depend on the other
@@ -81,7 +86,8 @@ func newOperations(o Options) operations {
 		permissions: o.Permissions, cluster: o.Cluster, history: o.History, namespace: o.Namespace,
 		backendNamespaces: o.BackendNamespaces, gateways: o.Gateways, controller: o.Controller,
 		logger: o.Logger, maxPending: o.MaxPendingRequests, defaultKeyLimit: o.DefaultKeyLimit,
-		keyMaxLifetimeDays: o.KeyMaxLifetimeDays, sender: o.Sender, traffic: o.Traffic, now: o.Now,
+		keyMaxLifetimeDays: o.KeyMaxLifetimeDays, environments: o.Environments,
+		version: o.Version, updates: o.Updates, sender: o.Sender, traffic: o.Traffic, now: o.Now,
 		live: o.Live, recorder: o.Recorder,
 		requests: &sync.Mutex{}, keys: &sync.Mutex{}, testing: &sync.Map{},
 	}

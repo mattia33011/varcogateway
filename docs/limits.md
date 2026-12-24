@@ -26,6 +26,11 @@ takes effect in the time of a revocation, some seconds after the moment. `config
 a Key made with `kubectl` can have any expiry, or none. The Kubernetes API refuses to postpone or remove the
 expiry of a Key, whoever asks.
 
+With environments, Varco gives each route only the hashes of the Keys of its environment, so the Gateway of
+production refuses a Key of staging. A Key made with `kubectl` without `spec.environment` opens every
+environment: only the panel asks for one. The Kubernetes API refuses to change it later. An API moved to a
+Gateway of another environment is opened by the Keys of the new one.
+
 Varco does not know which Key a request used, so it cannot say whether an old Key is still in use.
 
 ## Test requests
@@ -77,6 +82,18 @@ A recording is an access log of the Gateway, sent to Varco over OTLP by a policy
 The panel listens to the server on a connection that stays open (`GET /api/v1/changes`, server-sent events). A proxy in front of Varco
 that holds back or cuts long answers makes it slower to notice: the panel then reads again by itself, as it did
 before.
+
+## Version of Varco
+
+The panel shows its version at the bottom left. Once a day Varco asks `ghcr.io` for the versions of its chart,
+and tells Operators when a newer one exists. The request names only the chart: it says nothing about the
+installation, not even its version. `ghcr.io` sees the address it comes from, as when an image is pulled.
+Without Internet nothing is shown. `config.updates.check: false` turns it off. Varco never updates itself.
+
+## Environments
+
+A promotion copies settings between two Gateways of one cluster, managed by one Varco. It does not go from
+one cluster to another. An API follows one other API at most.
 
 ## History
 

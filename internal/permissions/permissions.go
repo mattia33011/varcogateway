@@ -155,8 +155,10 @@ var operations = map[string]operation{
 	"approveRequest":     {action: RequestsDecide},
 	"rejectRequest":      {action: RequestsDecide},
 
-	"createApi":       {action: ApisCreate},
-	"duplicateApi":    {action: ApisCreate},
+	"createApi":    {action: ApisCreate},
+	"duplicateApi": {action: ApisCreate},
+	// Writing an API that exists also takes ApisUpdate, which the operation checks.
+	"promoteApi":      {action: ApisCreate},
 	"sendTestRequest": {action: ApisTest},
 	// The recorded calls hold what the callers sent: reading is not enough.
 	"getRecording":    {action: ApisTest},

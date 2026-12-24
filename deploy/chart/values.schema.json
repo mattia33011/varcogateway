@@ -47,6 +47,7 @@
       "properties": {
         "namespace": {"$ref": "#/definitions/namespace"},
         "name": {"$ref": "#/definitions/resourceName"},
+        "environment": {"$ref": "#/definitions/namespace", "description": "One of config.environments."},
         "probeAddress": {"type": "string", "pattern": "^[A-Za-z0-9.:-]+$", "description": "A host name or address, without scheme or port."},
         "probePort": {"type": "integer", "minimum": 0, "maximum": 65535},
         "hosts": {"type": "array", "items": {"$ref": "#/definitions/host"}}
@@ -128,6 +129,13 @@
             "maxLifetimeDays": {"type": "integer", "minimum": 0}
           }
         },
+        "updates": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "check": {"type": "boolean"}
+          }
+        },
         "permissions": {
           "type": "object",
           "additionalProperties": false,
@@ -144,6 +152,12 @@
             "tokenFile": {"type": "string", "pattern": "^(/([^/]+/)+[^/]+)?$"},
             "caBundle": {"type": "string"}
           }
+        },
+        "environments": {
+          "type": "array",
+          "uniqueItems": true,
+          "description": "In the order of promotion. Every Gateway then needs an environment.",
+          "items": {"$ref": "#/definitions/namespace"}
         },
         "gatewayClasses": {"type": "array", "items": {"$ref": "#/definitions/gatewayClass"}}
       }

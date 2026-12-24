@@ -46,6 +46,7 @@ const (
 	APIDiscardChanges Action = "api.discardChanges"
 	APIDelete         Action = "api.delete"
 	APIDuplicate      Action = "api.duplicate"
+	APIPromote        Action = "api.promote"
 	APITest           Action = "api.test"
 	APIStartRecording Action = "api.startRecording"
 	APIStopRecording  Action = "api.stopRecording"
@@ -78,7 +79,7 @@ const (
 var resourceTypes = map[Action]string{
 	SessionLogin: typeSession, SessionLogout: typeSession,
 	APICreate: typeAPI, APISaveDraft: typeAPI, APIDeploy: typeAPI, APIWithdraw: typeAPI,
-	APIDiscardChanges: typeAPI, APIDelete: typeAPI, APIDuplicate: typeAPI, APITest: typeAPI,
+	APIDiscardChanges: typeAPI, APIDelete: typeAPI, APIDuplicate: typeAPI, APIPromote: typeAPI, APITest: typeAPI,
 	APIStartRecording: typeAPI, APIStopRecording: typeAPI,
 	AccessGrant: typeAPI, AccessRemove: typeAPI,
 	ConsumerCreate: typeConsumer, ConsumerUpdate: typeConsumer, ConsumerDelete: typeConsumer,
@@ -107,7 +108,7 @@ type Event struct {
 	// created, which Client names when writing it.
 	Name string
 	// Related names the consumer of an access or of a key, or the API that was
-	// duplicated.
+	// duplicated or promoted.
 	Related string
 	// Method is that of a test request.
 	Method string

@@ -25,6 +25,9 @@ The Gateways, the hosts and the namespaces of the Backends that are allowed are 
 APIs show values that work. If you cannot tell, ask the user instead of guessing: a value that is not allowed puts the
 API in error at the deploy.
 
+With `environments` in the configuration, an API is in the environment of its Gateway. `spec.promotedFrom` names the API
+of the environment before that it follows; the panel writes it at a promotion.
+
 Optional fields of `draft`:
 
 | Field | Value |

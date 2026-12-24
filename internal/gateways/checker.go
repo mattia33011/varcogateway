@@ -31,7 +31,9 @@ type Gateway struct {
 	Class string
 	// Driver is the configured name of the driver.
 	Driver string
-	Hosts  []config.Host
+	// Environment is the one the Gateway belongs to, empty without environments.
+	Environment string
+	Hosts       []config.Host
 	// ProbeAddress is the host name, from the configuration, that a request
 	// without a key is sent to: the only address Varco ever probes.
 	ProbeAddress string
@@ -89,7 +91,7 @@ func NewChecker(o Options) *Checker {
 		for _, configured := range class.Gateways {
 			g := Gateway{
 				Namespace: configured.Namespace, Name: configured.Name,
-				Class: class.Name, Driver: class.Driver, Hosts: slices.Clone(configured.Hosts),
+				Class: class.Name, Driver: class.Driver, Environment: configured.Environment, Hosts: slices.Clone(configured.Hosts),
 				ProbeAddress: configured.ProbeAddress, ProbePort: configured.ProbePort,
 				Capabilities: driver.Capabilities{RateLimitUnits: []v1alpha1.RateLimitUnit{}},
 				Reason:       unavailableBecause("The Gateway has not been checked yet."),

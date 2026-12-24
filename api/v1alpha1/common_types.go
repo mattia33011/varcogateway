@@ -17,6 +17,13 @@ const AnnotationDeployRequest = "varcogateway.dev/deploy-request"
 // +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`
 type ConsumerName string
 
+// EnvironmentName is the name of an environment of the configuration, such as
+// `staging`.
+//
+// +kubebuilder:validation:MaxLength=63
+// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`
+type EnvironmentName string
+
 // ReasonCode is the stable code of a reason, as listed in the contract.
 //
 // +kubebuilder:validation:Enum=incomplete;invalidResource;notDeployed;noDeployedApi;apiPublic;waitingForController;gatewayUnavailable;gatewayUnreachable;certificateInvalid;hostNotAllowed;backendNamespaceNotAllowed;backendNotFound;referenceGrantMissing;capabilityUnsupported;addressConflict;hostInUse;foreignPolicy;policyRejected;policyPartiallyValid;probeFailed;publicSubpath;apiUnavailable;nameInUse;apiNotRequestable

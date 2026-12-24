@@ -21,6 +21,7 @@ import {
   type WireKind,
 } from "@/components/gate";
 import { Page } from "@/components/page";
+import { Tag } from "@/components/tag";
 
 type Api = Schemas["CatalogApi"];
 
@@ -79,7 +80,12 @@ function CatalogPath({ api }: { api: Api }) {
 export function CatalogDetail({ api, above }: { api: Api; above: ReactNode }) {
   const open = api.protection === "public";
   return (
-    <Page title={api.name} above={above} description={sentenceOf(api)}>
+    <Page
+      title={api.name}
+      above={above}
+      mark={api.environment && <Tag tone="neutral">{api.environment}</Tag>}
+      description={sentenceOf(api)}
+    >
       <CatalogPath api={api} />
       {canCall(api) && (
         <section className="flex flex-col gap-3">

@@ -151,7 +151,13 @@ export function accessHandlers(
     for (const api of state.apis) {
       for (const access of api.access) {
         if (access.consumerName === consumer.name) {
-          access.keys = consumer.keys;
+          // Its Keys, but for those of other environments.
+          access.keys = consumer.keys.some(({ environment }) => environment)
+            ? consumer.keys.filter(
+                ({ environment }) =>
+                  !environment || environment === api.environment,
+              )
+            : consumer.keys;
         }
       }
       api.accessCount = api.access.filter(
@@ -194,7 +200,11 @@ export function accessHandlers(
 
   function issue(
     consumer: Consumer,
-    { note, expiresAt }: { note?: string; expiresAt?: string } = {},
+    {
+      note,
+      expiresAt,
+      environment,
+    }: { note?: string; expiresAt?: string; environment?: string } = {},
     replaced?: string,
   ) {
     const value = `vk_${random(64, alphabet)}`;
@@ -204,6 +214,7 @@ export function accessHandlers(
       ...(note && { note }),
       createdAt: new Date().toISOString(),
       createdBy: state.me.user,
+      ...(environment && { environment }),
       ...(expiresAt && { expiresAt }),
       status: "waiting",
     };
@@ -220,6 +231,18 @@ export function accessHandlers(
   const badExpiry = (field: string, message: string) =>
     problem(422, "validationFailed", "The expiry is not valid.", {
       errors: [{ field, message }],
+    });
+
+  /** Whether a Key can be made for this environment. */
+  function environmentFits(environment: string | undefined) {
+    const known = state.me.environments;
+    return known ? known.includes(environment ?? "") : !environment;
+  }
+  const badEnvironment = () =>
+    problem(422, "validationFailed", "The environment is not valid.", {
+      errors: [
+        { field: "environment", message: "Must be one of the environments." },
+      ],
     });
 
   /** Why a Key cannot be made with this end. */
@@ -377,7 +400,10 @@ export function accessHandlers(
       };
       state.consumers.push(consumer);
       record("consumer.create", "consumer", name);
-      const made = issue(consumer, { ...(expiresAt && { expiresAt }) });
+      const made = issue(consumer, {
+        ...(expiresAt && { expiresAt }),
+        ...(api.environment && { environment: api.environment }),
+      });
       grant(api, consumer);
       return response.untyped(created(consumer, made));
     }),
@@ -445,12 +471,16 @@ export function accessHandlers(
         if (full) {
           return response.untyped(full);
         }
-        const { note, expiresAt } = (await request
+        const { note, expiresAt, environment } = (await request
           .json()
           .catch(() => ({}))) as {
           note?: string;
           expiresAt?: string;
+          environment?: string;
         };
+        if (!environmentFits(environment)) {
+          return response.untyped(badEnvironment());
+        }
         const badEnd = expiryRefused(expiresAt);
         if (badEnd) {
           return response.untyped(badEnd);
@@ -469,6 +499,7 @@ export function accessHandlers(
             issue(consumer, {
               ...(note && { note }),
               ...(expiresAt && { expiresAt }),
+              ...(environment && { environment }),
             }),
           ),
         );
@@ -519,7 +550,8 @@ export function accessHandlers(
         if (!consumer || !old) {
           return response.untyped(notFound());
         }
-        const { note, expiresAt, oldExpiresAt } = await request.json();
+        const { note, expiresAt, oldExpiresAt, environment } =
+          await request.json();
         const badEnd = expiryRefused(expiresAt);
         if (badEnd) {
           return response.untyped(badEnd);
@@ -539,7 +571,13 @@ export function accessHandlers(
         }
         const { key, value } = issue(
           consumer,
-          { ...(note && { note }), ...(expiresAt && { expiresAt }) },
+          {
+            ...(note && { note }),
+            ...(expiresAt && { expiresAt }),
+            ...((old.environment ?? environment) && {
+              environment: old.environment ?? environment!,
+            }),
+          },
           old.id,
         );
         old.replacedBy = {

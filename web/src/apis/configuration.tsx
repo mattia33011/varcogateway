@@ -293,7 +293,7 @@ function Address({ form, gateways }: { form: Fields; gateways: Gateways }) {
           onChange={chooseGateway}
           options={gateways.map((gateway) => ({
             value: gatewayKey(gateway),
-            label: `${gatewayKey(gateway)}${gateway.available ? "" : " (unavailable)"}`,
+            label: `${gatewayKey(gateway)}${gateway.environment ? `, ${gateway.environment}` : ""}${gateway.available ? "" : " (unavailable)"}`,
           }))}
         />
         <Choice
