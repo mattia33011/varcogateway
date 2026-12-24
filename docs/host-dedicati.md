@@ -9,10 +9,12 @@ Ogni host elencato nella configurazione (`gatewayClasses[].gateways[].hosts`) de
 Prima di creare il `ListenerSet` di un host, Varco rifiuta il Deploy (`hostInUse`, con il nome della risorsa) se sullo stesso `Gateway` trova:
 
 - un listener, del `Gateway` o di un `ListenerSet` altrui ammesso, con esattamente quel nome, su qualunque porta;
-- sulla porta 80, una `HTTPRoute` o `GRPCRoute` che può rispondere su quell'host: lo nomina, lo comprende con un nome jolly, oppure **non dichiara host** ed è attaccata a un listener senza nome o con un jolly che lo comprende;
+- sulla porta che Varco prende, cioè la 80 per un host con `protocol: HTTP` e la 443 per uno con `protocol: HTTPS`, una `HTTPRoute` o `GRPCRoute` che può rispondere su quell'host: lo nomina, lo comprende con un nome jolly, oppure **non dichiara host** ed è attaccata a un listener senza nome o con un jolly che lo comprende;
 - su altre porte, una rotta che nomina esattamente quell'host.
 
-Una rotta generica senza `hostnames` (per esempio un reindirizzamento o una pagina di cortesia su tutto il `Gateway`) blocca quindi ogni host: va ristretta con `hostnames`, oppure legata con `sectionName` a un listener che non comprende gli host di Varco.
+Per un host `HTTPS`, quindi, un reindirizzamento generico da HTTP sulla porta 80 non è d'intralcio: su quella porta Varco non prende nulla, e il reindirizzamento continua a rispondere.
+
+Una rotta generica senza `hostnames` (per esempio una pagina di cortesia su tutto il `Gateway`) blocca quindi ogni host sulla cui porta risponde: va ristretta con `hostnames`, oppure legata con `sectionName` a un listener che non comprende gli host di Varco.
 
 Conta ciò che le risorse dichiarano, nei namespace che i listener ammettono, anche se l'implementazione non le ha accettate.
 

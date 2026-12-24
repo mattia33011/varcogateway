@@ -129,6 +129,51 @@ type RateLimit struct {
 	Unit     RateLimitUnit `json:"unit"`
 }
 
+// CORSOrigin is an origin as browsers send it, or `*` for all of them.
+//
+// +kubebuilder:validation:MaxLength=253
+// +kubebuilder:validation:Pattern=`^(\*|https?://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?)$`
+type CORSOrigin string
+
+// CORSMethod is a method that a browser may be allowed to use.
+//
+// +kubebuilder:validation:Enum=GET;HEAD;POST;PUT;PATCH;DELETE;OPTIONS
+type CORSMethod string
+
+// CORSHeader is the name of a header, or `*` for all of them.
+//
+// +kubebuilder:validation:MinLength=1
+// +kubebuilder:validation:MaxLength=256
+// +kubebuilder:validation:Pattern=`^[A-Za-z0-9!#$%&'*+.^_|~-]+$`
+type CORSHeader string
+
+// CORS lets web pages of other origins call an API from the browser: the
+// Gateway answers the preflight by itself, before it asks for a Key, and adds the
+// headers that let the page read the answers. It opens nothing: the request that
+// follows needs its Key.
+type CORS struct {
+	// +listType=set
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=64
+	// +kubebuilder:validation:XValidation:rule="!self.exists(o, o == '*') || self.size() == 1",message="* allows every origin: it must be alone"
+	AllowedOrigins []CORSOrigin `json:"allowedOrigins"`
+	// AllowedMethods, when absent, are all those of the enumeration.
+	//
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=7
+	// +optional
+	AllowedMethods []CORSMethod `json:"allowedMethods,omitempty"`
+	// AllowedHeaders are the headers of the request, when absent Authorization
+	// and Content-Type. A Protected API always allows Authorization, which
+	// carries the Key.
+	//
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=63
+	// +kubebuilder:validation:XValidation:rule="!self.exists(h, h == '*') || self.size() == 1",message="* allows every header: it must be alone"
+	// +optional
+	AllowedHeaders []CORSHeader `json:"allowedHeaders,omitempty"`
+}
+
 // Exposure holds the settings that become active with a deploy. Only their
 // format is validated here: completeness, conflicts and what the configuration
 // allows are checked at deploy and by the controller.
@@ -144,6 +189,11 @@ type Exposure struct {
 	//
 	// +optional
 	RateLimit *RateLimit `json:"rateLimit,omitempty"`
+	// CORS, when absent, leaves the preflight to the backend; a Protected API
+	// refuses it, as browsers send it without the Key.
+	//
+	// +optional
+	CORS *CORS `json:"cors,omitempty"`
 	// RewritePrefix replaces the path prefix. Absent means no rewrite.
 	//
 	// +optional

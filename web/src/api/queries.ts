@@ -117,6 +117,40 @@ export const trafficQuery = (
       ),
   });
 
+export const recordingsKey = ["recordings"] as const;
+
+/** The calls recorded of an API, without headers and bodies. */
+export const recordingQuery = (apiName: string) =>
+  queryOptions({
+    queryKey: [...recordingsKey, apiName],
+    queryFn: (context) =>
+      inTime(context.signal, async (signal) =>
+        body(
+          await api.GET("/apis/{apiName}/recording", {
+            params: { path: { apiName } },
+            signal,
+          }),
+        ),
+      ),
+  });
+
+/** One recorded call. It never changes, so it is not under the key of the list. */
+export const recordedCallQuery = (apiName: string, callId: number) =>
+  queryOptions({
+    queryKey: ["recorded-call", apiName, callId],
+    staleTime: Infinity,
+    gcTime: 0,
+    queryFn: (context) =>
+      inTime(context.signal, async (signal) =>
+        body(
+          await api.GET("/apis/{apiName}/recording/calls/{callId}", {
+            params: { path: { apiName, callId } },
+            signal,
+          }),
+        ),
+      ),
+  });
+
 export const gatewaysQuery = queryOptions({
   queryKey: ["gateways"],
   queryFn: (context) =>

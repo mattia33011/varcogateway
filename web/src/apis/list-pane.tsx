@@ -6,6 +6,7 @@ import { lookOf, needsYou, selectApis } from "@/apis/list";
 import { HostCertificates } from "@/apis/notices";
 import type { useApiList } from "@/apis/use-api-list";
 import { Wrapping } from "@/components/gate";
+import { Removed } from "@/components/removed";
 import {
   ListGroup,
   ListMessage,
@@ -75,6 +76,7 @@ export function ApiListContent({
   ];
   return (
     <>
+      <Removed what="API" present={apis} />
       {outdated && (
         <ListOutdated error={failed ? error : null} onRetry={refetch} />
       )}

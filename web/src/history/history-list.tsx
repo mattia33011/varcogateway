@@ -73,6 +73,18 @@ function sentence(entry: Entry): ReactNode {
           {entry.status !== undefined && `, answered ${entry.status}`}
         </>
       );
+    case "api.startRecording":
+      return (
+        <>
+          {who} started to record the calls of {what}
+        </>
+      );
+    case "api.stopRecording":
+      return (
+        <>
+          {who} stopped recording the calls of {what}
+        </>
+      );
     case "api.saveDraft":
       return (
         <>

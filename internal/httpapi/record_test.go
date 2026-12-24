@@ -152,6 +152,8 @@ var wantEntries = map[string][]string{
 	},
 	"duplicateApi":    {"api.duplicate api name=orders-v2 related=orders"},
 	"sendTestRequest": {"api.test api name=orders related="},
+	"startRecording":  {"api.startRecording api name=orders related="},
+	"stopRecording":   {"api.stopRecording api name=orders related="},
 	"replaceKey": {
 		"key.replace key name=abc related=shop",
 		"key.create key name= related=shop",

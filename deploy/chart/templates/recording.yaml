@@ -1,0 +1,19 @@
+{{- if .Values.recording.enabled }}
+# Where the Gateways send the copies of the recorded calls. Only a path that Varco
+# makes up at every start is answered.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "varco.recordingName" . }}
+  labels:
+    {{- include "varco.labels" . | nindent 4 }}
+    app.kubernetes.io/component: recording
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "varco.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http-otlp
+      port: {{ .Values.recording.port }}
+      targetPort: recording
+{{- end }}

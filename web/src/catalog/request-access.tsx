@@ -12,6 +12,7 @@ import { refusalOfRequest } from "@/catalog/refusal";
 import { requestLabel } from "@/catalog/list";
 import { useRequestAccess } from "@/catalog/use-catalog";
 import { Box, Notice } from "@/components/box";
+import { Example } from "@/components/example";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -101,7 +102,6 @@ function RequestForm({
         <Input
           id={`${id}-application`}
           {...register("application")}
-          placeholder="checkout-web"
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
@@ -118,6 +118,7 @@ function RequestForm({
         >
           Lowercase letters, digits and hyphens, at most 63 characters. It
           becomes the name of your application, and cannot be changed later.
+          <Example>checkout-web</Example>
         </p>
       </div>
       <div className="flex flex-col gap-1.5">

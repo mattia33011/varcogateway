@@ -75,6 +75,7 @@ var required = map[string][]string{
 	"revokeKey":           {"delete keys"},
 	"listHistory":         {},
 	"updateConsumer":      {"update consumers"},
+	"streamChanges":       {},
 	"listCatalog":         {},
 	"getCatalogApi":       {},
 	"listRequests":        {},
@@ -85,6 +86,10 @@ var required = map[string][]string{
 	"rejectRequest":       {"create keys"},
 	"duplicateApi":        {"create apis"},
 	"sendTestRequest":     {"update apis"},
+	"getRecording":        {"update apis"},
+	"getRecordedCall":     {"update apis"},
+	"startRecording":      {"update apis"},
+	"stopRecording":       {"update apis"},
 	"getDeployNotes":      {},
 	"getApiTraffic":       {},
 	"replaceKey":          {"create keys"},
@@ -113,9 +118,11 @@ func contractOperations(t *testing.T) map[string]string {
 }
 
 // An operation added to the contract must declare its permission here, and one
-// that changes something cannot be declared as a read.
+// that changes something cannot be declared as a read. Reading takes no more than the
+// minimum, except for the recorded calls, which hold what the callers sent.
 func TestEveryOperationDeclaresItsPermission(t *testing.T) {
 	contract := contractOperations(t)
+	guardedReads := []string{"getRecording", "getRecordedCall"}
 	for id, method := range contract {
 		rule, ok := operations[id]
 		if !ok {
@@ -128,7 +135,7 @@ func TestEveryOperationDeclaresItsPermission(t *testing.T) {
 		if rule.anySession != (id == "getMe") {
 			t.Errorf("%s: only getMe works without the minimum permissions", id)
 		}
-		if changes := method != http.MethodGet; changes != (rule.action != "" || rule.writes) {
+		if guarded := method != http.MethodGet || slices.Contains(guardedReads, id); guarded != (rule.action != "" || rule.writes) {
 			t.Errorf("%s: method %s with action %q", id, method, rule.action)
 		}
 		if rule.action != "" && needs(rule.action) == nil {

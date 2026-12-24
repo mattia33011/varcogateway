@@ -1,8 +1,7 @@
 // Copyright Mattia Iaria
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router";
+import { useId, useRef, useState, type FormEvent } from "react";
 
 import type { Schemas } from "@/api/client";
 import { useDeleteApi } from "@/apis/use-delete-api";
@@ -24,19 +23,11 @@ import { ActionButton } from "@/session/action-button";
 /**
  * Deletes an API, after asking and naming what follows, and after the name is
  * typed. The panel only asks: the server removes the API, its draft and its
- * Accesses, and the API stays `deleting` until that is done. Then the panel
- * leaves for the list.
+ * Accesses, and the API stays `deleting` until that is done. Then the page
+ * leaves for the list, as it does whoever deleted the API.
  */
-export function DeleteApi({
-  api,
-  gone,
-}: {
-  api: Schemas["Api"];
-  /** The server no longer knows the API. */
-  gone: boolean;
-}) {
+export function DeleteApi({ api }: { api: Schemas["Api"] }) {
   const remove = useDeleteApi(api.name);
-  const navigate = useNavigate();
   const [asking, setAsking] = useState(false);
   const [typed, setTyped] = useState("");
   const inputId = useId();
@@ -44,14 +35,6 @@ export function DeleteApi({
   const opener = useRef<HTMLButtonElement>(null);
   const deleting = api.status === "deleting";
   const accesses = api.access.map(({ consumerName }) => consumerName);
-
-  // Asked for here and confirmed gone: nothing is left to look at.
-  const left = gone && remove.isSuccess;
-  useEffect(() => {
-    if (left) {
-      void navigate("/apis", { replace: true });
-    }
-  }, [left, navigate]);
 
   function close(open: boolean) {
     setAsking(open);

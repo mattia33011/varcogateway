@@ -5,15 +5,18 @@ package controller_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/controller"
+	"github.com/mattia33011/varcogateway/internal/live"
 )
 
 // start runs the controller until the test ends.
@@ -86,6 +89,35 @@ func TestRun(t *testing.T) {
 		var r gatewayv1.HTTPRoute
 		return exists(&r, controller.RouteName("orders"))() && r.UID != before
 	})
+}
+
+// The panel hears of what anybody changes in the cluster, as it happens.
+func TestRunTellsWhatChanges(t *testing.T) {
+	f := newFixture(t)
+	f.options.Live = live.NewHub()
+	panel := f.options.Live.Listen()
+	start(t, restConfig, f.options)
+	told := func(want live.Kind) func() bool {
+		return func() bool { return slices.Contains(panel.Take(), want) }
+	}
+	f.api("orders", publicExposure("/orders"))
+	eventually(t, "the new API", told(live.APIs))
+
+	consumer := &v1alpha1.Consumer{ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: "shop"}}
+	if err := kube.Create(t.Context(), consumer); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the new Consumer", told(live.Consumers))
+
+	// Once the APIs are quiet, only the deletion is left to tell of.
+	eventually(t, "quiet", func() bool {
+		time.Sleep(300 * time.Millisecond)
+		return len(panel.Take()) == 0
+	})
+	if err := kube.Delete(t.Context(), f.getAPI("orders")); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the deleted API", told(live.APIs))
 }
 
 // A cluster that cannot be reached delays the controller and nothing else, and

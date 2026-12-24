@@ -479,10 +479,10 @@ describe("deleting a Consumer", () => {
     expect(await row("web-shop")).toHaveTextContent(/Deleting$/);
   });
 
-  it("says the Consumer is gone once the server has removed it", async () => {
+  it("leaves for the list, which says why, once the server has removed it", async () => {
     mock("editor", 0);
     const user = userEvent.setup();
-    open("/consumers/web-shop");
+    const { router } = open("/consumers/web-shop");
     await user.click(
       await screen.findByRole("button", {
         name: "Delete the Consumer web-shop",
@@ -491,9 +491,10 @@ describe("deleting a Consumer", () => {
     await user.click(
       within(await dialog()).getByRole("button", { name: "Delete Consumer" }),
     );
-    expect(
-      await screen.findByRole("alert", { name: "This Consumer is gone" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/^The Consumer/)).toHaveTextContent(
+      "The Consumer web-shop was deleted.",
+    );
+    expect(router.state.location.pathname).toBe("/consumers");
   });
 
   it("asks nothing of the server when cancelled", async () => {

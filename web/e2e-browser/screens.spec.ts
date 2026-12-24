@@ -78,9 +78,7 @@ const screens: Screen[] = [
     path: "/apis/orders?tab=configuration",
     heading: "orders",
     prepare: async (page) => {
-      await page
-        .getByLabel("Path the Backend receives")
-        .selectOption("replace");
+      await page.getByRole("radio", { name: "Replace the prefix" }).click();
       await page.getByLabel("New prefix").focus();
       await page.getByLabel("New prefix").blur();
       await page.getByRole("button", { name: "Save draft" }).click();
@@ -209,6 +207,16 @@ const screens: Screen[] = [
       await page.getByRole("slider", { name: "Requests in time" }).focus();
       await page.getByText("Show as a table").click();
       await page.getByRole("slider", { name: "Requests in time" }).focus();
+    },
+  },
+  {
+    name: "recorded calls",
+    path: "/apis/orders?tab=traffic",
+    heading: "orders",
+    prepare: async (page) => {
+      await page.getByRole("button", { name: "Record calls" }).click();
+      await page.getByRole("button", { name: /201.*POST/ }).click();
+      await expect(page.getByLabel("Request, headers")).toBeVisible();
     },
   },
   // Consumers, with Keys in every state.

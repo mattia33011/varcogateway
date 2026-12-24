@@ -53,6 +53,31 @@ see an API can see its traffic. The names of the metrics are those of agentgatew
 may change them, and the panel then says that there are no metrics. The requests that Varco sends to
 check a Protected API are counted among those without a valid Key, about two a minute.
 
+## Recorded calls
+
+A recording is an access log of the Gateway, sent to Varco over OTLP by a policy that exists only meanwhile. See
+[ADR 0005](adr/0005-registrazione-delle-chiamate-su-richiesta.md).
+
+- The copies travel in plain HTTP inside the cluster, from the Gateway to Varco, bodies included. The values of the
+  secret headers do not leave the Gateway; the secret query parameters are hidden by Varco when they arrive. A secret with
+  an ordinary name, or inside a body, is not recognised. A Key of Varco (`vk_…`) is hidden wherever it is.
+- While any API of a Gateway is recorded, the proxy keeps a copy of the bodies of **all** the calls of that Gateway while they pass, up
+  to its own limit of 2 MB each. It sends only those of the recorded APIs, up to 16 KB for each body. Expect more memory
+  in use on a Gateway with many large bodies.
+- A body larger than 16 KB that is not text shows only its size, and a size above the limit of the proxy shows as that limit.
+- A Gateway takes one access log policy. If somebody else already configured one, Varco leaves it alone and refuses to record.
+- Five APIs at a time can be recorded.
+- The Gateway sends in batches and does not send again what was lost: a call may be missing. It is a tool to understand a problem, not an audit
+  log.
+- If Varco is killed, the policy stays until it starts again, but its filter has the end of the recording written in it:
+  after that nothing is sent.
+
+## Updates of the panel
+
+The panel listens to the server on a connection that stays open (`GET /api/v1/changes`, server-sent events). A proxy in front of Varco
+that holds back or cuts long answers makes it slower to notice: the panel then reads again by itself, as it did
+before.
+
 ## History
 
 The history is not a security log. It records what was done through the panel and the sign-ins, not
@@ -125,6 +150,16 @@ addresses (about 21 to 27 seconds, three runs) each address answered 200 four ti
 nothing without a Key was answered 200 or 429. Not tried: several proxy replicas, a global limit, a limit
 per Consumer, a burst, and the moments after a deploy before the Gateway has applied the limit policy (a new
 route can answer for a short time without a limit).
+
+## Calls from the browser (CORS)
+
+`cors` in the draft becomes a policy of its own on the route, `<route>-cors`, beside the one of the Keys. agentgateway
+answers the preflight before it checks the Key and the rate limit; the request that follows is checked as any other, and its
+refusals (401, 429) carry the CORS headers too, so that the page can read them. A preflight from an origin that is not
+allowed is answered 200 without CORS headers, and the browser stops there. Every `OPTIONS` request from an allowed origin is
+answered by the Gateway and does not reach the Backend. `Access-Control-Allow-Credentials` is never set: cookies are not a
+way to call an API of Varco. Browsers may remember an answer for 10 minutes. Only exact origins or `*`: no patterns. The `cors`
+capability of `GET /api/v1/gateways` tells which Gateways offer it.
 
 ## External Backends
 

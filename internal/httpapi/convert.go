@@ -68,7 +68,23 @@ func toExposure(s ApiSpec) v1alpha1.Exposure {
 			Unit:     v1alpha1.RateLimitUnit(l.Unit),
 		}
 	}
+	if c := s.Cors; c != nil {
+		e.CORS = &v1alpha1.CORS{
+			AllowedOrigins: converted[v1alpha1.CORSOrigin](c.AllowedOrigins),
+			AllowedMethods: converted[v1alpha1.CORSMethod](value(c.AllowedMethods)),
+			AllowedHeaders: converted[v1alpha1.CORSHeader](value(c.AllowedHeaders)),
+		}
+	}
 	return e
+}
+
+// converted turns a list of one kind of text into another, nil when empty.
+func converted[To, From ~string](list []From) []To {
+	var out []To
+	for _, v := range list {
+		out = append(out, To(v))
+	}
+	return out
 }
 
 // protectionOf reads a protection: anything but an explicit choice to be public
@@ -110,6 +126,15 @@ func toSpec(e v1alpha1.Exposure) ApiSpec {
 	}
 	if l := e.RateLimit; l != nil {
 		out.RateLimit = &RateLimit{Requests: int(l.Requests), Unit: RateLimitUnit(l.Unit)}
+	}
+	if c := e.CORS; c != nil {
+		out.Cors = &Cors{AllowedOrigins: converted[string](c.AllowedOrigins)}
+		if len(c.AllowedMethods) > 0 {
+			out.Cors.AllowedMethods = new(converted[CorsAllowedMethods](c.AllowedMethods))
+		}
+		if len(c.AllowedHeaders) > 0 {
+			out.Cors.AllowedHeaders = new(converted[string](c.AllowedHeaders))
+		}
 	}
 	return out
 }

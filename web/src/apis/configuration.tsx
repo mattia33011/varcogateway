@@ -8,7 +8,7 @@ import { useLocation } from "react-router";
 
 import { ApiError, type Schemas } from "@/api/client";
 import { backendServicesQuery } from "@/api/queries";
-import { backendHost, examplePaths } from "@/apis/backend-path";
+import { examplePaths } from "@/apis/backend-path";
 import { capabilitiesFor, findGateway } from "@/apis/capabilities";
 import { Conflict } from "@/apis/conflict";
 import { DeployButton } from "@/apis/deploy-actions";
@@ -33,6 +33,7 @@ import type { Deploy } from "@/apis/use-deploy";
 import type { DraftForm } from "@/apis/use-draft-form";
 import { problemCode, writeFailure } from "@/apis/writes";
 import { Box, Notice } from "@/components/box";
+import { Example } from "@/components/example";
 import { End, Gate, Stage, Wire } from "@/components/gate";
 import { Tag } from "@/components/tag";
 import { Button } from "@/components/ui/button";
@@ -83,12 +84,14 @@ function Labelled({
   form,
   name,
   help,
+  example,
   label = fieldLabels[name],
   children,
 }: {
   form: Fields;
   name: Field;
   help?: ReactNode;
+  example?: string | undefined;
   label?: string;
   children: (control: Control) => ReactNode;
 }) {
@@ -99,7 +102,7 @@ function Labelled({
       ? describeValue(form.deployed, name)
       : undefined;
   const described = [
-    help && `${id}-help`,
+    (help || example) && `${id}-help`,
     error && `${id}-error`,
     active && `${id}-active`,
   ]
@@ -128,9 +131,10 @@ function Labelled({
           {error}
         </p>
       )}
-      {help && (
+      {(help || example) && (
         <p id={`${id}-help`} className="text-[13px] text-muted-foreground">
           {help}
+          {example && <Example>{example}</Example>}
         </p>
       )}
       {active && (
@@ -146,19 +150,26 @@ function TextField({
   form,
   name,
   help,
+  example,
   label,
   ...input
 }: {
   form: Fields;
   name: Field;
   help?: ReactNode;
+  example?: string;
   label?: string;
-  placeholder?: string;
   list?: string;
   inputMode?: "numeric";
 }) {
   return (
-    <Labelled form={form} name={name} help={help} {...(label && { label })}>
+    <Labelled
+      form={form}
+      name={name}
+      help={help}
+      example={example}
+      {...(label && { label })}
+    >
       {(control) => (
         <Input
           {...control}
@@ -321,8 +332,8 @@ function Address({ form, gateways }: { form: Fields; gateways: Gateways }) {
         <TextField
           form={form}
           name="pathPrefix"
-          placeholder="/bookings"
-          help="Requests under this path go to the backend."
+          example="/bookings"
+          help="Starts with /. Requests to this path, and to everything below it, go to the Backend."
         />
         {gateways.length === 0 && (
           <NotOffered>No Gateway is configured in Varco.</NotOffered>
@@ -372,7 +383,7 @@ function ServiceFields({ form }: { form: Fields }) {
       <TextField
         form={form}
         name="serviceNamespace"
-        placeholder="shop"
+        example="shop"
         list={list("namespace")}
         help={
           services.isError && !services.data
@@ -383,13 +394,15 @@ function ServiceFields({ form }: { form: Fields }) {
       <TextField
         form={form}
         name="serviceName"
-        placeholder="bookings"
+        example="bookings"
+        help="As kubectl get services shows it."
         list={list("name")}
       />
       <TextField
         form={form}
         name="servicePort"
-        placeholder="8080"
+        example="8080"
+        help="The port of the Service, not that of the container."
         inputMode="numeric"
         list={list("port")}
       />
@@ -406,64 +419,145 @@ function ServiceFields({ form }: { form: Fields }) {
   );
 }
 
-/** What the Backend receives of the path, with an example that follows it. */
+/**
+ * What the Backend receives of the path. Each choice shows what becomes of the
+ * same request, with the path prefix of this API.
+ */
 function PathToBackend({ form }: { form: Fields }) {
   const { values } = form;
   // Comes back when "replace" is chosen again; the form itself holds only what
   // is in use, so that the first choice is no edit any more.
   const [typed, setTyped] = useState("");
-  const { address, backend } = toSpec(values);
-  const { sent, received } = examplePaths(
-    address?.pathPrefix ?? "/…",
-    {
-      keep: undefined,
-      remove: "/",
-      replace: values.rewritePrefix.trim() || "/…",
-    }[values.pathMode],
-  );
+  const { address } = toSpec(values);
+  const prefix = address?.pathPrefix ?? "/…";
+  const replacement =
+    (values.pathMode === "replace" ? values.rewritePrefix.trim() : typed) ||
+    "/…";
+  const received = (mode: FormValues["pathMode"]) =>
+    examplePaths(
+      prefix,
+      { keep: undefined, remove: "/", replace: replacement }[mode],
+    ).received;
+  const id = `${form.prefix}-pathMode`;
+  const error = form.errors.pathMode;
+  const before = form.deployed;
+  const active =
+    before && changedFields(before, values).includes("pathMode")
+      ? describeValue(before, "pathMode")
+      : undefined;
+
+  function choose(pathMode: FormValues["pathMode"]) {
+    if (values.pathMode === "replace") {
+      setTyped(values.rewritePrefix);
+    }
+    form.change({
+      pathMode,
+      rewritePrefix: pathMode === "replace" ? typed : "",
+    });
+  }
+
   return (
     <>
-      <Choice
-        form={form}
-        name="pathMode"
-        options={Object.entries(pathModes).map(([value, label]) => ({
-          value,
-          label,
-        }))}
-        help={
-          values.pathMode === "keep"
-            ? undefined
-            : "Only the path of the request changes. Links, redirects and cookie paths that the application writes itself are not rewritten."
-        }
-        onChange={(mode) => {
-          const pathMode = mode as FormValues["pathMode"];
-          if (values.pathMode === "replace") {
-            setTyped(values.rewritePrefix);
-          }
-          form.change({
-            pathMode,
-            rewritePrefix: pathMode === "replace" ? typed : "",
-          });
-        }}
-      />
-      {values.pathMode === "replace" && (
-        <TextField form={form} name="rewritePrefix" placeholder="/v2" />
-      )}
-      <dl
-        aria-label="Example request"
-        className="grid gap-x-4 gap-y-1 rounded-md border bg-muted/40 px-4 py-3 text-[13px] sm:col-span-2 sm:grid-cols-[auto_1fr]"
+      <fieldset
+        aria-describedby={`${id}-help`}
+        className="flex min-w-0 flex-col gap-3 sm:col-span-2"
       >
-        <dt className="text-muted-foreground">A request to</dt>
-        <dd className="font-mono wrap-anywhere">
-          {address?.host ?? "…"}
-          {sent}
-        </dd>
-        <dt className="text-muted-foreground">reaches the Backend as</dt>
-        <dd className="font-mono wrap-anywhere">
-          {backendHost(backend)}
-          {received}
-        </dd>
-      </dl>
+        <legend className="pb-1.5 text-[13px] font-medium">
+          {fieldLabels.pathMode}
+        </legend>
+        <p id={`${id}-help`} className="text-[13px] text-muted-foreground">
+          When somebody calls{" "}
+          <code className="text-foreground wrap-anywhere">
+            {address?.host ?? "…"}
+            {examplePaths(prefix, undefined).sent}
+          </code>
+          , the Backend receives:
+        </p>
+        <div className="grid gap-3 md:grid-cols-3">
+          {pathChoices.map((mode) => (
+            <label
+              key={mode}
+              className="flex min-w-0 cursor-pointer items-start gap-3 rounded-lg border border-input bg-field px-4 py-3 transition-colors hover:bg-accent has-checked:border-primary has-checked:bg-primary-soft has-focus-visible:ring-2 has-focus-visible:ring-ring has-disabled:pointer-events-none has-disabled:opacity-50"
+            >
+              <input
+                type="radio"
+                name="pathMode"
+                value={mode}
+                checked={values.pathMode === mode}
+                disabled={form.disabled}
+                aria-labelledby={`${id}-${mode}`}
+                aria-describedby={`${id}-${mode}-received`}
+                onChange={() => choose(mode)}
+                className="mt-0.5 size-4 shrink-0 accent-primary outline-none"
+              />
+              <span className="flex min-w-0 flex-col gap-1">
+                <span id={`${id}-${mode}`} className="text-sm font-medium">
+                  {pathModes[mode]}
+                </span>
+                <code
+                  id={`${id}-${mode}-received`}
+                  className="text-[13px] wrap-anywhere text-text-3"
+                >
+                  {received(mode)}
+                </code>
+              </span>
+            </label>
+          ))}
+        </div>
+        {error && (
+          <p role="alert" className="text-[13px] text-destructive">
+            {error}
+          </p>
+        )}
+        {active && (
+          <p className="text-xs break-all text-primary">Deployed: {active}</p>
+        )}
+        {values.pathMode !== "keep" && (
+          <p className="text-[13px] text-muted-foreground">
+            Only the path of the request changes. Links, redirects and cookie
+            paths that the application writes itself are not rewritten.
+          </p>
+        )}
+      </fieldset>
+      {values.pathMode === "replace" && (
+        <div className="sm:col-span-2">
+          <Labelled
+            form={form}
+            name="rewritePrefix"
+            help={
+              <>
+                Takes the place of{" "}
+                <code className="text-foreground wrap-anywhere">{prefix}</code>.
+                What follows it stays the same. The first slash is already
+                there.
+              </>
+            }
+            example="v2"
+          >
+            {(control) => (
+              <div className="flex items-center gap-2 font-mono text-sm">
+                <span aria-hidden>/</span>
+                <Input
+                  {...control}
+                  value={control.value.replace(/^\/+/, "")}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  className="max-w-xs"
+                  onChange={(event) => {
+                    // Whoever types or pastes the slash too is right as well.
+                    const rest = event.target.value.trim().replace(/^\/+/, "");
+                    form.change({ rewritePrefix: rest && `/${rest}` });
+                  }}
+                />
+                <span aria-hidden className="text-text-3">
+                  /example
+                </span>
+              </div>
+            )}
+          </Labelled>
+        </div>
+      )}
     </>
   );
 }
@@ -504,13 +598,13 @@ function Backend({
           <TextField
             form={form}
             name="externalHost"
-            placeholder="partner.example.com"
+            example="partner.example.com"
             help="A host name or an IPv4 address, without scheme, path or port. Varco keeps no credentials for it and sends none: the host receives the request as the caller made it, with its own name as Host."
           />
           <TextField
             form={form}
             name="externalPort"
-            placeholder="443"
+            help="443 for HTTPS, usually."
             inputMode="numeric"
           />
           <Choice
@@ -530,9 +624,9 @@ function Backend({
       <TextField
         form={form}
         name="timeoutSeconds"
-        placeholder="Not set"
         inputMode="numeric"
-        help="Optional. When empty, the Gateway decides."
+        example="30"
+        help="How long the Gateway waits for the answer. Empty: the Gateway decides."
       />
     </Grid>
   );
@@ -574,14 +668,14 @@ function RateLimit({
         form={form}
         name="limitRequests"
         label="Rate limit, requests"
-        help={`Empty means no limit. It covers the whole API.${offered.rateLimitPerReplica ? " Each proxy replica counts on its own: with several replicas, more requests than this get through in total." : ""} Requests over the limit are refused with 429.`}
+        example="100"
+        help={`How many requests get through in each unit of time. Empty means no limit. It covers the whole API.${offered.rateLimitPerReplica ? " Each proxy replica counts on its own: with several replicas, more requests than this get through in total." : ""} Requests over the limit are refused with 429.`}
       >
         {(control) => (
           <Input
             {...control}
             inputMode="numeric"
             autoComplete="off"
-            placeholder="No limit"
             onChange={(event) => {
               const first = !limitRequests && !units.includes(limitUnit);
               form.change({
@@ -598,6 +692,72 @@ function RateLimit({
         stranger="not offered here"
         options={units.map((unit) => ({ value: unit, label: `per ${unit}` }))}
       />
+    </>
+  );
+}
+
+/** Which web pages may call the API from the browser. */
+function Browsers({
+  form,
+  offered,
+}: {
+  form: Fields;
+  offered: Schemas["Capabilities"];
+}) {
+  const { corsOrigins, protection } = form.values;
+  if (!offered.cors) {
+    return corsOrigins ? (
+      <NotOffered
+        action={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={form.disabled}
+            onClick={() =>
+              form.change({ corsOrigins: "", corsMethods: "", corsHeaders: "" })
+            }
+          >
+            Remove the browser settings
+          </Button>
+        }
+      >
+        This Gateway cannot answer browsers by itself, but the draft allows
+        calls from {corsOrigins}. It cannot be deployed with it.
+      </NotOffered>
+    ) : null;
+  }
+  return (
+    <>
+      <div className="sm:col-span-2">
+        <TextField
+          form={form}
+          name="corsOrigins"
+          label="Web pages that can call it from the browser (CORS)"
+          example="https://app.example.com, https://admin.example.com"
+          help={
+            protection === "protected"
+              ? "Origins separated by commas, or * for all. Empty means none: browsers ask first without the Key, and get 401. A Key is still required for the call itself, and whoever uses the page can read a Key that the page sends."
+              : "Origins separated by commas, or * for all. Empty leaves the answer to the Backend."
+          }
+        />
+      </div>
+      {corsOrigins.trim() && (
+        <>
+          <TextField
+            form={form}
+            name="corsMethods"
+            example="GET, POST"
+            help="Separated by commas. Empty means all of them."
+          />
+          <TextField
+            form={form}
+            name="corsHeaders"
+            example="Content-Type, X-Request-Id"
+            help={`Headers the page may send, separated by commas, or * for all.${protection === "protected" ? " Authorization, which carries the Key, is always allowed." : ""}`}
+          />
+        </>
+      )}
     </>
   );
 }
@@ -647,6 +807,7 @@ function Protection({
         </NotOffered>
       )}
       <RateLimit form={form} offered={offered} />
+      <Browsers form={form} offered={offered} />
     </Grid>
   );
 }
@@ -713,6 +874,8 @@ function PathPreview({
   );
 }
 
+const pathChoices = ["keep", "remove", "replace"] as const;
+
 const groups: Record<"address" | "backend" | "protection", Field[]> = {
   address: ["gateway", "host", "pathPrefix"],
   backend: [
@@ -727,7 +890,14 @@ const groups: Record<"address" | "backend" | "protection", Field[]> = {
     "rewritePrefix",
     "timeoutSeconds",
   ],
-  protection: ["protection", "limitRequests", "limitUnit"],
+  protection: [
+    "protection",
+    "limitRequests",
+    "limitUnit",
+    "corsOrigins",
+    "corsMethods",
+    "corsHeaders",
+  ],
 };
 
 export function Configuration({
@@ -782,8 +952,13 @@ export function Configuration({
       <Tag tone="pending">Awaits deploy</Tag>
     ) : undefined;
 
-  const focus = (field: Field) =>
-    element.current?.querySelector<HTMLElement>(`[name="${field}"]`)?.focus();
+  const focus = (field: Field) => {
+    const named = `[name="${field}"]`;
+    const find = (selector: string) =>
+      element.current?.querySelector<HTMLElement>(selector);
+    // Of a group of choices, the one that is chosen.
+    (find(`${named}:checked`) ?? find(named))?.focus();
+  };
 
   // A link from Overview names the field it is about.
   const { state } = useLocation() as {

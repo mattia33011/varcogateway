@@ -145,6 +145,7 @@ var operations = map[string]operation{
 	// For Developers: the visibility per API and the owner are decided by the
 	// operations themselves. Approving needs the permissions of an
 	// approver, which a Developer does not have.
+	"streamChanges":      {developers: true},
 	"listCatalog":        {developers: true},
 	"getCatalogApi":      {developers: true},
 	"listRequests":       {developers: true},
@@ -157,6 +158,11 @@ var operations = map[string]operation{
 	"createApi":       {action: ApisCreate},
 	"duplicateApi":    {action: ApisCreate},
 	"sendTestRequest": {action: ApisTest},
+	// The recorded calls hold what the callers sent: reading is not enough.
+	"getRecording":    {action: ApisTest},
+	"getRecordedCall": {action: ApisTest},
+	"startRecording":  {action: ApisTest},
+	"stopRecording":   {action: ApisTest},
 	"saveDraft":       {action: ApisUpdate},
 	"discardChanges":  {action: ApisUpdate},
 	"deployApi":       {action: ApisDeploy},

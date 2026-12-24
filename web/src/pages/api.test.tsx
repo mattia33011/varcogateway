@@ -126,8 +126,17 @@ const unavailable = (path: string) =>
   );
 
 describe("the path the Backend receives", () => {
-  const mode = "Path the Backend receives";
-  const example = () => screen.getByLabelText("Example request");
+  const modes = {
+    keep: "Keep the path",
+    remove: "Remove the prefix",
+    replace: "Replace the prefix",
+  };
+  type Mode = keyof typeof modes;
+  const choices = () =>
+    within(screen.getByRole("group", { name: "Path the Backend receives" }));
+  const choice = (mode: Mode) =>
+    choices().getByRole("radio", { name: modes[mode] });
+  const chooseMode = (mode: Mode) => userEvent.click(choice(mode));
   const rewrite = (state: State, value?: string) => {
     const api = find(state, "orders");
     for (const spec of [api.draft, api.deployedSpec!]) {
@@ -144,7 +153,7 @@ describe("the path the Backend receives", () => {
     [undefined, "keep", "Keep the path", "/meta/orders/example"],
     ["/", "remove", "Remove the prefix", "/example"],
     ["/v2", "replace", "Replace the prefix", "/v2/example"],
-  ])(
+  ] as const)(
     "says it for %s in the page and in the form, which has nothing to save",
     async (value, option, words, received) => {
       const state = mock();
@@ -156,33 +165,30 @@ describe("the path the Backend receives", () => {
       );
       await edit();
       await ready();
-      expect(field(mode)).toHaveValue(option);
-      expect(example()).toHaveTextContent(received);
+      expect(choice(option)).toBeChecked();
+      expect(choice(option)).toHaveAccessibleDescription(received);
       expect(saveButton()).toBeDisabled();
     },
   );
 
-  it("follows the prefix, the choice and the Backend in the example", async () => {
+  it("shows what becomes of the same request with each choice", async () => {
     const state = mock();
     const { draft } = rewrite(state);
     configuration("orders");
     await ready();
-    const { name, port } = draft.backend!.service!;
-    const at = `${name}:${port}`;
-    expect(example()).toHaveTextContent(`${at}/meta/orders/example`);
-    await choose(mode, "remove");
-    expect(example()).toHaveTextContent(`${at}/example`);
-    expect(screen.getByText(/cookie paths/)).toBeVisible();
-    await choose(mode, "replace");
-    expect(example()).toHaveTextContent(`${at}/…/example`);
-    await type("New prefix", "/v2/");
+    const { host } = draft.address!;
+    expect(choices().getByText(`${host}/meta/orders/example`)).toBeVisible();
+    expect(choice("keep")).toHaveAccessibleDescription("/meta/orders/example");
+    expect(choice("remove")).toHaveAccessibleDescription("/example");
+    expect(choice("replace")).toHaveAccessibleDescription("/…/example");
+    expect(screen.queryByText(/cookie/)).toBeNull();
+    await chooseMode("remove");
+    expect(screen.getByText(/cookie/)).toBeVisible();
+    await chooseMode("replace");
+    await type("New prefix", "v2/");
     await type("Path prefix", "/shop");
-    expect(example()).toHaveTextContent(`${draft.address!.host}/shop/example`);
-    expect(example()).toHaveTextContent(`${at}/v2/example`);
-    await choose("Backend type", "external");
-    await type("External host", "partner.example.com");
-    await type("External port", "443");
-    expect(example()).toHaveTextContent("partner.example.com:443/v2/example");
+    expect(choices().getByText(`${host}/shop/example`)).toBeVisible();
+    expect(choice("replace")).toHaveAccessibleDescription("/v2/example");
   });
 
   it("does not save a replacement without a path, and saves each choice", async () => {
@@ -190,7 +196,7 @@ describe("the path the Backend receives", () => {
     const api = rewrite(state);
     configuration("orders");
     await ready();
-    await choose(mode, "replace");
+    await chooseMode("replace");
     await save();
     expect(field("New prefix")).toHaveFocus();
     expect(field("New prefix")).toBeInvalid();
@@ -199,13 +205,13 @@ describe("the path the Backend receives", () => {
     await save();
     await screen.findByText("Draft saved.");
     expect(find(state, "orders").draft.rewritePrefix).toBe("/v2");
-    await choose(mode, "remove");
+    await chooseMode("remove");
     await save();
     await waitFor(() =>
       expect(find(state, "orders").draft.rewritePrefix).toBe("/"),
     );
     await screen.findByText("Draft saved.");
-    await choose(mode, "keep");
+    await chooseMode("keep");
     await save();
     await waitFor(() =>
       expect(find(state, "orders").draft).not.toHaveProperty("rewritePrefix"),
@@ -217,11 +223,11 @@ describe("the path the Backend receives", () => {
     rewrite(state, "/v2");
     configuration("orders");
     await ready();
-    await choose(mode, "keep");
+    await chooseMode("keep");
     expect(queryField("New prefix")).toBeNull();
     expect(saveButton()).toBeEnabled();
-    await choose(mode, "replace");
-    expect(field("New prefix")).toHaveValue("/v2");
+    await chooseMode("replace");
+    expect(field("New prefix")).toHaveValue("v2");
     expect(saveButton()).toBeDisabled();
   });
 });
@@ -1084,6 +1090,29 @@ describe("capabilities", () => {
     await userEvent.click(button("Remove the limit"));
     expect(
       screen.queryByText(/the draft has one of 600/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("lets web pages call the API", async () => {
+    mock();
+    configuration("orders");
+    await ready();
+    expect(queryField("Browser methods")).not.toBeInTheDocument();
+    const origins = "Web pages that can call it from the browser (CORS)";
+    await userEvent.type(field(origins), "https://app.example.com/");
+    await userEvent.tab();
+    expect(await screen.findByRole("alert")).toHaveTextContent("not an origin");
+    await userEvent.type(field(origins), "{Backspace}");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(field("Browser methods")).toHaveValue("");
+
+    await choose("Gateway", "gateways/internal");
+    expect(
+      screen.getByText(/cannot answer browsers by itself/),
+    ).toBeInTheDocument();
+    await userEvent.click(button("Remove the browser settings"));
+    expect(
+      screen.queryByText(/cannot answer browsers by itself/),
     ).not.toBeInTheDocument();
   });
 

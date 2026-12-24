@@ -348,6 +348,93 @@ describe("a test request", () => {
   });
 });
 
+describe("the calls of an API", () => {
+  const calls = async () =>
+    within(await screen.findByRole("region", { name: "Calls" }));
+
+  it("records only when asked, and shows what was sent and answered", async () => {
+    const state = mock();
+    open("/apis/orders?tab=traffic");
+    const region = await calls();
+    await userEvent.click(
+      await region.findByRole("button", { name: "Record calls" }),
+    );
+    const list = within(await region.findByRole("list", { name: "Calls" }));
+    expect(state.history[0]).toMatchObject({ action: "api.startRecording" });
+    expect(region.getByText(/It stops by itself at/)).toBeInTheDocument();
+
+    await userEvent.click(
+      list.getByRole("button", { name: /201.*POST.*token=hidden/ }),
+    );
+    expect(await region.findByLabelText("Request, headers")).toHaveTextContent(
+      "authorization: hidden by Varco",
+    );
+    expect(region.getByLabelText("Request, body")).toHaveTextContent(
+      '"quantity": 2',
+    );
+    expect(
+      region.getByText("image/png, 2,048 bytes: not text, so it is not shown."),
+    ).toBeInTheDocument();
+
+    await userEvent.click(list.getByRole("button", { name: /401.*GET/ }));
+    expect(
+      await region.findByText(/The Gateway says: api key authentication/),
+    ).toBeInTheDocument();
+    expect(region.getAllByRole("button", { expanded: true })).toHaveLength(1);
+
+    await userEvent.click(region.getByRole("button", { name: "Stop" }));
+    expect(
+      await region.findByRole("button", { name: "Record again" }),
+    ).toBeInTheDocument();
+    expect(list.getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it("says why a recording did not start", async () => {
+    mock();
+    server.use(
+      http.post("/api/v1/apis/orders/recording", () =>
+        HttpResponse.json(
+          {
+            title: "Conflict",
+            status: 409,
+            code: "recordingRefused",
+            detail: "The policy infra/logs already configures the access log.",
+          },
+          {
+            status: 409,
+            headers: { "Content-Type": "application/problem+json" },
+          },
+        ),
+      ),
+    );
+    open("/apis/orders?tab=traffic");
+    const region = await calls();
+    await userEvent.click(
+      await region.findByRole("button", { name: "Record calls" }),
+    );
+    expect(await region.findByRole("alert")).toHaveTextContent(
+      "The policy infra/logs already configures the access log.",
+    );
+  });
+
+  it("says that it is off, and how to turn it on", async () => {
+    mock().recordingEnabled = false;
+    open("/apis/orders?tab=traffic");
+    expect(
+      await (await calls()).findByText("recording.enabled"),
+    ).toBeInTheDocument();
+  });
+
+  it("is not there for who can only read", async () => {
+    mock("read-only");
+    open("/apis/orders?tab=traffic");
+    await screen.findByLabelText("Figures");
+    expect(
+      screen.queryByRole("region", { name: "Calls" }),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe("the traffic of an API", () => {
   it("shows the figures of the last day, and of another period", async () => {
     mock();

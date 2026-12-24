@@ -14,6 +14,7 @@
 # the chart lacks fails the test. E2E_ADMIN=1 runs it as the administrator.
 #
 # E2E_RUN=<regexp> runs only the tests that match.
+# E2E_HOST is how the pods reach this machine, when the script does not guess it.
 # E2E_KEEP=1 keeps the cluster it created. The logs of a failure (Varco, pods,
 # events) are in E2E_LOGS, .local/e2e by default. The default kubeconfig and the
 # active Docker context are never touched.
@@ -134,6 +135,17 @@ KUBECONFIG
   export VARCO_E2E_VARCO_KUBECONFIG=$VARCO_KUBECONFIG
 fi
 
+# Where the pods reach Varco, which runs on this machine: the Gateway sends the
+# recorded calls there. On Linux it is the bridge of the cluster, elsewhere the
+# name that Colima gives to the machine.
+if [[ -z ${E2E_HOST:-} ]]; then
+  E2E_HOST=host.lima.internal
+  if [[ $(uname) == Linux ]]; then
+    E2E_HOST=$(docker network inspect "k3d-$CLUSTER" -f '{{(index .IPAM.Config 0).Gateway}}')
+  fi
+fi
+
 cd "$ROOT"
+export VARCO_E2E_HOST=$E2E_HOST
 export VARCO_E2E_KUBECONFIG=$KUBECONFIG_FILE VARCO_E2E_GATEWAY_PORT=$port VARCO_E2E_LOG_DIR=$LOGS
-go test -tags cluster -count=1 -timeout 40m -v -run "${E2E_RUN:-TestProtectedAPIsOnAgentgateway|TestRateLimitOnAgentgateway|TestHTTPSOnAgentgateway|TestExternalBackendsOnAgentgateway|TestChangingTheAddressOnAgentgateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAgentgateway|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers}" ./cmd/varco 2>&1 | tee "$LOGS/go-test.log"
+go test -tags cluster -count=1 -timeout 40m -v -run "${E2E_RUN:-TestProtectedAPIsOnAgentgateway|TestRateLimitOnAgentgateway|TestHTTPSOnAgentgateway|TestExternalBackendsOnAgentgateway|TestChangingTheAddressOnAgentgateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAgentgateway|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers|TestThePathTheBackendReceivesOnAgentgateway|TestCORSOnAgentgateway|TestRecordingOnAgentgateway}" ./cmd/varco 2>&1 | tee "$LOGS/go-test.log"

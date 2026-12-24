@@ -21,9 +21,11 @@ import (
 	"github.com/mattia33011/varcogateway/internal/traffic"
 )
 
-// metricsServer serves the metrics of Varco, away from the panel: whoever
-// reaches it reads them, without a login.
-type metricsServer struct {
+// sideServer serves something away from the panel, without a login: the metrics
+// of Varco, which whoever reaches it reads, or the copies of the calls that the
+// Gateways send.
+type sideServer struct {
+	what     string
 	logger   *slog.Logger
 	listener net.Listener
 	server   *http.Server
@@ -31,7 +33,7 @@ type metricsServer struct {
 
 // listenMetrics opens the address of the metrics; none is configured by default,
 // and there is then nothing to serve.
-func listenMetrics(ctx context.Context, logger *slog.Logger, cfg *config.Config, cluster client.Reader) (*metricsServer, error) {
+func listenMetrics(ctx context.Context, logger *slog.Logger, cfg *config.Config, cluster client.Reader) (*sideServer, error) {
 	if cfg.Metrics.ListenAddress == "" {
 		return nil, nil
 	}
@@ -40,7 +42,7 @@ func listenMetrics(ctx context.Context, logger *slog.Logger, cfg *config.Config,
 	if err != nil {
 		return nil, fmt.Errorf("listen for the metrics: %w", err)
 	}
-	return &metricsServer{logger: logger, listener: listener, server: &http.Server{
+	return &sideServer{what: "metrics", logger: logger, listener: listener, server: &http.Server{
 		Handler: metrics.NewHandler(metrics.Options{
 			Logger: logger, Version: version, Namespace: cfg.Namespace, Cluster: cluster, Controllers: ctrlmetrics.Registry,
 		}),
@@ -50,15 +52,23 @@ func listenMetrics(ctx context.Context, logger *slog.Logger, cfg *config.Config,
 }
 
 // serve answers until ctx is done.
-func (m *metricsServer) serve(ctx context.Context) {
+func (m *sideServer) serve(ctx context.Context) {
 	if m == nil {
 		return
 	}
 	stop := context.AfterFunc(ctx, func() { _ = m.server.Close() })
 	defer stop()
 	if err := m.server.Serve(m.listener); !errors.Is(err, http.ErrServerClosed) {
-		m.logger.ErrorContext(ctx, "metrics stopped", "error", err)
+		m.logger.ErrorContext(ctx, m.what+" stopped", "error", err)
 	}
+}
+
+// close gives the address back, for a server that will not serve.
+func (m *sideServer) close() error {
+	if m == nil {
+		return nil
+	}
+	return m.listener.Close()
 }
 
 // trafficReader reads from the configured Prometheus, which is not contacted

@@ -45,6 +45,7 @@ function gateway(
       externalBackends: true,
       rateLimitUnits: ["second"],
       trafficMetrics: false,
+      cors: true,
       rateLimitPerReplica: perReplica,
     },
     ...rest,

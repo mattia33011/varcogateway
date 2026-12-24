@@ -108,6 +108,19 @@ func Run(t *testing.T, d driver.Driver, rivals ...Rival) {
 		}
 	})
 
+	t.Run("the answers to browsers are generated exactly when the capabilities offer them", func(t *testing.T) {
+		for _, protection := range []v1alpha1.Protection{v1alpha1.ProtectionPublic, v1alpha1.ProtectionProtected} {
+			a := api(protection, Keys())
+			if protection != v1alpha1.ProtectionPublic && !c.ProtectedAPIs {
+				continue
+			}
+			a.CORS = &v1alpha1.CORS{AllowedOrigins: []v1alpha1.CORSOrigin{"https://app.example.com"}}
+			if _, err := d.Generate(a); c.CORS != (err == nil) {
+				t.Errorf("%s: offered = %v, error = %v", protection, c.CORS, err)
+			}
+		}
+	})
+
 	t.Run("an external backend is generated exactly when the capabilities offer it", func(t *testing.T) {
 		for _, tls := range []bool{true, false} {
 			for _, protection := range []v1alpha1.Protection{v1alpha1.ProtectionPublic, v1alpha1.ProtectionProtected} {
@@ -336,6 +349,9 @@ func apis() []driver.API {
 			list = append(list, limited)
 		}
 	}
+	browsed := api(v1alpha1.ProtectionProtected, Keys())
+	browsed.CORS = &v1alpha1.CORS{AllowedOrigins: []v1alpha1.CORSOrigin{"*"}}
+	list = append(list, browsed)
 	return list
 }
 

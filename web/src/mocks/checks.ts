@@ -134,6 +134,9 @@ function capabilityBlockers(state: MockState, spec: Spec): Reason[] {
   ) {
     found.push(unsupported("rateLimit", "this rate limit"));
   }
+  if (spec.cors && !capabilities.cors) {
+    found.push(unsupported("cors", "CORS settings"));
+  }
   return found;
 }
 

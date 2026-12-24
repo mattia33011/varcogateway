@@ -11,6 +11,7 @@ const bare = {
   protectedApis: false,
   externalBackends: false,
   rateLimitUnits: [],
+  cors: false,
 };
 
 describe("capabilities", () => {
@@ -36,6 +37,7 @@ describe("capabilities", () => {
         externalBackends: true,
         rateLimitUnits: ["second", "minute"],
         rateLimitPerReplica: true,
+        cors: true,
       });
     },
   );

@@ -1,0 +1,20 @@
+# The recording of calls, on a Gateway in another namespace.
+config:
+  publicURL: https://varco.example.com
+  oidc:
+    issuerURL: https://id.example.com
+    clientID: varco
+  gatewayClasses:
+    - name: agentgateway
+      driver: agentgateway
+      gateways:
+        - namespace: agentgateway-system
+          name: public
+          probeAddress: public.agentgateway-system.svc
+          hosts:
+            - name: api.example.com
+              protocol: HTTP
+oidcClientSecret:
+  name: varco-oidc
+recording:
+  enabled: true

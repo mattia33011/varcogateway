@@ -44,7 +44,7 @@ func field(t *testing.T, o *unstructured.Unstructured, path ...string) string {
 
 func TestCapabilities(t *testing.T) {
 	c := agentgateway.New().Capabilities()
-	if !c.ProtectedAPIs || !c.ExternalBackends || !c.RateLimitPerReplica ||
+	if !c.CORS || !c.ProtectedAPIs || !c.ExternalBackends || !c.RateLimitPerReplica ||
 		!slices.Equal(c.RateLimitUnits, []v1alpha1.RateLimitUnit{v1alpha1.RateLimitPerSecond, v1alpha1.RateLimitPerMinute}) {
 		t.Errorf("capabilities = %+v", c)
 	}
@@ -425,6 +425,71 @@ func TestRateLimitIsAPolicyOfItsOwn(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The answers to browsers are a policy of its own too, which never lets the
+// browser out of the header of the Key.
+func TestCORSIsAPolicyOfItsOwn(t *testing.T) {
+	everything := []any{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
+	origin := []v1alpha1.CORSOrigin{"https://app.example.com"}
+	for name, tt := range map[string]struct {
+		protection       v1alpha1.Protection
+		cors             v1alpha1.CORS
+		methods, headers []any
+	}{
+		"defaults": {
+			v1alpha1.ProtectionProtected, v1alpha1.CORS{AllowedOrigins: origin},
+			everything, []any{"Authorization", "Content-Type"},
+		},
+		"protected without the header of the Key": {
+			v1alpha1.ProtectionProtected,
+			v1alpha1.CORS{AllowedOrigins: origin, AllowedMethods: []v1alpha1.CORSMethod{"GET"}, AllowedHeaders: []v1alpha1.CORSHeader{"X-Trace"}},
+			[]any{"GET"}, []any{"X-Trace", "Authorization"},
+		},
+		"protected that names it": {
+			"", v1alpha1.CORS{AllowedOrigins: origin, AllowedHeaders: []v1alpha1.CORSHeader{"authorization"}},
+			everything, []any{"authorization"},
+		},
+		"protected with every header": {
+			v1alpha1.ProtectionProtected, v1alpha1.CORS{AllowedOrigins: origin, AllowedHeaders: []v1alpha1.CORSHeader{"*"}},
+			everything, []any{"*"},
+		},
+		"public": {
+			v1alpha1.ProtectionPublic, v1alpha1.CORS{AllowedOrigins: origin, AllowedHeaders: []v1alpha1.CORSHeader{"X-Trace"}},
+			everything, []any{"X-Trace"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := driver.API{
+				Host: host(), Name: "orders", Route: "varco-orders", Protection: tt.protection, Keys: drivertest.Keys(),
+			}
+			plain, err := agentgateway.New().Generate(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.CORS = &tt.cors
+			out, err := agentgateway.New().Generate(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			last := len(out.Resources) - 1
+			if !equality.Semantic.DeepEqual(plain.Resources, out.Resources[:last]) {
+				t.Errorf("the other resources change with CORS")
+			}
+			o := out.Resources[last].Object
+			traffic, _, _ := unstructured.NestedMap(o.Object, "spec", "traffic")
+			want := map[string]any{"cors": map[string]any{
+				"allowOrigins": []any{"https://app.example.com"}, "allowMethods": tt.methods, "allowHeaders": tt.headers,
+				"maxAge": int64(600),
+			}}
+			if o.GetName() != "varco-orders-cors" || !equality.Semantic.DeepEqual(traffic, want) {
+				t.Errorf("%s = %v, want %v", o.GetName(), traffic, want)
+			}
+			if got := agentgateway.New().Conflicts(driver.API{Host: host(), Route: "varco-orders"}, []*unstructured.Unstructured{o}); len(got) != 0 {
+				t.Errorf("the policy of Varco is a conflict: %+v", got)
+			}
+		})
 	}
 }
 

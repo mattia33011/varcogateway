@@ -34,6 +34,11 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- printf "%s-metrics" (include "varco.fullname" . | trunc 55 | trimSuffix "-") -}}
 {{- end -}}
 
+{{/* The Service that the recorded calls are sent to. */}}
+{{- define "varco.recordingName" -}}
+{{- printf "%s-recording" (include "varco.fullname" . | trunc 53 | trimSuffix "-") -}}
+{{- end -}}
+
 {{/* Claim of the database: the one given, or the one the chart creates. */}}
 {{- define "varco.claim" -}}
 {{- default (include "varco.fullname" .) .Values.persistence.existingClaim -}}

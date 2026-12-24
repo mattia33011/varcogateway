@@ -24,6 +24,10 @@
 // a Public or Protected API is limited the same way. The counter is local: each
 // replica of the proxy counts on its own.
 //
+// The answers to browsers (CORS) are a third policy, with nothing else, for the
+// same reason. agentgateway answers a preflight before the authentication and the
+// limit, and only that: the request that follows is let in, or not, as any other.
+//
 // An API to a host outside the cluster also gets an AgentgatewayBackend with a
 // static host and port, which the route reaches by reference. It holds no
 // credentials; TLS is the policy tls of the backend.
@@ -100,6 +104,8 @@ func (agentgateway) Capabilities() driver.Capabilities {
 		RateLimitUnits:      []v1alpha1.RateLimitUnit{v1alpha1.RateLimitPerSecond, v1alpha1.RateLimitPerMinute},
 		RateLimitPerReplica: true,
 		Traffic:             traffic(),
+		CORS:                true,
+		Recording:           true,
 	}
 }
 
@@ -124,6 +130,9 @@ func PolicyName(route string) string { return route + "-auth" }
 
 // LimitName is the name of the policy with the rate limit of a route.
 func LimitName(route string) string { return route + "-limit" }
+
+// CORSName is the name of the policy with the answers to browsers of a route.
+func CORSName(route string) string { return route + "-cors" }
 
 // BackendName is the name of the backend of a route that goes to an external
 // host.
@@ -166,7 +175,7 @@ func (agentgateway) Generate(api driver.API) (driver.Output, error) {
 	if err != nil {
 		return driver.Output{}, err
 	}
-	out, err := protect(api, namespace, name, limit)
+	out, err := protect(api, namespace, name, append(limit, corsPolicies(api)...))
 	out.Resources = append(backend, out.Resources...)
 	out.BackendRef = ref
 	return out, err
@@ -204,15 +213,15 @@ func externalBackend(api driver.API) ([]driver.Resource, *gatewayv1.BackendObjec
 	return []driver.Resource{{Object: object}}, ref, nil
 }
 
-// protect returns the policies of a route: what lets requests in, and the limit.
-func protect(api driver.API, namespace, name string, limit []driver.Resource) (driver.Output, error) {
+// protect returns the policies of a route: what lets requests in, and the others.
+func protect(api driver.API, namespace, name string, others []driver.Resource) (driver.Output, error) {
 
 	// Anything but an explicit choice to be public is protected.
 	if api.Protection == v1alpha1.ProtectionPublic {
 		// A Public API reads no Key, whoever has an Access: its policy accepts
 		// every request and selects nothing.
 		return driver.Output{Resources: append(
-			[]driver.Resource{{Object: policy(namespace, name, "HTTPRoute", api.Route, "Permissive", NoKeys)}}, limit...,
+			[]driver.Resource{{Object: policy(namespace, name, "HTTPRoute", api.Route, "Permissive", NoKeys)}}, others...,
 		)}, nil
 	}
 	keys := keysMap(namespace, api.Route, api.Keys)
@@ -222,7 +231,7 @@ func protect(api driver.API, namespace, name string, limit []driver.Resource) (d
 			Object:     policy(namespace, name, "HTTPRoute", api.Route, "Strict", keysSelector(namespace, api.Route)),
 			References: []driver.Reference{{GroupKind: ConfigMapGVK.GroupKind(), Name: keys.GetName()}},
 		},
-	}, limit...)}, nil
+	}, others...)}, nil
 }
 
 // limitPolicies returns the policy with the rate limit of the route, none when
@@ -256,6 +265,57 @@ func limitPolicies(api driver.API) ([]driver.Resource, error) {
 			}},
 		},
 	}}}}, nil
+}
+
+// preflightAge is how long, in seconds, a browser may remember the answer to a
+// preflight: a change of the settings is seen by everybody after as much.
+const preflightAge = 600
+
+var (
+	everyMethod = []any{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
+	usualHeader = []any{"Authorization", "Content-Type"}
+)
+
+// corsPolicies returns the policy with the answers to browsers, none when the API
+// has no such setting.
+func corsPolicies(api driver.API) []driver.Resource {
+	c := api.CORS
+	if c == nil {
+		return nil
+	}
+	origins, methods, headers := texts(c.AllowedOrigins), texts(c.AllowedMethods), texts(c.AllowedHeaders)
+	if len(methods) == 0 {
+		methods = slices.Clone(everyMethod)
+	}
+	if len(headers) == 0 {
+		headers = slices.Clone(usualHeader)
+	}
+	// Without it no page could send the Key.
+	if api.Protection != v1alpha1.ProtectionPublic && !slices.ContainsFunc(headers, func(h any) bool {
+		name, _ := h.(string)
+		return name == "*" || strings.EqualFold(name, "Authorization")
+	}) {
+		headers = append(headers, "Authorization")
+	}
+	return []driver.Resource{{Object: &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": PolicyGVK.GroupVersion().String(), "kind": PolicyKind,
+		"metadata": map[string]any{"name": CORSName(api.Route), "namespace": api.Host.Namespace},
+		"spec": map[string]any{
+			"targetRefs": []any{map[string]any{"group": gatewayAPI, "kind": routeKind, "name": api.Route}},
+			"traffic": map[string]any{"cors": map[string]any{
+				"allowOrigins": origins, "allowMethods": methods, "allowHeaders": headers,
+				"maxAge": int64(preflightAge),
+			}},
+		},
+	}}}}
+}
+
+func texts[S ~string](values []S) []any {
+	out := make([]any, len(values))
+	for i, v := range values {
+		out[i] = string(v)
+	}
+	return out
 }
 
 // keyEntry is the value of an entry of the ConfigMap, as agentgateway reads it:

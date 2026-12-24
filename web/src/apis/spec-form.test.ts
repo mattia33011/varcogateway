@@ -28,6 +28,11 @@ const full: Schemas["ApiSpec"] = {
   },
   protection: "protected",
   rateLimit: { requests: 600, unit: "minute" },
+  cors: {
+    allowedOrigins: ["https://app.example.com", "http://localhost:5173"],
+    allowedMethods: ["GET", "POST"],
+    allowedHeaders: ["X-Trace"],
+  },
   rewritePrefix: "/v2",
   timeoutSeconds: 30,
 };
@@ -79,6 +84,7 @@ describe("draft and form", () => {
           serviceName: "",
           servicePort: "",
           limitRequests: "",
+          corsOrigins: " ",
           pathMode: "keep",
           timeoutSeconds: "",
         }),
@@ -90,6 +96,47 @@ describe("draft and form", () => {
       },
       protection: "protected",
     });
+  });
+});
+
+describe("calls from the browser", () => {
+  it("reads lists however they are typed", () => {
+    expect(
+      toSpec(
+        form({
+          corsOrigins: "https://a.example,  https://b.example",
+          corsMethods: "get post",
+          corsHeaders: "",
+        }),
+      ).cors,
+    ).toEqual({
+      allowedOrigins: ["https://a.example", "https://b.example"],
+      allowedMethods: ["GET", "POST"],
+    });
+  });
+
+  it("does not count spaces as a change", () => {
+    expect(
+      sameSpec(
+        form({ corsMethods: "GET, POST" }),
+        form({ corsMethods: "get,post " }),
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    [{ corsOrigins: "https://a.example/path" }, "corsOrigins"],
+    [{ corsOrigins: "a.example" }, "corsOrigins"],
+    [{ corsOrigins: "*, https://a.example" }, "corsOrigins"],
+    [{ corsOrigins: "https://a.example https://a.example" }, "corsOrigins"],
+    [{ corsMethods: "FETCH" }, "corsMethods"],
+    [{ corsHeaders: "a:b" }, "corsHeaders"],
+  ])("refuses %j", (patch, field) => {
+    expect(Object.keys(validate(form(patch)))).toEqual([field]);
+  });
+
+  it("accepts every origin", () => {
+    expect(validate(form({ corsOrigins: "*", corsHeaders: "*" }))).toEqual({});
   });
 });
 
@@ -327,6 +374,7 @@ describe("fields named by the backend", () => {
     ["draft.address.host", "host"],
     ["spec.draft.timeoutSeconds", "timeoutSeconds"],
     ["rateLimit", "limitRequests"],
+    ["draft.cors.allowedOrigins", "corsOrigins"],
   ])("finds %s", (path, field) => {
     expect(fieldOfPath(path, form())).toBe(field);
   });

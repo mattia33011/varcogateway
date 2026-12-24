@@ -131,9 +131,12 @@ func runOnce(ctx context.Context, cluster *rest.Config, o Options) error {
 	err = builder.
 		// One at a time, or two APIs could take the same address.
 		WithOptions(ctrloptions.Options{MaxConcurrentReconciles: 1}).
-		Complete(o.Confirmations.observing(NewReconciler(uncached, o)))
+		Complete(o.Confirmations.observing(NewReconciler(uncached, o), o.Live))
 	if err != nil {
 		return fmt.Errorf("set up the controller: %w", err)
+	}
+	if err := tellChanges(ctx, manager.GetCache(), o.Live); err != nil {
+		return err
 	}
 	if err := setUpGuard(manager, uncached, o, watchableRivals(manager, o)); err != nil {
 		return err

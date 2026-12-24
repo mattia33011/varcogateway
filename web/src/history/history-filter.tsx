@@ -87,11 +87,10 @@ export function HistoryFilterForm({
           id={`${id}-name`}
           value={name}
           onChange={(event) => setName(event.target.value)}
-          placeholder="orders"
           autoComplete="off"
           spellCheck={false}
           aria-invalid={problem ? true : undefined}
-          aria-describedby={problem ? errorId : undefined}
+          aria-describedby={`${id}-name-help${problem ? ` ${errorId}` : ""}`}
           className="bg-card"
         />
         {problem && (
@@ -99,8 +98,11 @@ export function HistoryFilterForm({
             {problem}
           </p>
         )}
+        <p id={`${id}-name-help`} className="text-[13px] text-muted-foreground">
+          The whole name, as it shows in the list.
+        </p>
       </div>
-      <div className="flex gap-2 self-end">
+      <div className="flex gap-2 sm:pt-6">
         <Button type="submit" variant="outline">
           Filter
         </Button>

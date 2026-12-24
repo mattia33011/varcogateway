@@ -22,6 +22,11 @@ type Capabilities struct {
 	RateLimitUnits []v1alpha1.RateLimitUnit
 	// RateLimitPerReplica is true when each proxy replica counts on its own.
 	RateLimitPerReplica bool
+	// CORS tells whether the Gateway can answer the preflight of browsers before
+	// it asks for a Key.
+	CORS bool
+	// Recording tells whether the driver is a Recorder.
+	Recording bool
 	// RefusalBody is the body of the 401 the Gateway answers to a request
 	// without a Key, empty when it is not known. A route that is open to a
 	// backend that answers 401 by itself looks refused to a request that only
@@ -83,6 +88,9 @@ func (c Capabilities) Missing(e v1alpha1.Exposure) []v1alpha1.Reason {
 		add("rateLimit", "This Gateway does not support rate limits.")
 	case !slices.Contains(c.RateLimitUnits, e.RateLimit.Unit):
 		add("rateLimit.unit", fmt.Sprintf("This Gateway does not support rate limits per %s.", e.RateLimit.Unit))
+	}
+	if e.CORS != nil && !c.CORS {
+		add("cors", "This Gateway does not support CORS settings.")
 	}
 	return reasons
 }

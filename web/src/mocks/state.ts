@@ -48,8 +48,19 @@ export interface MockState {
   maxPending: number;
   /** What Prometheus has to say about any deployed API. */
   traffic: Schemas["Traffic"]["state"];
+  /** Whether calls can be recorded, where the Gateway can. */
+  recordingEnabled: boolean;
+  /** What was recorded, by API. */
+  recordings: Record<string, MockRecording>;
   /** Newest first. */
   history: Schemas["HistoryEntry"][];
+}
+
+export interface MockRecording {
+  active: boolean;
+  startedAt: string;
+  endsAt: string;
+  calls: Schemas["RecordedCallDetail"][];
 }
 
 const gateway = { namespace: "gateways", name: "public" };
@@ -385,6 +396,7 @@ export function createState(scenario: MockScenario = "editor"): MockState {
           rateLimitUnits: ["second", "minute"],
           rateLimitPerReplica: true,
           trafficMetrics: true,
+          cors: true,
         },
       },
       // Only what the standard resources can do.
@@ -401,6 +413,7 @@ export function createState(scenario: MockScenario = "editor"): MockState {
           rateLimitUnits: [],
           rateLimitPerReplica: false,
           trafficMetrics: false,
+          cors: false,
         },
       },
     ],
@@ -535,6 +548,8 @@ export function createState(scenario: MockScenario = "editor"): MockState {
     keyLimit: 5,
     maxPending: 10,
     traffic: "ok",
+    recordingEnabled: true,
+    recordings: {},
     history: [
       // Written before a change and never closed.
       {

@@ -15,7 +15,9 @@ import (
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/gateways"
 	"github.com/mattia33011/varcogateway/internal/history"
+	"github.com/mattia33011/varcogateway/internal/live"
 	"github.com/mattia33011/varcogateway/internal/permissions"
+	"github.com/mattia33011/varcogateway/internal/recording"
 )
 
 // Gateways tells what is known about the configured Gateways, as
@@ -51,6 +53,8 @@ type operations struct {
 	keyMaxLifetimeDays int
 	sender             Sender
 	traffic            TrafficReader
+	live               *live.Hub
+	recorder           *recording.Recorder
 	now                func() time.Time
 	// testing holds who has a test request in flight.
 	testing *sync.Map
@@ -78,6 +82,7 @@ func newOperations(o Options) operations {
 		backendNamespaces: o.BackendNamespaces, gateways: o.Gateways, controller: o.Controller,
 		logger: o.Logger, maxPending: o.MaxPendingRequests, defaultKeyLimit: o.DefaultKeyLimit,
 		keyMaxLifetimeDays: o.KeyMaxLifetimeDays, sender: o.Sender, traffic: o.Traffic, now: o.Now,
+		live: o.Live, recorder: o.Recorder,
 		requests: &sync.Mutex{}, keys: &sync.Mutex{}, testing: &sync.Map{},
 	}
 	if out.maxPending <= 0 {

@@ -54,6 +54,7 @@ type Config struct {
 	Permissions       Permissions    `json:"permissions"`
 	Metrics           Metrics        `json:"metrics"`
 	Prometheus        Prometheus     `json:"prometheus"`
+	Recording         Recording      `json:"recording"`
 	GatewayClasses    []GatewayClass `json:"gatewayClasses"`
 }
 
@@ -125,6 +126,19 @@ type Metrics struct {
 	// means nowhere. It cannot be the address of the panel.
 	ListenAddress string `json:"listenAddress"`
 }
+
+// Recording lets a person see the calls of an API for a few minutes. Off when
+// both fields are empty.
+type Recording struct {
+	// ListenAddress is where the Gateways send the copies of the calls. It cannot
+	// be the address of the panel, nor that of the metrics.
+	ListenAddress string `json:"listenAddress"`
+	// URL is where the Gateways reach ListenAddress, without a path.
+	URL string `json:"url"`
+}
+
+// Enabled tells whether calls can be recorded.
+func (r Recording) Enabled() bool { return r.ListenAddress != "" }
 
 // Prometheus locates the Prometheus that scrapes the Gateways, for the traffic of
 // the APIs. It is optional: nothing else needs it.

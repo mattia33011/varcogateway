@@ -175,6 +175,64 @@ spec:
                     required:
                     - type
                     type: object
+                  cors:
+                    description: |-
+                      CORS, when absent, leaves the preflight to the backend; a Protected API
+                      refuses it, as browsers send it without the Key.
+                    properties:
+                      allowedHeaders:
+                        description: |-
+                          AllowedHeaders are the headers of the request, when absent Authorization
+                          and Content-Type. A Protected API always allows Authorization, which
+                          carries the Key.
+                        items:
+                          description: CORSHeader is the name of a header, or `*`
+                            for all of them.
+                          maxLength: 256
+                          minLength: 1
+                          pattern: ^[A-Za-z0-9!#$%&'*+.^_|~-]+$
+                          type: string
+                        maxItems: 63
+                        type: array
+                        x-kubernetes-list-type: set
+                        x-kubernetes-validations:
+                        - message: '* allows every header: it must be alone'
+                          rule: '!self.exists(h, h == ''*'') || self.size() == 1'
+                      allowedMethods:
+                        description: AllowedMethods, when absent, are all those of
+                          the enumeration.
+                        items:
+                          description: CORSMethod is a method that a browser may be
+                            allowed to use.
+                          enum:
+                          - GET
+                          - HEAD
+                          - POST
+                          - PUT
+                          - PATCH
+                          - DELETE
+                          - OPTIONS
+                          type: string
+                        maxItems: 7
+                        type: array
+                        x-kubernetes-list-type: set
+                      allowedOrigins:
+                        items:
+                          description: CORSOrigin is an origin as browsers send it,
+                            or `*` for all of them.
+                          maxLength: 253
+                          pattern: ^(\*|https?://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?)$
+                          type: string
+                        maxItems: 64
+                        minItems: 1
+                        type: array
+                        x-kubernetes-list-type: set
+                        x-kubernetes-validations:
+                        - message: '* allows every origin: it must be alone'
+                          rule: '!self.exists(o, o == ''*'') || self.size() == 1'
+                    required:
+                    - allowedOrigins
+                    type: object
                   protection:
                     default: protected
                     description: Protection tells who may call an API.
@@ -316,6 +374,64 @@ spec:
                         type: string
                     required:
                     - type
+                    type: object
+                  cors:
+                    description: |-
+                      CORS, when absent, leaves the preflight to the backend; a Protected API
+                      refuses it, as browsers send it without the Key.
+                    properties:
+                      allowedHeaders:
+                        description: |-
+                          AllowedHeaders are the headers of the request, when absent Authorization
+                          and Content-Type. A Protected API always allows Authorization, which
+                          carries the Key.
+                        items:
+                          description: CORSHeader is the name of a header, or `*`
+                            for all of them.
+                          maxLength: 256
+                          minLength: 1
+                          pattern: ^[A-Za-z0-9!#$%&'*+.^_|~-]+$
+                          type: string
+                        maxItems: 63
+                        type: array
+                        x-kubernetes-list-type: set
+                        x-kubernetes-validations:
+                        - message: '* allows every header: it must be alone'
+                          rule: '!self.exists(h, h == ''*'') || self.size() == 1'
+                      allowedMethods:
+                        description: AllowedMethods, when absent, are all those of
+                          the enumeration.
+                        items:
+                          description: CORSMethod is a method that a browser may be
+                            allowed to use.
+                          enum:
+                          - GET
+                          - HEAD
+                          - POST
+                          - PUT
+                          - PATCH
+                          - DELETE
+                          - OPTIONS
+                          type: string
+                        maxItems: 7
+                        type: array
+                        x-kubernetes-list-type: set
+                      allowedOrigins:
+                        items:
+                          description: CORSOrigin is an origin as browsers send it,
+                            or `*` for all of them.
+                          maxLength: 253
+                          pattern: ^(\*|https?://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?)$
+                          type: string
+                        maxItems: 64
+                        minItems: 1
+                        type: array
+                        x-kubernetes-list-type: set
+                        x-kubernetes-validations:
+                        - message: '* allows every origin: it must be alone'
+                          rule: '!self.exists(o, o == ''*'') || self.size() == 1'
+                    required:
+                    - allowedOrigins
                     type: object
                   protection:
                     default: protected

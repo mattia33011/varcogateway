@@ -13,6 +13,7 @@ import { api, body, type Schemas } from "@/api/client";
 import { nameSchema } from "@/api/name";
 import { apisQuery } from "@/api/queries";
 import { refusalOfName } from "@/apis/create-refusal";
+import { Example } from "@/components/example";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -39,11 +40,11 @@ const createDraft = async (name: string) =>
  */
 export function NameApiForm({
   create: write,
-  placeholder,
+  example,
   onCreated,
 }: {
   create: (name: string) => Promise<Schemas["Api"]>;
-  placeholder: string;
+  example: string;
   onCreated: (api: Schemas["Api"]) => void;
 }) {
   const id = useId();
@@ -95,7 +96,6 @@ export function NameApiForm({
         <Input
           id={id}
           {...register("name")}
-          placeholder={placeholder}
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
@@ -114,6 +114,7 @@ export function NameApiForm({
         )}
         <p id={`${id}-help`} className="text-[13px] text-muted-foreground">
           Lowercase letters, digits and hyphens. It cannot be changed later.
+          <Example>{example}</Example>
         </p>
       </div>
       {errors.root && (
@@ -169,7 +170,7 @@ export function CreateApi() {
         </DialogHeader>
         <NameApiForm
           create={createDraft}
-          placeholder="bookings"
+          example="bookings"
           onCreated={({ name }) => {
             created.current = true;
             setOpen(false);

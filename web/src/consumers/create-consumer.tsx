@@ -11,6 +11,7 @@ import { z } from "zod";
 import { nameSchema } from "@/api/name";
 import { refusalOfConsumer } from "@/consumers/refusal";
 import { useCreateConsumer } from "@/consumers/use-consumers";
+import { Example } from "@/components/example";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -77,7 +78,6 @@ function CreateConsumerForm({ onCreated }: { onCreated: () => void }) {
         <Input
           id={id}
           {...register("name")}
-          placeholder="mobile-app"
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
@@ -96,6 +96,7 @@ function CreateConsumerForm({ onCreated }: { onCreated: () => void }) {
         )}
         <p id={`${id}-help`} className="text-[13px] text-muted-foreground">
           Lowercase letters, digits and hyphens. It cannot be changed later.
+          <Example>mobile-app</Example>
         </p>
       </div>
       {errors.root && (

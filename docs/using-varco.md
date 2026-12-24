@@ -9,6 +9,10 @@ An API is a host and a path prefix on a Gateway, forwarded to one Backend. The *
 address and state, those that need you first. Open one to see its path: the address, the gate that asks for a Key, and
 the Backend.
 
+What changes in the cluster shows at once, whoever changed it: a colleague in the panel, `kubectl` or GitOps. If
+somebody deletes the API you are looking at, the panel says so and goes back to the list; if you were editing it, the page stays,
+so that you can copy what you wrote.
+
 ### Draft and deploy
 
 **New** creates a draft. Nothing is exposed until you deploy it. In **Edit** you set:
@@ -19,6 +23,7 @@ the Backend.
 | Backend | A Service in the cluster, or an external host if the Gateway offers it. |
 | Protection | **Protected** asks for a Key and is the default. **Public** answers anyone. |
 | Rate limit | Optional: requests per second or per minute, for the whole API. |
+| Web pages that can call it (CORS) | Optional: the origins whose pages may call the API from the browser. See [below](#calls-from-the-browser). |
 | Path the Backend receives | The whole path of the request, or the path with the prefix removed or replaced. See [below](#the-path-the-backend-receives). |
 | Timeout | Optional: when empty, the Gateway decides. |
 
@@ -37,9 +42,21 @@ An API can answer on a path that its Backend does not know. For an API on `/meta
 | **Remove the prefix** | `/send` | `/` |
 | **Replace the prefix**, with `/whatsapp` | `/whatsapp/send` | `/whatsapp` |
 
-The form shows an example request that follows what you type. Only the path of the request changes: links, redirects and
+The form shows each choice with what becomes of the same request, on the path of your API. Only the path of the request changes: links, redirects and
 cookie paths that the application writes itself are not rewritten. If they carry its own path, configure the application
 with the public one, or expose it on the path it already uses.
+
+### Calls from the browser
+
+Before a page calls an API of another origin, the browser asks with a request of its own, the preflight, which never
+carries the Key. Without settings a Protected API answers it 401, and the page cannot call it. Write the origins of the
+pages, such as `https://app.example.com`, and the Gateway answers the preflight by itself. You can also say which methods
+and headers the pages may use: when empty, every method and the headers `Authorization` and `Content-Type`.
+
+This does not open the API: the call itself needs its Key all the same. A Key that a page sends can be read by whoever
+uses the page, so do not give a public site the Key of an application that must stay secret.
+
+On a Public API without the settings the preflight goes to the Backend. If the Backend already answers it, leave them empty.
 
 ### States
 
@@ -106,6 +123,22 @@ the latency, over the last hour, day or week. The Gateway measures them and Prom
 
 Varco works without it, and does not look for one by itself. When there are no figures the page says why, and never
 shows a zero for something it does not know. The numbers are estimates of Prometheus, not an exact count to bill from.
+
+### See the calls
+
+Above the figures, **Calls** shows single calls: status, method, path, duration and Consumer, and for each one the
+headers and the body of the request and of the response. Nothing is recorded until somebody presses **Record calls**.
+From then on every call to that API shows a second or two after it is made. The recording stops by itself after 15 minutes, or
+with **Stop**.
+
+- The last 200 calls are kept, in the memory of Varco only: they go with the next recording, or when Varco restarts.
+- Only who may change the API sees them, the same people who can send a test request. The history says who recorded.
+- Keys, cookies, `Authorization` and other headers and parameters whose name says that they are secret are hidden.
+  **Bodies are shown as they are**: they may hold personal data.
+- The first 16 KB of each body are kept. What is not text shows as its size.
+
+It works on Gateways of agentgateway, and needs `recording.enabled` in the
+[values of the chart](../deploy/chart/README.md#recording-of-calls). It does not need Prometheus.
 
 ## Consumers and Keys
 

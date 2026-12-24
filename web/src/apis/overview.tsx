@@ -382,6 +382,13 @@ function Facts({ api, gateways }: Props) {
           )}
         </Fact>
       )}
+      {spec.cors && (
+        <Fact label="From the browser">
+          {spec.cors.allowedOrigins.includes("*")
+            ? "Every web page"
+            : spec.cors.allowedOrigins.join(", ")}
+        </Fact>
+      )}
       <Fact label="Gateway">{gateway || "None chosen"}</Fact>
       {backend?.type === "external" && backend.external && (
         <Fact label="To the Backend">

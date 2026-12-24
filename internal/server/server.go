@@ -18,7 +18,9 @@ import (
 
 	"github.com/mattia33011/varcogateway/internal/history"
 	"github.com/mattia33011/varcogateway/internal/httpapi"
+	"github.com/mattia33011/varcogateway/internal/live"
 	"github.com/mattia33011/varcogateway/internal/permissions"
+	"github.com/mattia33011/varcogateway/internal/recording"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -52,6 +54,10 @@ type Options struct {
 	KeyMaxLifetimeDays int
 	Sender             httpapi.Sender
 	Traffic            httpapi.TrafficReader
+	// Live tells the open panels what changes. The server closes it when it stops.
+	Live *live.Hub
+	// Recorder is nil when calls cannot be recorded.
+	Recorder *recording.Recorder
 	// Login serves everything below /auth. When nil there is nothing there.
 	Login http.Handler
 }
@@ -60,6 +66,7 @@ type Options struct {
 type Server struct {
 	logger  *slog.Logger
 	handler http.Handler
+	live    *live.Hub
 	ready   atomic.Bool
 }
 
@@ -70,12 +77,12 @@ func New(o Options) (*Server, error) {
 		Cluster: o.Cluster, Namespace: o.Namespace, BackendNamespaces: o.BackendNamespaces,
 		Gateways: o.Gateways, Controller: o.Controller,
 		MaxPendingRequests: o.MaxPendingRequests, DefaultKeyLimit: o.DefaultKeyLimit,
-		KeyMaxLifetimeDays: o.KeyMaxLifetimeDays, Sender: o.Sender, Traffic: o.Traffic,
+		KeyMaxLifetimeDays: o.KeyMaxLifetimeDays, Sender: o.Sender, Traffic: o.Traffic, Live: o.Live, Recorder: o.Recorder,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build API handler: %w", err)
 	}
-	s := &Server{logger: o.Logger}
+	s := &Server{logger: o.Logger, live: o.Live}
 	login := o.Login
 	if login == nil {
 		login = http.NotFoundHandler()
@@ -111,6 +118,8 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		IdleTimeout:       2 * time.Minute,
 		ErrorLog:          slog.NewLogLogger(s.logger.Handler(), slog.LevelWarn),
 	}
+	// A stream of changes never ends by itself, and would hold the shutdown up.
+	srv.RegisterOnShutdown(s.live.Close)
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
 	s.ready.Store(true)

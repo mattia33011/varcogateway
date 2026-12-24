@@ -112,7 +112,7 @@ func testGateways() fakeGateways {
 			Namespace: "infra", Name: "full", Class: "rich", Driver: "rich", Available: true,
 			Hosts: []config.Host{{Name: "full.example.test", Protocol: config.ProtocolHTTP}},
 			Capabilities: driver.Capabilities{
-				ProtectedAPIs: true, ExternalBackends: true, RateLimitPerReplica: true,
+				ProtectedAPIs: true, ExternalBackends: true, RateLimitPerReplica: true, CORS: true,
 				RateLimitUnits: []v1alpha1.RateLimitUnit{v1alpha1.RateLimitPerSecond},
 			},
 		},

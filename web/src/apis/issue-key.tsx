@@ -12,6 +12,7 @@ import { noteSchema } from "@/apis/key-note";
 import { refusalOfKey } from "@/apis/key-refusal";
 import { ShownKey } from "@/apis/shown-key";
 import { useIssueKey } from "@/apis/use-access";
+import { Example } from "@/components/example";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -90,7 +91,6 @@ function KeyForm({
         <Input
           id={id}
           {...register("value")}
-          placeholder={consumerName ? "Laptop of Ada" : "mobile-app"}
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
@@ -111,6 +111,7 @@ function KeyForm({
           {consumerName
             ? "A reminder of who holds this key. It is not secret."
             : "A new Consumer is created with its first key and an Access to this API. Lowercase letters, digits and hyphens. It cannot be changed later."}
+          <Example>{consumerName ? "Laptop of Ada" : "mobile-app"}</Example>
         </p>
       </div>
       <ExpiryField

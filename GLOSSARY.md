@@ -74,6 +74,14 @@ _Avoid_: utente, amministratore, cliente
 Una richiesta che l'Operatore invia dal pannello a un'API Deployata, nella sua configurazione attiva, per vederne la risposta. Raggiunge il Backend vero. Nell'interfaccia: Test request.
 _Avoid_: prova senza Chiave (è il controllo automatico di Varco), simulazione
 
+**Registrazione**:
+Il periodo, chiesto da una persona e breve, in cui Varco raccoglie le Chiamate di un'API per mostrarle. Finisce da sola, e ne resta solo la memoria più recente. Nell'interfaccia: Record calls, Recording.
+_Avoid_: log, traccia, cattura; non è lo Storico, che dice chi ha fatto cosa nel pannello
+
+**Chiamata**:
+Una richiesta arrivata a un'API e la sua risposta, viste insieme: stato, header e corpo, con i segreti nascosti. Nell'interfaccia: Call.
+_Avoid_: transazione, evento; non è la Richiesta di prova, che parte dal pannello
+
 **Avviso**:
 Qualcosa da guardare su un'API Deployata o su una Chiave, per esempio un Backend senza endpoint pronti, un Certificato dell'host o una Chiave che sta per scadere. Non cambia mai lo stato: un'API Pronta resta Pronta.
 _Avoid_: errore (è uno stato), allarme

@@ -47,10 +47,10 @@ func (o operations) GetApiTraffic(ctx context.Context, request GetApiTrafficRequ
 	g, configured := o.chosenGateway(*api.Spec.Deployed)
 	switch {
 	case !configured || g.Capabilities.Traffic == nil:
-		out.State = Unsupported
+		out.State = TrafficStateUnsupported
 		return GetApiTraffic200JSONResponse(out), nil
 	case o.traffic == nil:
-		out.State = NotConfigured
+		out.State = TrafficStateNotConfigured
 		return GetApiTraffic200JSONResponse(out), nil
 	}
 	found, err := o.traffic.Read(ctx, traffic.Target{
@@ -61,14 +61,14 @@ func (o operations) GetApiTraffic(ctx context.Context, request GetApiTrafficRequ
 	}, length)
 	switch {
 	case errors.Is(err, traffic.ErrNoRequests):
-		out.State = NoRequests
+		out.State = TrafficStateNoRequests
 	case errors.Is(err, traffic.ErrNoMetrics):
-		out.State = NoMetrics
+		out.State = TrafficStateNoMetrics
 	case err != nil:
 		o.logger.WarnContext(ctx, "traffic not read", "api", api.Name, "error", err)
-		out.State = Unreachable
+		out.State = TrafficStateUnreachable
 	default:
-		out.State = Ok
+		out.State = TrafficStateOk
 		out.Figures = &TrafficFigures{
 			Requests: rounded(found.Requests), BackendErrors: rounded(found.BackendErrors),
 			RefusedNoKey: rounded(found.RefusedNoKey), RefusedRateLimit: rounded(found.RefusedRateLimit),

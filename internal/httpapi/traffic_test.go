@@ -54,7 +54,7 @@ func TestApiTraffic(t *testing.T) {
 	}
 	p := build(true, reader)
 	got := read(p, "?period=7d")
-	if got.State != Ok || got.Figures.Requests != 100 || got.Figures.BackendErrors != 3 || *got.Figures.LatencyP50Ms != 12.3 ||
+	if got.State != TrafficStateOk || got.Figures.Requests != 100 || got.Figures.BackendErrors != 3 || *got.Figures.LatencyP50Ms != 12.3 ||
 		got.Figures.LatencyP95Ms != nil || len(*got.Points) != 1 || got.Period != N7d {
 		t.Errorf("traffic = %+v %+v", got, got.Figures)
 	}
@@ -66,7 +66,7 @@ func TestApiTraffic(t *testing.T) {
 		t.Errorf("period = %+v", reader.period)
 	}
 	for err, want := range map[error]TrafficState{
-		traffic.ErrNoRequests: NoRequests, traffic.ErrNoMetrics: NoMetrics, errors.New("gone"): Unreachable,
+		traffic.ErrNoRequests: TrafficStateNoRequests, traffic.ErrNoMetrics: TrafficStateNoMetrics, errors.New("gone"): TrafficStateUnreachable,
 	} {
 		reader.err = err
 		if got := read(p, ""); got.State != want || got.Figures != nil {
@@ -77,10 +77,10 @@ func TestApiTraffic(t *testing.T) {
 	p.api("sketch", v1alpha1.ApiSpec{Draft: *p.exposure("/s", v1alpha1.ProtectionPublic)})
 	p.refused("GET", "/apis/sketch/traffic", "", http.StatusConflict, ProblemCodeNotDeployed)
 
-	if got := read(build(false, reader), ""); got.State != Unsupported {
+	if got := read(build(false, reader), ""); got.State != TrafficStateUnsupported {
 		t.Errorf("state = %s", got.State)
 	}
-	if got := read(build(true, nil), ""); got.State != NotConfigured {
+	if got := read(build(true, nil), ""); got.State != TrafficStateNotConfigured {
 		t.Errorf("state = %s", got.State)
 	}
 }

@@ -451,6 +451,9 @@ Varco works without Prometheus. With one, it shows the traffic of each API, and 
 [metrics of its own](deploy/chart/README.md#metrics-and-dashboard), with a dashboard for Grafana. Both are off by
 default.
 
+It can also [record the calls of an API](docs/using-varco.md#see-the-calls) for 15 minutes, with headers and bodies. It is off by default too,
+because the bodies cross the cluster in plain HTTP and Varco needs to write a policy next to the Gateway.
+
 ### History
 
 The history records what was done in the panel, and who signed in. It is not a security log: `kubectl` and GitOps

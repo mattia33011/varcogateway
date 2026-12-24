@@ -194,11 +194,16 @@ func TestSaveDraft(t *testing.T) {
 	full := p.save("orders", back.DraftRevision, `{"protection":"protected",
 		"address":{"gateway":{"namespace":"infra","name":"full"},"host":"full.example.test","pathPrefix":"/a%20b"},
 		"backend":{"type":"external","external":{"host":"partner.example.com","port":443,"tls":false}},
-		"rateLimit":{"requests":2147483647,"unit":"second"},"rewritePrefix":"/","timeoutSeconds":99999}`)
+		"rateLimit":{"requests":2147483647,"unit":"second"},"rewritePrefix":"/","timeoutSeconds":99999,
+		"cors":{"allowedOrigins":["https://app.example.com","http://localhost:5173"],"allowedMethods":["GET"],"allowedHeaders":["X-Trace"]}}`)
 	if full.Draft.Backend.External.Tls || *full.Draft.Backend.External.Host != "partner.example.com" ||
 		full.Draft.RateLimit.Requests != 2147483647 || *full.Draft.TimeoutSeconds != 99999 ||
 		*full.Draft.RewritePrefix != "/" || p.get("orders").DraftRevision != full.DraftRevision {
 		t.Errorf("full = %+v", full.Draft)
+	}
+	if c := full.Draft.Cors; c == nil || len(c.AllowedOrigins) != 2 || c.AllowedOrigins[1] != "http://localhost:5173" ||
+		(*c.AllowedMethods)[0] != CorsAllowedMethodsGET || (*c.AllowedHeaders)[0] != "X-Trace" {
+		t.Errorf("CORS = %+v", c)
 	}
 	if tls := p.resource("orders").Spec.Draft.Backend.External.TLS; tls == nil || *tls {
 		t.Errorf("tls = %v", tls)
@@ -309,6 +314,11 @@ func TestDraftRefusals(t *testing.T) {
 		"long timeout":            {`"timeoutSeconds":100000`, "draft.timeoutSeconds"},
 		"timeout zero":            {`"timeoutSeconds":0`, "draft.timeoutSeconds"},
 		"too many requests":       {`"rateLimit":{"requests":2147483648,"unit":"second"}`, "draft.rateLimit.requests"},
+		"origin with a path":      {`"cors":{"allowedOrigins":["https://a.example/x"]}`, "draft.cors.allowedOrigins"},
+		"origin and all":          {`"cors":{"allowedOrigins":["*","https://a.example"]}`, "draft.cors.allowedOrigins"},
+		"origin twice":            {`"cors":{"allowedOrigins":["https://a.example","https://a.example"]}`, "draft.cors.allowedOrigins"},
+		"header name":             {`"cors":{"allowedOrigins":["*"],"allowedHeaders":["a b"]}`, "draft.cors.allowedHeaders"},
+		"method twice":            {`"cors":{"allowedOrigins":["*"],"allowedMethods":["GET","GET"]}`, "draft.cors.allowedMethods"},
 		"service name":            {`"backend":{"type":"service","service":{"name":"My_Service"}}`, "draft.backend.service.name"},
 		"long service name":       {`"backend":{"type":"service","service":{"name":"` + long + `"}}`, "draft.backend.service.name"},
 		"unused backend":          {`"backend":{"type":"service","external":{"host":"A","tls":true}}`, "draft.backend.external.host"},

@@ -12,6 +12,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
+	"github.com/mattia33011/varcogateway/internal/live"
 )
 
 // What the panel asks the controller. The status of a resource alone cannot
@@ -59,7 +60,9 @@ func (c *Confirmations) Confirmed(namespace, name string) bool {
 // cluster returns an error, one that lost a race or came too early asks to be
 // repeated sooner. Neither confirms anything. A round about an Api that is gone
 // asks for nothing, and forgets it.
-func (c *Confirmations) observing(inner reconcile.Reconciler) reconcile.Reconciler {
+// The hub hears of a status that was not confirmed before the round: until then
+// the panel shows that it is not known, and nothing in the cluster changes.
+func (c *Confirmations) observing(inner reconcile.Reconciler, hub *live.Hub) reconcile.Reconciler {
 	if c == nil {
 		return inner
 	}
@@ -70,11 +73,15 @@ func (c *Confirmations) observing(inner reconcile.Reconciler) reconcile.Reconcil
 		if err != nil {
 			return result, err
 		}
+		known := c.Confirmed(request.Namespace, request.Name)
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		switch result.RequeueAfter {
 		case resync, again:
 			c.at[request.NamespacedName] = started
+			if !known {
+				hub.Changed(live.APIs)
+			}
 		case 0:
 			delete(c.at, request.NamespacedName)
 		}

@@ -11,16 +11,21 @@ import (
 
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	"github.com/mattia33011/varcogateway/internal/live"
 )
 
 func TestConfirmations(t *testing.T) {
 	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	c := newConfirmations(func() time.Time { return clock })
+	hub := live.NewHub()
+	panel := hub.Listen()
+	told := func() bool { return len(panel.Take()) > 0 }
 	var result reconcile.Result
 	var failure error
 	r := c.observing(reconcile.Func(func(context.Context, reconcile.Request) (reconcile.Result, error) {
 		return result, failure
-	}))
+	}), hub)
 	round := func(after time.Duration, err error) {
 		t.Helper()
 		result, failure = reconcile.Result{RequeueAfter: after}, err
@@ -47,6 +52,12 @@ func TestConfirmations(t *testing.T) {
 	round(resync, nil)
 	if !confirmed() || c.Confirmed("other", "orders") {
 		t.Error("a complete round confirms its API, and only that one")
+	}
+	if !told() {
+		t.Error("the panel is not told of a status that is now known")
+	}
+	if round(resync, nil); told() {
+		t.Error("the panel is told of a round that found nothing new")
 	}
 	// Failures do not take a confirmation away, but do not renew it: the status
 	// ages, as when the controller is stopped.

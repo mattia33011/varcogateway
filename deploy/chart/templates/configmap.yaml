@@ -5,7 +5,8 @@ metadata:
   labels:
     {{- include "varco.labels" . | nindent 4 }}
 data:
-  # The file Varco reads: `config` as it is, with the port of the metrics.
+  # The file Varco reads: `config` as it is, with the ports of
+  # the metrics and of the recorded calls.
   config.yaml: |
     {{- toYaml .Values.config | nindent 4 }}
     {{- if .Values.metrics.enabled }}
@@ -14,4 +15,12 @@ data:
     {{- end }}
     metrics:
       listenAddress: ":{{ .Values.metrics.port }}"
+    {{- end }}
+    {{- if .Values.recording.enabled }}
+    {{- if or (eq (include "varco.port" .) (toString .Values.recording.port)) (and .Values.metrics.enabled (eq (toString .Values.metrics.port) (toString .Values.recording.port))) }}
+    {{- fail "recording.port is the port of the panel or of the metrics: choose another" }}
+    {{- end }}
+    recording:
+      listenAddress: ":{{ .Values.recording.port }}"
+      url: http://{{ include "varco.recordingName" . }}.{{ .Release.Namespace }}.svc.{{ .Values.recording.clusterDomain }}:{{ .Values.recording.port }}
     {{- end }}

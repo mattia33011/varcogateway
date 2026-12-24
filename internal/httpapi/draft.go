@@ -23,6 +23,8 @@ var (
 	labelPattern    = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 	resourcePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
 	hostPattern     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+	originPattern   = regexp.MustCompile(`^(\*|https?://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?)$`)
+	headerPattern   = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_|~-]+$")
 	pathPattern     = regexp.MustCompile(`^/([-A-Za-z0-9/._~!$&'()*+,;=:@]|%[0-9a-fA-F]{2})*$`)
 )
 
@@ -31,6 +33,7 @@ const (
 	maxHostName = 253
 	maxPath     = 1024
 	maxPort     = 65535
+	maxHeader   = 256
 	// maxTimeout is the longest duration in seconds of an HTTPRoute.
 	maxTimeout  = 99999
 	maxRequests = math.MaxInt32
@@ -63,6 +66,25 @@ func (l *fieldErrorList) text(field string, v *string, limit int, check func(str
 	return message == ""
 }
 
+// list checks texts that mean the same in any order: each one valid and there
+// once, and * alone. The first that is not is reported.
+func (l *fieldErrorList) list(field string, values []string, limit int, check func(string) string) {
+	seen := map[string]bool{}
+	for _, v := range values {
+		switch {
+		case !l.text(field, &v, limit, check):
+			return
+		case seen[v]:
+			l.add(field, "%s is there twice.", v)
+			return
+		case v == "*" && len(values) > 1:
+			l.add(field, "* allows all of them: use it alone.")
+			return
+		}
+		seen[v] = true
+	}
+}
+
 func (l *fieldErrorList) number(field string, v *int, highest int) {
 	if v != nil && (*v < 1 || *v > highest) {
 		l.add(field, "Enter a whole number from 1 to %d.", highest)
@@ -82,7 +104,10 @@ var (
 	checkLabel = matching(labelPattern,
 		"Use lowercase letters, digits and hyphens, starting and ending with a letter or digit.")
 	checkResourceName = matching(resourcePattern, "This is not the name of a resource.")
-	checkHostName     = matching(hostPattern, "Use an exact lowercase host name, without wildcard, scheme or port.")
+	checkOrigin       = matching(originPattern,
+		"Use an origin such as https://app.example.com, without a path, or * for every origin.")
+	checkHeaderName = matching(headerPattern, "This is not the name of a header.")
+	checkHostName   = matching(hostPattern, "Use an exact lowercase host name, without wildcard, scheme or port.")
 )
 
 func checkPathValue(v string) string {
@@ -111,6 +136,11 @@ func (o operations) checkDraft(s ApiSpec) []FieldError {
 	o.checkBackend(&l, s.Backend)
 	if r := s.RateLimit; r != nil {
 		l.number("draft.rateLimit.requests", &r.Requests, maxRequests)
+	}
+	if c := s.Cors; c != nil {
+		l.list("draft.cors.allowedOrigins", c.AllowedOrigins, maxHostName, checkOrigin)
+		l.list("draft.cors.allowedMethods", converted[string](value(c.AllowedMethods)), maxHeader, func(string) string { return "" })
+		l.list("draft.cors.allowedHeaders", value(c.AllowedHeaders), maxHeader, checkHeaderName)
 	}
 	l.text("draft.rewritePrefix", s.RewritePrefix, maxPath, checkPathValue)
 	l.number("draft.timeoutSeconds", s.TimeoutSeconds, maxTimeout)

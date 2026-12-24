@@ -25,6 +25,7 @@ import (
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/driver"
 	"github.com/mattia33011/varcogateway/internal/gateways"
+	"github.com/mattia33011/varcogateway/internal/live"
 	"github.com/mattia33011/varcogateway/internal/probe"
 )
 
@@ -83,6 +84,8 @@ type Options struct {
 	// Certificates keeps what was found of the certificate of each HTTPS host.
 	// Without one a record with the default interval is used.
 	Certificates *CertificateChecks
+	// Live, when set, is told of every change of the resources of Varco.
+	Live *live.Hub
 }
 
 func withLogger(o Options) Options {
@@ -679,7 +682,7 @@ func (r *reconciler) preflight(ctx context.Context, api *v1alpha1.Api, want *des
 	// A host Varco already holds is not looked at again: whoever claims it
 	// later gets no traffic, and must not be able to take the APIs down.
 	if ls == nil {
-		return r.hostServed(ctx, want.gateway, want.host)
+		return r.hostServed(ctx, want)
 	}
 	if mine != nil && claims(mine, ls.Name, want.pathPrefix) {
 		return nil, nil
