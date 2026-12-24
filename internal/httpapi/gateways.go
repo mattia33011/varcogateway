@@ -40,6 +40,9 @@ func toGateway(g gateways.Gateway) Gateway {
 	for _, u := range g.Capabilities.RateLimitUnits {
 		out.Capabilities.RateLimitUnits = append(out.Capabilities.RateLimitUnits, RateLimitUnit(u))
 	}
+	if g.Replicas > 0 {
+		out.Replicas = &g.Replicas
+	}
 	// The generated type declares the items as an anonymous struct.
 	out.Hosts = make([]struct {
 		CertificateSecret *string              `json:"certificateSecret,omitempty"`

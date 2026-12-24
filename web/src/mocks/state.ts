@@ -382,6 +382,7 @@ export function createState(scenario: MockScenario = "editor"): MockState {
         gatewayClass: "agentgateway",
         driver: "agentgateway",
         available: true,
+        replicas: 4,
         hosts: [
           {
             name: "api.example.com",

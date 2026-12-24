@@ -82,6 +82,12 @@ rules:
     resources: [gateways]
     verbs: [get]
     resourceNames: {{ get $gateways $namespace | sortAlpha | toJson }}
+{{- if not (has $namespace $backends) }}
+  # How many replicas of the proxy are ready: each counts the rate limits on its own.
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [list]
+{{- end }}
 {{- if ne $namespace $release }}
   # Policies of others that can prevail over those of Varco on its routes. Read
   # only, and only in the namespace of a Gateway.

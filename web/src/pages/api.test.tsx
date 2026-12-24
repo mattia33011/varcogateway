@@ -244,7 +244,11 @@ describe("overview", () => {
     expect(
       await screen.findByText("5 requests per second"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Counted by each proxy replica.")).toBeVisible();
+    expect(
+      screen.getByText(
+        "On each proxy replica. There are 4 now: up to 20 per second in total.",
+      ),
+    ).toBeVisible();
   });
 
   it("shows cause, remedy and cluster details of an error", async () => {
@@ -760,6 +764,16 @@ describe("configuration", () => {
       screen.getByText(/Each proxy replica counts on its own/),
     ).toBeVisible();
     expect(screen.getByText(/refused with 429/)).toBeVisible();
+    // The sum follows what is typed.
+    await type("Rate limit, requests", "5");
+    expect(
+      screen.getByText(
+        "4 replicas × 5 = up to 20 requests per minute in total",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/divide it by 4 and write the result above/),
+    ).toBeVisible();
   });
 
   it("stops saying saved once the draft changes elsewhere", async () => {

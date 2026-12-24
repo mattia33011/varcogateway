@@ -716,6 +716,11 @@ func TestGatewaysAndServices(t *testing.T) {
 	p := newPanel(t)
 	var found struct{ Items []Gateway }
 	p.call("GET", "/gateways", "", http.StatusOK, &found)
+	for _, g := range found.Items {
+		if known := g.Replicas != nil && *g.Replicas == 3; known != (g.Name == "full") {
+			t.Errorf("replicas of %s = %v", g.Name, g.Replicas)
+		}
+	}
 	if len(found.Items) != 3 || found.Items[0].Hosts[1].Protocol != HTTPS || !found.Items[0].Available ||
 		found.Items[0].Capabilities.RateLimitUnits == nil || !found.Items[1].Capabilities.ProtectedApis ||
 		found.Items[2].Available || found.Items[2].UnavailableReason.Code != ReasonCodeGatewayUnavailable {

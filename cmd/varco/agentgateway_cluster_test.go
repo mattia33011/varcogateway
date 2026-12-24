@@ -168,7 +168,7 @@ func newE2EWith(t *testing.T, gatewayConfig func(port string) string) *e2e {
 // and Varco must still be running for the deletions to complete.
 func (e *e2e) leaveNothing() {
 	// Straight at the cluster: the context of the test is already over.
-	for _, name := range []string{"orders", "catalog", "guarded", "plain", "payments", "browsed", "recorded", "silent"} {
+	for _, name := range []string{"orders", "catalog", "guarded", "plain", "payments", "browsed", "recorded", "silent", "spread"} {
 		_ = e.kube.Delete(context.Background(), &v1alpha1.Api{ObjectMeta: metav1.ObjectMeta{Namespace: e2eNamespace, Name: name}})
 	}
 	for _, name := range []string{"web-shop", "lab", "shoppers", "shop-web", "caller"} {

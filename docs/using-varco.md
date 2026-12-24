@@ -22,7 +22,7 @@ so that you can copy what you wrote.
 | Gateway, host, path prefix | The address. The Gateways and hosts on offer come from the configuration of Varco. |
 | Backend | A Service in the cluster, or an external host if the Gateway offers it. |
 | Protection | **Protected** asks for a Key and is the default. **Public** answers anyone. |
-| Rate limit | Optional: requests per second or per minute, for the whole API. |
+| Rate limit | Optional: requests per second or per minute, for the whole API. On agentgateway each proxy replica counts on its own: 5 per minute with 4 replicas is up to 20 in total. The panel shows the sum; for a total, divide it by the replicas. |
 | Web pages that can call it (CORS) | Optional: the origins whose pages may call the API from the browser. See [below](#calls-from-the-browser). |
 | Path the Backend receives | The whole path of the request, or the path with the prefix removed or replaced. See [below](#the-path-the-backend-receives). |
 | Timeout | Optional: when empty, the Gateway decides. |
