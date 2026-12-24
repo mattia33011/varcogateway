@@ -31,12 +31,16 @@ type Copied = "key" | "example" | "failed" | undefined;
 function useCallTarget(
   api: Schemas["Api"] | undefined,
   apiNames: string[] | undefined,
+  /** The only one whose APIs the Key opens. */
+  environment: string | undefined,
 ) {
   const reads = useQueries({
     queries: (api ? [] : (apiNames ?? [])).map(apiQuery),
   });
   const [picked, pick] = useState<string>();
-  const known = reads.flatMap(({ data }) => (data ? [data] : []));
+  const known = reads.flatMap(({ data }) =>
+    data && (!environment || data.environment === environment) ? [data] : [],
+  );
   const target =
     api ??
     known.find(({ name }) => name === picked) ??
@@ -67,7 +71,11 @@ export function ShownKey({
   const navigate = useNavigate();
   const canTest = useCan("apis.test");
   const [copied, setCopied] = useState<Copied>();
-  const { target, known, pick } = useCallTarget(api, apiNames);
+  const { target, known, pick } = useCallTarget(
+    api,
+    apiNames,
+    created.key.environment,
+  );
   const pickerId = useId();
   const { address, deployed } = callAddress(target);
   // Not the Key itself: a pasted command stays in the history of the shell.

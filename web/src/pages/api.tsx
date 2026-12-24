@@ -35,6 +35,7 @@ import { YamlView } from "@/apis/yaml-view";
 import { Notice } from "@/components/box";
 import { EmptyState, Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
+import { Tag } from "@/components/tag";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/session/permissions";
 
@@ -232,6 +233,7 @@ function ApiScreen({ apiName, user }: { apiName: string; user: string }) {
     <Page
       title={api.name}
       above={<BackTo to="/apis">APIs</BackTo>}
+      mark={api.environment && <Tag tone="neutral">{api.environment}</Tag>}
       description={
         view === "configuration"
           ? api.deployed

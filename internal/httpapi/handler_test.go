@@ -132,6 +132,7 @@ var validRequests = map[string]struct{ method, path, body string }{
 	"rejectRequest":       {"POST", "/requests/req-1/reject", ""},
 	"listMyApplications":  {"GET", "/me/applications", ""},
 	"duplicateApi":        {"POST", "/apis/orders/duplicate", `{"name":"orders-v2"}`},
+	"promoteApi":          {"POST", "/apis/orders/promote", `{"name":"orders-prod","sourceRevision":"1"}`},
 	"sendTestRequest":     {"POST", "/apis/orders/test-request", `{"method":"POST","path":"/secret-path","key":"secret-key"}`},
 	"getRecording":        {"GET", "/apis/orders/recording", ""},
 	"startRecording":      {"POST", "/apis/orders/recording", ""},

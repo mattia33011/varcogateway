@@ -18,6 +18,8 @@ import {
 } from "@/components/list-pane";
 
 import { Tag } from "@/components/tag";
+import { EnvironmentFilter } from "@/environments/environment-filter";
+import { useChosenEnvironment } from "@/environments/use-environments";
 
 type Api = Schemas["ApiSummary"];
 
@@ -60,13 +62,15 @@ export function ApiListContent({
   /** The API open next to the list. */
   current: string | undefined;
 }) {
+  const filter = useChosenEnvironment();
   const { apis, error, failed, outdated, refetch } = list;
   if (!apis) {
     return <ListPending what="APIs" error={error} onRetry={refetch} />;
   }
+  const inPlace = apis.filter(({ environment }) => filter.shows(environment));
   const oneHost =
-    new Set(apis.flatMap(({ address }) => address?.host ?? [])).size < 2;
-  const found = selectApis(apis, search, outdated);
+    new Set(inPlace.flatMap(({ address }) => address?.host ?? [])).size < 2;
+  const found = selectApis(inPlace, search, outdated);
   const groups = [
     { title: "Needs you", apis: found.filter(needsYou) },
     {
@@ -82,7 +86,10 @@ export function ApiListContent({
       )}
       <HostCertificates apis={apis} />
       {apis.length > 0 && (
-        <ListSearch label="Find an API" value={search} onChange={onSearch} />
+        <>
+          <EnvironmentFilter filter={filter} />
+          <ListSearch label="Find an API" value={search} onChange={onSearch} />
+        </>
       )}
       {groups.map(
         (group) =>
@@ -98,6 +105,12 @@ export function ApiListContent({
                 >
                   <Address api={api} oneHost={oneHost} />
                   {remarks(api)}
+                  {api.environment && !filter.chosen && (
+                    <>
+                      {" "}
+                      <Tag tone="neutral">{api.environment}</Tag>
+                    </>
+                  )}
                   {api.status === "ready" && !outdated && api.backendDown && (
                     <>
                       {" "}
@@ -117,9 +130,14 @@ export function ApiListContent({
           </p>
         </ListMessage>
       ) : (
-        found.length === 0 && (
+        found.length === 0 &&
+        (!search && filter.chosen ? (
+          <ListMessage role="status">
+            <p>No APIs in {filter.chosen} yet.</p>
+          </ListMessage>
+        ) : (
           <NoMatch what="API" search={search} onClear={() => onSearch("")} />
-        )
+        ))
       )}
     </>
   );

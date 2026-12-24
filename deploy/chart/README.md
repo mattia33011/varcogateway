@@ -89,6 +89,8 @@ APIs that a Developer sees is kept for `config.permissions.listCacheSeconds`.
 | `config.backendNamespaces` | the release namespace | Namespaces whose Services may be backends. Each gets a Role to read Services and ReferenceGrants. |
 | `config.gatewayClasses` | `[]` | GatewayClasses, drivers, Gateways and hosts. Each Gateway namespace gets a Role to read that Gateway. |
 | `config.gatewayClasses[].gateways[].hosts[]` | none | `name`, `protocol` (`HTTP` or `HTTPS`) and, for HTTPS, `certificateSecret`: a Secret of the release namespace that you create (cert-manager or your own tools: the chart installs neither), with `tls.crt` and `tls.key`. Varco does not read it, and the chart gives it no permission on Secrets. |
+| `config.environments` | none | Names of environments, in the order an API is promoted through them. With them every Gateway needs `environment`, one of these, and every Key made in the panel opens one alone. Keys that exist already go on opening all. |
+| `config.updates.check` | `true` | Once a day, ask `ghcr.io` for the versions of this chart, and tell Operators in the panel about a newer one. Nothing about the installation is sent. |
 | `config.probe.caBundle` | none | PEM bundle of a private authority, trusted besides the system ones when the certificate of an HTTPS host is checked. |
 | `config.probe.certificateIntervalSeconds` | `60` | How often the certificate of an HTTPS host with deployed APIs is checked: at least 10. |
 | `config.oidc.clientSecretFile` | `/etc/varco/secrets/oidc-client-secret` | The Secret is mounted on its directory, with this file name. |

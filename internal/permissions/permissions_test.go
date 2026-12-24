@@ -85,6 +85,7 @@ var required = map[string][]string{
 	"approveRequest":      {"create keys"},
 	"rejectRequest":       {"create keys"},
 	"duplicateApi":        {"create apis"},
+	"promoteApi":          {"create apis"},
 	"sendTestRequest":     {"update apis"},
 	"getRecording":        {"update apis"},
 	"getRecordedCall":     {"update apis"},

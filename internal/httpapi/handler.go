@@ -20,6 +20,7 @@ import (
 	"github.com/mattia33011/varcogateway/internal/live"
 	"github.com/mattia33011/varcogateway/internal/permissions"
 	"github.com/mattia33011/varcogateway/internal/recording"
+	"github.com/mattia33011/varcogateway/internal/updates"
 )
 
 // BasePath is where the operations of the contract are served.
@@ -61,6 +62,12 @@ type Options struct {
 	DefaultKeyLimit int
 	// KeyMaxLifetimeDays is the longest life of a Key. Zero means no maximum.
 	KeyMaxLifetimeDays int
+	// Environments are the names of the environments, in the order of promotion.
+	Environments []string
+	// Version is that of Varco.
+	Version string
+	// Updates knows of a newer version. Nil when nobody looks for one.
+	Updates *updates.Checker
 	// Sender sends the test requests. When nil none can be sent.
 	Sender Sender
 	// Traffic reads the traffic of an API. When nil none is configured.

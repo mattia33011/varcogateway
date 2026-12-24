@@ -33,6 +33,11 @@ config:
   keys:
     defaultLimit: 5
     maxLifetimeDays: 0
+  updates:
+    # Once a day Varco asks ghcr.io for the versions of its chart, and tells
+    # Operators in the panel about a newer one. It sends nothing about the
+    # installation. false: it never asks.
+    check: true
   permissions:
     # How long the list of APIs that a Developer sees is kept for each person,
     # from 0 (no cache) to 300. Opening one API and every action are checked
@@ -47,12 +52,17 @@ config:
   # Namespaces of the backend Services, besides the Varco namespace: leave empty
   # for that alone.
   # backendNamespaces: [shop]
+  # Environments, in the order an API is promoted through them. With them every
+  # Gateway needs the one it belongs to, and every new Key opens one alone.
+  # Optional: without them there is no promotion.
+  # environments: [test, staging, production]
   # gatewayClasses:
   #   - name: agentgateway
   #     driver: agentgateway
   #     gateways:
   #       - namespace: agentgateway-system
   #         name: public
+  #         environment: production   # only with environments
   #         probeAddress: public.agentgateway-system.svc
   #         hosts:
   #           - name: api.example.com

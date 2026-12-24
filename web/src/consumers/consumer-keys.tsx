@@ -9,6 +9,7 @@ import { ReasonDetails } from "@/apis/reasons";
 import { useRevokeKey } from "@/apis/use-access";
 import { accessFailure } from "@/apis/writes";
 import { Box, Notice } from "@/components/box";
+import { Tag } from "@/components/tag";
 import { countedKeys } from "@/consumers/counted-keys";
 import { limitReached } from "@/consumers/look";
 
@@ -99,6 +100,11 @@ export function ApisBox({ consumer }: { consumer: Schemas["Consumer"] }) {
                 >
                   {item.apiName}
                 </Link>
+                {item.environment && (
+                  <span>
+                    <Tag tone="neutral">{item.environment}</Tag>
+                  </span>
+                )}
                 {item.reason && item.status !== "active" && (
                   <ReasonDetails reason={item.reason} />
                 )}

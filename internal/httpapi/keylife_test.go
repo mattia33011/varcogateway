@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
+	"github.com/mattia33011/varcogateway/internal/updates"
 )
 
 const day = 24 * time.Hour
@@ -77,7 +78,10 @@ func TestKeyWithExpiry(t *testing.T) {
 }
 
 func TestLongestLifeOfAKey(t *testing.T) {
-	c := newCrowd(t, func(o *Options) { o.KeyMaxLifetimeDays = 30 })
+	c := newCrowd(t, func(o *Options) {
+		o.KeyMaxLifetimeDays = 30
+		o.Updates = updates.Known(updates.Release{Version: "9.0.0"})
+	})
 	c.shop("web-shop")
 	const path = "/consumers/web-shop/keys"
 	var first KeyCreated
@@ -92,6 +96,9 @@ func TestLongestLifeOfAKey(t *testing.T) {
 	}
 	var who Me
 	c.serve("dana", "GET", "/me", "", http.StatusOK, &who)
+	if who.Update != nil {
+		t.Error("a Developer is told about an update")
+	}
 	if who.KeyMaxLifetimeDays == nil || *who.KeyMaxLifetimeDays != 30 {
 		t.Errorf("me = %+v", who)
 	}

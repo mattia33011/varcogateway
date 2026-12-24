@@ -15,6 +15,7 @@ import { Link, NavLink } from "react-router";
 
 import { meQuery } from "@/api/queries";
 import { ThemeMenu } from "@/components/theme-menu";
+import { VarcoVersion } from "@/components/varco-version";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePendingRequests } from "@/requests/use-requests";
 import { SignOutButton } from "@/session/sign-out-button";
@@ -63,7 +64,7 @@ function NavItem({
   );
 }
 
-/** Who is signed in, the theme and the way out. */
+/** Who is signed in, the theme, the way out and the version of Varco. */
 function Account({ className }: { className?: string }) {
   const { data } = useQuery(meQuery);
   // No action allowed at all: the person can only look.
@@ -77,6 +78,7 @@ function Account({ className }: { className?: string }) {
         className={cn(item, "h-auto has-[>svg]:px-1")}
         {...(data && { title: `Signed in as ${data.user}` })}
       />
+      <VarcoVersion />
       {data && (
         <p className="sr-only">
           Signed in as <span>{data.user}</span>

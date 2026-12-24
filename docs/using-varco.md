@@ -82,6 +82,35 @@ new address cannot be prepared, the old one keeps answering.
 path prefix. The copy is always **Protected**, even if the original is Public, and Accesses are not copied. Only what is
 saved is copied, so save your edits first.
 
+### Environments and promotion
+
+An administrator can list environments, in order, and say which one each Gateway belongs to:
+
+```yaml
+config:
+  environments: [staging, production]
+  gatewayClasses:
+    - name: agentgateway
+      driver: agentgateway
+      gateways:
+        - {namespace: gateway, name: staging, environment: staging, probeAddress: staging.gateway.svc, hosts: [{name: staging.example.test, protocol: HTTP}]}
+        - {namespace: gateway, name: public, environment: production, probeAddress: public.gateway.svc, hosts: [{name: api.example.test, protocol: HTTP}]}
+```
+
+An API is in the environment of its Gateway. The panel shows it next to the name, and the list can be narrowed to one.
+
+**Promote to production**, on the page of a **Ready** API, copies what is deployed to a draft in the next environment:
+
+1. The first time, choose a name, a Gateway and a host, or an API that exists there already.
+2. For a new API, choose its Backend. It starts empty, so that production never points at staging by mistake.
+3. Deploy it there. A promotion changes no live API.
+
+| Copied | Not copied |
+|---|---|
+| Path prefix, path the Backend receives, protection, rate limit, timeout | Host, Backend, browser origins, Accesses, Keys, changes not deployed yet |
+
+The two APIs stay linked. Each page shows the settings that differ, and the next promotion goes to the same API.
+
 ### Withdraw or delete
 
 **Withdraw** takes the API off its address and keeps the draft and the Accesses, so you can deploy it again.
@@ -165,6 +194,14 @@ curl https://api.example.test/orders -H "Authorization: Bearer $KEY"
 |---|---|
 | 401 | The Key is missing, unknown, expired or revoked. |
 | 429 | The rate limit of the API is spent. |
+
+### Choose the environment of a Key
+
+With [environments](#environments-and-promotion), every new Key opens the APIs of **one** environment, chosen when you
+create it. **Add key** uses the environment of the API. The choice cannot be changed later.
+
+Keys made before there were environments go on opening all of them, and the panel marks them **All environments**. To
+narrow one, **Replace** it and choose an environment for the new Key.
 
 ### Give a Key an expiry
 

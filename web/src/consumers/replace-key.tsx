@@ -33,6 +33,8 @@ import {
   useMaxLifetime,
 } from "@/consumers/expiry";
 import { ExpiryField } from "@/consumers/expiry-field";
+import { EnvironmentField } from "@/environments/environment-field";
+import { useEnvironments } from "@/environments/use-environments";
 import { atMoment } from "@/hooks/dates";
 import { ActionButton } from "@/session/action-button";
 import { useCan, type Gate } from "@/session/permissions";
@@ -58,6 +60,7 @@ function ReplaceForm({
   failure: { field: boolean; message: string } | undefined;
   onSubmit: (wanted: {
     note: string;
+    environment: string | undefined;
     expiresAt: string | undefined;
     oldExpiresAt: string | undefined;
   }) => void;
@@ -69,6 +72,8 @@ function ReplaceForm({
   );
   const [problem, setProblem] = useState<string>();
   const [oldEnd, setOldEnd] = useState("");
+  const environments = useEnvironments();
+  const [environment, setEnvironment] = useState("");
   // The end of the old Key is a revocation, only later.
   const mayEnd = useCan(owner ? "owner" : "keys.revoke");
   const expired = item.status === "expired";
@@ -89,6 +94,7 @@ function ReplaceForm({
     if (!end.problem) {
       onSubmit({
         note,
+        environment: environment || undefined,
         expiresAt: end.expiresAt,
         oldExpiresAt: oldEnd
           ? endOf({ choice: oldEnd, date: "" }).expiresAt
@@ -125,6 +131,15 @@ function ReplaceForm({
           </p>
         )}
       </div>
+      {environments.length > 0 && !item.environment && (
+        <EnvironmentField
+          environments={environments}
+          value={environment}
+          onChange={setEnvironment}
+          empty="All environments, as now"
+          disabled={pending}
+        />
+      )}
       <ExpiryField
         label="Expiry of the new Key"
         value={lifetime}

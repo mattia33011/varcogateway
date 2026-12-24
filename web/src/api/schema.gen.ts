@@ -433,6 +433,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/apis/{apiName}/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                apiName: components["parameters"]["ApiName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write what is deployed to the draft of an API of the next environment
+         * @description Needs `apis.create`, and `apis.update` for an API that exists. Copies
+         *     path prefix, protection, rate limit, timeout and rewrite prefix from
+         *     the deployed settings, never from pending changes, and makes the target
+         *     follow this API. The host, the backend, the browser origins and the
+         *     accesses of the target stay as they are: a new one has no backend, no
+         *     origin and no access. Nothing is deployed. `409 notPromotable` unless
+         *     the API is `ready` and there is a next environment, `409
+         *     revisionMismatch` if either side changed since it was read.
+         */
+        post: operations["promoteApi"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/apis/{apiName}/test-request": {
         parameters: {
             query?: never;
@@ -632,7 +661,8 @@ export interface paths {
          *     last. If a step fails, what was created is removed, and nothing else.
          *     An existing consumer name answers `409`: grant access instead. So does
          *     a name that an access or a key still refers to, and one that is being
-         *     deleted. If the process stops between the steps, a consumer or a key
+         *     deleted. With environments the key is for that of the API, which needs
+         *     a Gateway first. If the process stops between the steps, a consumer or a key
          *     without access stays: it accepts nothing, and the history entries stay
          *     unconfirmed.
          */
@@ -834,7 +864,24 @@ export interface components {
              *     an expiry. Absent means no maximum.
              */
             keyMaxLifetimeDays?: number;
+            /** @description Of Varco, without the v. `dev` for a build that is not a release. */
+            version: string;
+            update?: components["schemas"]["Update"];
+            /**
+             * @description In the order of promotion. Absent when the configuration has none.
+             *     With them every new key needs one.
+             */
+            environments?: components["schemas"]["Environment"][];
             actions: components["schemas"]["Action"][];
+        };
+        /**
+         * @description A release newer than the running one, for who can enter as an operator.
+         *     Absent when there is none, or it is not known.
+         */
+        Update: {
+            version: string;
+            /** @description The page of the release. */
+            url: string;
         };
         /**
          * @description `operator` for who has the minimum permissions to manage APIs,
@@ -859,6 +906,7 @@ export interface components {
             unavailableReason?: components["schemas"]["Reason"];
             /** @description How many replicas of the proxy are ready, at the last check. With `rateLimitPerReplica`, a rate limit lets through up to this many times its requests in total. Absent when Varco cannot tell, or when no limit depends on it. */
             replicas?: number;
+            environment?: components["schemas"]["Environment"];
             hosts: {
                 name: string;
                 /** @enum {string} */
@@ -990,6 +1038,9 @@ export interface components {
             address?: components["schemas"]["Address"];
             /** @description Deployed value, or the draft one if not deployed. */
             protection: components["schemas"]["Protection"];
+            /** @description That of the Gateway. Absent without environments, or without a Gateway. */
+            environment?: components["schemas"]["Environment"];
+            promotedFrom?: components["schemas"]["PromotedFrom"];
             /**
              * @description Address of the previous version, present while it still answers
              *     after a deploy that changes gateway, host or path prefix: while
@@ -1214,6 +1265,7 @@ export interface components {
             access: components["schemas"]["Access"][];
             /** @description What is missing or prevents deploying the draft. */
             deployBlockers: components["schemas"]["Reason"][];
+            promotion?: components["schemas"]["Promotion"];
         };
         /** @enum {string} */
         AccessStatus: "waiting" | "active" | "error" | "removing";
@@ -1238,6 +1290,7 @@ export interface components {
             /** @description APIs this consumer has access to. */
             apis: {
                 apiName: components["schemas"]["Name"];
+                environment?: components["schemas"]["Environment"];
                 status: components["schemas"]["AccessStatus"];
                 reason?: components["schemas"]["Reason"];
             }[];
@@ -1260,6 +1313,77 @@ export interface components {
              */
             expiringSoon?: boolean;
             replacedBy?: components["schemas"]["KeyReplacement"];
+            environment?: components["schemas"]["KeyEnvironment"];
+        };
+        /**
+         * @description The name of an environment of the configuration.
+         * @example staging
+         */
+        Environment: string;
+        /**
+         * @description The only environment whose APIs accept the key. Absent when those of
+         *     every environment do, as for a key made before there were environments.
+         */
+        KeyEnvironment: components["schemas"]["Environment"];
+        /**
+         * @description A setting that a promotion copies. The host, the backend, the browser
+         *     origins and the accesses belong to each environment, and keys are never
+         *     copied.
+         * @enum {string}
+         */
+        PromotedField: "pathPrefix" | "rewritePrefix" | "protection" | "rateLimit" | "timeoutSeconds";
+        /**
+         * @description The API of the environment before that this one follows, and the settings
+         *     in which what runs there differs from what runs here, or from the draft
+         *     while this one is not deployed.
+         */
+        PromotedFrom: {
+            apiName: components["schemas"]["Name"];
+            environment?: components["schemas"]["Environment"];
+            exists: boolean;
+            /** @description Without it there is nothing to compare, and no difference is listed. */
+            deployed: boolean;
+            differences: components["schemas"]["PromotedField"][];
+        };
+        /** @description An API of the next environment that a promotion can write. */
+        PromotionTarget: {
+            apiName: components["schemas"]["Name"];
+            /**
+             * @description True for the one that follows this API already. The others can be
+             *     made to follow it.
+             */
+            linked: boolean;
+            deployed: boolean;
+            draftRevision: string;
+            /** @description Between what is deployed here and what runs there. */
+            differences: components["schemas"]["PromotedField"][];
+            /** @description Between what is deployed here and its draft, which a promotion writes. */
+            draftDifferences: components["schemas"]["PromotedField"][];
+        };
+        /**
+         * @description Where the API can be promoted. Present for an API of an environment
+         *     that has a next one.
+         */
+        Promotion: {
+            environment: components["schemas"]["Environment"];
+            /** @description Of what is deployed. Absent when the API cannot be promoted now. */
+            sourceRevision?: string;
+            /** @description Why it cannot be promoted now. */
+            blocked?: string;
+            /** @description The linked one first, alone when there is one. */
+            targets: components["schemas"]["PromotionTarget"][];
+        };
+        PromoteRequest: {
+            name: components["schemas"]["Name"];
+            /** @description Of the deployed settings that were seen, from `promotion`. */
+            sourceRevision: string;
+            /**
+             * @description The draft revision of the API to write, which exists. Absent to
+             *     create one, with `gateway` and `host`.
+             */
+            targetRevision?: string;
+            gateway?: components["schemas"]["GatewayRef"];
+            host?: string;
         };
         /** @description The key made in the place of this one. */
         KeyReplacement: {
@@ -1320,6 +1444,7 @@ export interface components {
             expiresAt?: components["schemas"]["KeyExpiry"];
             expiringSoon?: boolean;
             replacedBy?: components["schemas"]["KeyReplacement"];
+            environment?: components["schemas"]["KeyEnvironment"];
         };
         /**
          * @description As the controller confirmed it, so an approval, a rejection or a
@@ -1425,6 +1550,7 @@ export interface components {
             url: string;
             protection: components["schemas"]["Protection"];
             rateLimit?: components["schemas"]["RateLimit"];
+            environment?: components["schemas"]["Environment"];
             requestable: boolean;
             /** @description Present exactly when `requestable` is false. */
             notRequestable?: components["schemas"]["NotRequestable"];
@@ -1437,6 +1563,7 @@ export interface components {
         DeveloperAccess: {
             apiName: components["schemas"]["Name"];
             status: components["schemas"]["AccessStatus"];
+            environment?: components["schemas"]["Environment"];
         };
         /** @description A Consumer of the person, with what the person needs to manage its Keys. */
         Application: {
@@ -1476,7 +1603,7 @@ export interface components {
             status: number;
             detail?: string;
             /** @enum {string} */
-            code: "unauthenticated" | "forbidden" | "originRejected" | "notFound" | "nameTaken" | "nameInUse" | "duplicateRequest" | "requestLimitReached" | "keyLimitReached" | "apiNotRequestable" | "notOwner" | "alreadyDecided" | "revisionMismatch" | "resourceDeleting" | "notDeployed" | "testInProgress" | "recordingRefused" | "keyReplaced" | "validationFailed" | "deployBlocked" | "clusterUnavailable" | "databaseUnavailable" | "internal";
+            code: "unauthenticated" | "forbidden" | "originRejected" | "notFound" | "nameTaken" | "nameInUse" | "duplicateRequest" | "requestLimitReached" | "keyLimitReached" | "apiNotRequestable" | "notOwner" | "alreadyDecided" | "revisionMismatch" | "resourceDeleting" | "notDeployed" | "testInProgress" | "recordingRefused" | "keyReplaced" | "notPromotable" | "validationFailed" | "deployBlocked" | "clusterUnavailable" | "databaseUnavailable" | "internal";
             errors?: {
                 /**
                  * @description Path of the value inside the request body, such as `name`,
@@ -1496,12 +1623,12 @@ export interface components {
             time: string;
             actor: string;
             /** @enum {string} */
-            action: "session.login" | "session.logout" | "api.create" | "api.saveDraft" | "api.deploy" | "api.withdraw" | "api.discardChanges" | "api.delete" | "api.duplicate" | "api.test" | "api.startRecording" | "api.stopRecording" | "access.grant" | "access.remove" | "consumer.create" | "consumer.update" | "consumer.delete" | "request.create" | "request.approve" | "request.reject" | "request.withdraw" | "key.create" | "key.revoke" | "key.replace" | "key.changeExpiry";
+            action: "session.login" | "session.logout" | "api.create" | "api.saveDraft" | "api.deploy" | "api.withdraw" | "api.discardChanges" | "api.delete" | "api.duplicate" | "api.promote" | "api.test" | "api.startRecording" | "api.stopRecording" | "access.grant" | "access.remove" | "consumer.create" | "consumer.update" | "consumer.delete" | "request.create" | "request.approve" | "request.reject" | "request.withdraw" | "key.create" | "key.revoke" | "key.replace" | "key.changeExpiry";
             resourceType: components["schemas"]["ResourceType"];
             resourceName?: string;
             /**
              * @description The Consumer of an access or of a key; for `api.duplicate`, the API
-             *     that was copied. Absent for the others.
+             *     that was copied; for `api.promote`, the API it was promoted from. Absent for the others.
              */
             relatedName?: string;
             /** @description Of a test request. */
@@ -2111,6 +2238,37 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    promoteApi: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                apiName: components["parameters"]["ApiName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromoteRequest"];
+            };
+        };
+        responses: {
+            /** @description The API of the next environment, with its new draft. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Api"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     sendTestRequest: {
         parameters: {
             query?: never;
@@ -2560,6 +2718,8 @@ export interface operations {
                 "application/json": {
                     note?: string;
                     expiresAt?: components["schemas"]["KeyExpiry"];
+                    /** @description Required when the configuration has environments. */
+                    environment?: components["schemas"]["Environment"];
                 };
             };
         };
@@ -2645,6 +2805,11 @@ export interface operations {
                 "application/json": {
                     note?: string;
                     expiresAt?: components["schemas"]["KeyExpiry"];
+                    /**
+                     * @description Only for a key of every environment, to give the new one a
+                     *     single environment. Otherwise the new key has that of the old.
+                     */
+                    environment?: components["schemas"]["Environment"];
                     /**
                      * @description When the old key stops working. Absent: when it is revoked,
                      *     or at the expiry it already has, which also wins if earlier.

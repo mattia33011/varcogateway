@@ -6,8 +6,9 @@ import type { createOpenApiHttp } from "openapi-msw";
 import type { Schemas } from "@/api/client";
 import type { paths } from "@/api/schema.gen";
 import { receivedPath } from "@/apis/backend-path";
-import { conflicts, deployBlockers, gatewayOf } from "@/mocks/checks";
+import { conflicts, deployBlockers, gatewayOf, refresh } from "@/mocks/checks";
 import { checkName, forbidden, notFound, problem } from "@/mocks/problems";
+import { promotedDraft, refreshEnvironments } from "@/mocks/promotion";
 import { newDraft, type MockState } from "@/mocks/state";
 
 type Http = ReturnType<typeof createOpenApiHttp<paths>>;
@@ -271,6 +272,77 @@ export function operateHandlers(
         state.apis.push(api);
         record("api.duplicate", "api", name, original.name);
         return response(201).json(api);
+      },
+    ),
+
+    http.post(
+      "/apis/{apiName}/promote",
+      async ({ params, request, response }) => {
+        if (!allowed("apis.create")) {
+          return response.untyped(forbidden());
+        }
+        const source = find(params.apiName);
+        if (!source) {
+          return response.untyped(notFound());
+        }
+        refreshEnvironments(state);
+        const wanted = await request.json();
+        const { promotion, deployedSpec } = source;
+        if (!promotion || promotion.blocked || !deployedSpec) {
+          return response.untyped(
+            problem(
+              409,
+              "notPromotable",
+              promotion?.blocked ?? "There is no environment after this one.",
+            ),
+          );
+        }
+        const target = promotion.targets.find(
+          ({ apiName }) => apiName === wanted.name,
+        );
+        if (
+          wanted.sourceRevision !== promotion.sourceRevision ||
+          (wanted.targetRevision !== undefined &&
+            wanted.targetRevision !== target?.draftRevision)
+        ) {
+          return response.untyped(
+            problem(409, "revisionMismatch", "The draft has changed."),
+          );
+        }
+        let api = target && find(target.apiName);
+        if (wanted.targetRevision === undefined) {
+          const refused = checkName(
+            wanted.name,
+            state.apis.map(({ name, status }) => ({
+              name,
+              deleting: status === "deleting",
+            })),
+          );
+          if (refused) {
+            return response.untyped(refused);
+          }
+          api = newDraft(wanted.name);
+          api.draft.address = {
+            ...(wanted.gateway && { gateway: wanted.gateway }),
+            ...(wanted.host && { host: wanted.host }),
+          };
+          state.apis.push(api);
+        }
+        if (!api) {
+          return response.untyped(notFound());
+        }
+        api.draft = promotedDraft(deployedSpec, api.draft);
+        api.draftRevision = String(Number(api.draftRevision) + 1);
+        api.promotedFrom = {
+          apiName: source.name,
+          exists: true,
+          deployed: true,
+          differences: [],
+        };
+        refresh(state, api);
+        refreshEnvironments(state);
+        record("api.promote", "api", api.name, source.name);
+        return response(200).json(api);
       },
     ),
 

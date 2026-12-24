@@ -88,6 +88,7 @@ export type KeyRequest =
       kind: "new";
       consumerName: string;
       note: string;
+      environment: string | undefined;
       expiresAt: string | undefined;
     }
   | {
@@ -95,6 +96,8 @@ export type KeyRequest =
       consumerName: string;
       keyId: string;
       note: string;
+      /** For a Key that opened every environment. */
+      environment: string | undefined;
       expiresAt: string | undefined;
       /** When the old one stops working, if not when it is revoked. */
       oldExpiresAt: string | undefined;
@@ -149,8 +152,12 @@ export function useIssueKey() {
             }),
           );
         }
-        const { consumerName, note } = request;
-        const wanted = { ...(note && { note }), ...end };
+        const { consumerName, note, environment } = request;
+        const wanted = {
+          ...(note && { note }),
+          ...(environment && { environment }),
+          ...end,
+        };
         if (request.kind === "new") {
           return body(
             await api.POST("/consumers/{consumerName}/keys", {

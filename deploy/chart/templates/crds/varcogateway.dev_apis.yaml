@@ -504,6 +504,14 @@ spec:
                     minimum: 1
                     type: integer
                 type: object
+              promotedFrom:
+                description: |-
+                  PromotedFrom is the API of the environment before that this one follows: a
+                  promotion of that API writes the draft of this one. Nothing is generated
+                  from it.
+                maxLength: 63
+                pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                type: string
             required:
             - draft
             type: object

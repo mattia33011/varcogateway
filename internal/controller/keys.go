@@ -24,7 +24,10 @@ import (
 // A Key is accepted only if it holds the finalizer of Varco, so that its
 // revocation can never go unseen, and if it is not being deleted. Two Keys with
 // the same hash are not both accepted: see held.
-func (r *reconciler) keysOf(ctx context.Context, api *v1alpha1.Api) ([]driver.Key, error) {
+//
+// The address is the one of the route the Keys are for: while an API moves to a
+// Gateway of another environment both answer, each to the Keys of its own.
+func (r *reconciler) keysOf(ctx context.Context, api *v1alpha1.Api, address *v1alpha1.Address) ([]driver.Key, error) {
 	if len(api.Spec.Access) == 0 {
 		return nil, nil
 	}
@@ -38,6 +41,7 @@ func (r *reconciler) keysOf(ctx context.Context, api *v1alpha1.Api) ([]driver.Ke
 	}
 	accepted := held(keys.Items)
 	now := r.now()
+	environment := r.environmentOf(address)
 	var result []driver.Key
 	for _, access := range api.Spec.Access {
 		if !slices.ContainsFunc(consumers.Items, func(c v1alpha1.Consumer) bool {
@@ -46,7 +50,8 @@ func (r *reconciler) keysOf(ctx context.Context, api *v1alpha1.Api) ([]driver.Ke
 			continue
 		}
 		for _, key := range keys.Items {
-			if key.Spec.ConsumerName == access.ConsumerName && accepted[key.Name] && hasFinalizer(&key, KeyFinalizer) && !key.Expired(now) {
+			if key.Spec.ConsumerName == access.ConsumerName && accepted[key.Name] && hasFinalizer(&key, KeyFinalizer) &&
+				!key.Expired(now) && key.Opens(environment) {
 				result = append(result, driver.Key{
 					Name: key.Name, Consumer: string(key.Spec.ConsumerName), Hash: key.Spec.Hash,
 				})
@@ -54,6 +59,17 @@ func (r *reconciler) keysOf(ctx context.Context, api *v1alpha1.Api) ([]driver.Ke
 		}
 	}
 	return result, nil
+}
+
+// environmentOf is the environment of an address: that of its Gateway, empty when
+// it has none or is not in the configuration, which only the Keys of every
+// environment open.
+func (r *reconciler) environmentOf(address *v1alpha1.Address) string {
+	if address == nil || address.Gateway == nil {
+		return ""
+	}
+	g, _ := r.options.Gateways.Get(string(address.Gateway.Namespace), address.Gateway.Name)
+	return g.Environment
 }
 
 // held tells which Keys may be accepted at all, by name. The schema does not

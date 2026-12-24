@@ -126,6 +126,7 @@ export function selectApis(apis: Api[], search: string, outdated = false) {
     [
       api.name,
       formatAddress(api.address) ?? "",
+      api.environment ?? "",
       lookOf(api, outdated).word,
     ].some((text) => text.toLowerCase().includes(wanted)),
   );

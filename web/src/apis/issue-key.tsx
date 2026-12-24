@@ -34,6 +34,8 @@ import {
 } from "@/consumers/expiry";
 import { ExpiryField } from "@/consumers/expiry-field";
 import { ActionButton } from "@/session/action-button";
+import { EnvironmentField } from "@/environments/environment-field";
+import { useEnvironments } from "@/environments/use-environments";
 import { useCan, type Gate } from "@/session/permissions";
 
 type Created = Schemas["KeyCreated"];
@@ -45,17 +47,29 @@ function KeyForm({
   failure,
   onSubmit,
   action,
+  place,
 }: {
   action: Gate;
   consumerName: string | undefined;
   pending: boolean;
   failure: { field: boolean; message: string } | undefined;
-  onSubmit: (value: string, expiresAt: string | undefined) => void;
+  onSubmit: (
+    value: string,
+    expiresAt: string | undefined,
+    environment: string | undefined,
+  ) => void;
+  /** Of the API the Key is asked from. */
+  place: string | undefined;
 }) {
   const id = useId();
   const maxDays = useMaxLifetime();
   const [lifetime, setLifetime] = useState(() => firstLifetime(maxDays));
   const [problem, setProblem] = useState<string>();
+  const environments = useEnvironments();
+  const [environment, setEnvironment] = useState(place ?? "");
+  const [unplaced, setUnplaced] = useState(false);
+  // The first Key of a new Consumer is for the API it is made on.
+  const choosing = consumerName !== undefined && environments.length > 0;
   const {
     register,
     handleSubmit,
@@ -78,8 +92,10 @@ function KeyForm({
         void handleSubmit(({ value }) => {
           const end = endOf(lifetime, maxEnd(maxDays));
           setProblem(end.problem);
-          if (!end.problem) {
-            onSubmit(value, end.expiresAt);
+          const nowhere = choosing && !environment;
+          setUnplaced(nowhere);
+          if (!end.problem && !nowhere) {
+            onSubmit(value, end.expiresAt, environment || undefined);
           }
         })(event)
       }
@@ -114,6 +130,19 @@ function KeyForm({
           <Example>{consumerName ? "Laptop of Ada" : "mobile-app"}</Example>
         </p>
       </div>
+      {choosing && (
+        <EnvironmentField
+          environments={environments}
+          value={environment}
+          onChange={(next) => {
+            setUnplaced(false);
+            setEnvironment(next);
+          }}
+          empty="Choose an environment"
+          problem={unplaced ? "Choose an environment." : undefined}
+          disabled={!allowed || pending}
+        />
+      )}
       <ExpiryField
         value={lifetime}
         onChange={(next) => {
@@ -200,13 +229,17 @@ export function IssueKey({
     setOpen(false);
   };
 
-  function submit(value: string, expiresAt: string | undefined) {
+  function submit(
+    value: string,
+    expiresAt: string | undefined,
+    environment: string | undefined,
+  ) {
     if (issue.isPending) {
       return;
     }
     issue.mutate(
       consumerName
-        ? { kind: "new", consumerName, note: value, expiresAt }
+        ? { kind: "new", consumerName, note: value, expiresAt, environment }
         : { kind: "add", apiName: api!.name, name: value, expiresAt },
       {
         onSuccess: (answer) => {
@@ -263,7 +296,7 @@ export function IssueKey({
               <DialogDescription>
                 {consumerName
                   ? "The key is shown once, after you create it."
-                  : "Creates a Consumer with a key that can call this API. The key is shown once, after you create it."}
+                  : `Creates a Consumer with a key that can call this API${api?.environment ? `, and others of ${api.environment} it gets an Access to` : ""}. The key is shown once, after you create it.`}
               </DialogDescription>
             </DialogHeader>
             <KeyForm
@@ -271,6 +304,7 @@ export function IssueKey({
               consumerName={consumerName}
               pending={issue.isPending}
               failure={failure}
+              place={api?.environment}
               onSubmit={submit}
             />
           </>

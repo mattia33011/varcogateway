@@ -60,9 +60,10 @@ func (o operations) readConsumers(ctx context.Context, cluster *history.Client) 
 
 // consumerAPI is one of the APIs of a Consumer, as the contract lists it.
 type consumerAPI = struct {
-	ApiName Name         `json:"apiName"` //nolint:revive // the name of the generated field
-	Reason  *Reason      `json:"reason,omitempty"`
-	Status  AccessStatus `json:"status"`
+	ApiName     Name         `json:"apiName"` //nolint:revive // the name of the generated field
+	Environment *Environment `json:"environment,omitempty"`
+	Reason      *Reason      `json:"reason,omitempty"`
+	Status      AccessStatus `json:"status"`
 }
 
 // consumerView is everything about one Consumer.
@@ -76,16 +77,17 @@ func (o operations) consumerView(c *v1alpha1.Consumer, apis []v1alpha1.Api, keys
 		out.MaxKeys = new(int(*limit))
 	}
 	// What a key is accepted by: the deployed protected APIs that grant access.
-	var accepting []Access
+	var accepting []acceptingAccess
 	for i := range apis {
 		api := &apis[i]
+		environment := o.environmentOf(shownExposure(api))
 		for _, a := range o.accesses(api, nil) {
 			if a.ConsumerName != c.Name {
 				continue
 			}
-			out.Apis = append(out.Apis, consumerAPI{ApiName: api.Name, Reason: a.Reason, Status: a.Status})
+			out.Apis = append(out.Apis, consumerAPI{ApiName: api.Name, Environment: optional(environment), Reason: a.Reason, Status: a.Status})
 			if api.Spec.Deployed != nil && protectionOf(*api.Spec.Deployed) == Protected && a.Status != AccessStatus(v1alpha1.AccessStateRemoving) {
-				accepting = append(accepting, a)
+				accepting = append(accepting, acceptingAccess{a, environment})
 			}
 		}
 	}
@@ -97,10 +99,18 @@ func (o operations) consumerView(c *v1alpha1.Consumer, apis []v1alpha1.Api, keys
 	return out
 }
 
+// acceptingAccess is an Access to an API that should accept the Keys of its
+// environment.
+type acceptingAccess struct {
+	Access
+	environment string
+}
+
 // keyAcross summarises a Key over the APIs that should accept it: `error` if it
 // or any of them fails, else `waiting` if any lags or there is none, else
 // `active`.
-func (o operations) keyAcross(k v1alpha1.Key, own []v1alpha1.Key, accepting []Access) Key {
+func (o operations) keyAcross(k v1alpha1.Key, own []v1alpha1.Key, accepting []acceptingAccess) Key {
+	accepting = slices.DeleteFunc(slices.Clone(accepting), func(a acceptingAccess) bool { return !k.Opens(a.environment) })
 	item := o.keyItem(k, own)
 	switch {
 	case o.over(k):
@@ -351,8 +361,13 @@ func (o operations) CreateKey(ctx context.Context, request CreateKeyRequestObjec
 		return nil, err
 	}
 	var wanted newKey
+	var environment *string
 	if request.Body != nil {
 		wanted = newKey{note: value(request.Body.Note), expiresAt: request.Body.ExpiresAt}
+		environment = request.Body.Environment
+	}
+	if wanted.environment, err = o.newKeyEnvironment(environment); err != nil {
+		return nil, err
 	}
 	if err := o.checkLifetime(wanted.expiresAt); err != nil {
 		return nil, err
@@ -394,6 +409,8 @@ type newKey struct {
 	expiresAt *time.Time
 	// replaces is the name of the Key it takes the place of.
 	replaces string
+	// environment is the only one it opens, empty for all.
+	environment v1alpha1.EnvironmentName
 }
 
 // issue generates a key and writes the resource that identifies it.
@@ -409,6 +426,7 @@ func (o operations) issue(ctx context.Context, cluster *history.Client, consumer
 			Spec: v1alpha1.KeySpec{
 				ConsumerName: v1alpha1.ConsumerName(consumer), Hash: issued.hash, Prefix: issued.prefix,
 				Note: wanted.note, CreatedBy: author, Replaces: wanted.replaces,
+				Environment: wanted.environment,
 			},
 		}
 		if wanted.expiresAt != nil {

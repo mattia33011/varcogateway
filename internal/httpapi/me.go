@@ -6,6 +6,7 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/mattia33011/varcogateway/internal/permissions"
 )
@@ -28,6 +29,15 @@ func (o operations) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeRespo
 	if access.Level == permissions.LevelOperator {
 		level = Operator
 	}
+	var environments *[]Environment
+	if len(o.environments) > 0 {
+		environments = new(slices.Clone(o.environments))
+	}
+	var update *Update
+	// Who only uses the APIs can do nothing about it.
+	if newer := o.updates.Newer(); newer != nil && access.CanEnter && level == Operator {
+		update = &Update{Version: newer.Version, Url: newer.URL}
+	}
 	return GetMe200JSONResponse{
 		User: who.User,
 		// A list also without groups.
@@ -37,5 +47,8 @@ func (o operations) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeRespo
 		Actions:  actions,
 
 		KeyMaxLifetimeDays: optional(o.keyMaxLifetimeDays),
+		Environments:       environments,
+		Version:            o.version,
+		Update:             update,
 	}, nil
 }

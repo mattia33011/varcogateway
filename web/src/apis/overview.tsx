@@ -36,6 +36,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { EnvironmentsBox } from "@/environments/environments-box";
 import { ActionButton } from "@/session/action-button";
 
 type Api = Schemas["Api"];
@@ -462,6 +463,7 @@ export function Overview(props: Props) {
       <Pending {...props} />
       <Draft {...props} />
       <Warnings {...props} />
+      <EnvironmentsBox api={api} gateways={gateways} />
       <AccessSection api={api} />
       <CallIt {...props} />
     </>

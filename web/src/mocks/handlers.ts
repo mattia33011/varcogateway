@@ -7,15 +7,17 @@ import { createOpenApiHttp } from "openapi-msw";
 import type { Schemas } from "@/api/client";
 import type { paths } from "@/api/schema.gen";
 import {
-  conflicts,
+  canonical,
   deployBlockers,
   draftErrors,
   sameAddress,
+  refresh,
 } from "@/mocks/checks";
 import { apiYaml } from "@/mocks/api-yaml";
 import { accessHandlers } from "@/mocks/handlers.access";
 import { operateHandlers } from "@/mocks/handlers.operate";
 import { requestHandlers } from "@/mocks/handlers.requests";
+import { refreshEnvironments } from "@/mocks/promotion";
 import {
   checkName,
   forbidden,
@@ -31,39 +33,6 @@ const base = "/api/v1";
 const next = (revision: string) => String(Number(revision) + 1);
 
 // Key order does not matter in a draft.
-const canonical = (value: unknown): string =>
-  JSON.stringify(value, (_key, item: unknown) =>
-    item && typeof item === "object" && !Array.isArray(item)
-      ? Object.fromEntries(Object.entries(item).sort())
-      : item,
-  );
-
-/** Brings what a list shows in line with the draft and the deployed version. */
-function refresh(state: MockState, api: Schemas["Api"]) {
-  const shown = api.deployedSpec ?? api.draft;
-  api.pendingChanges =
-    api.deployedSpec !== undefined &&
-    canonical(api.draft) !== canonical(api.deployedSpec);
-  api.protection = shown.protection;
-  if (shown.address) {
-    api.address = shown.address;
-  } else {
-    delete api.address;
-  }
-  if (shown.backend) {
-    api.backend = shown.backend;
-  } else {
-    delete api.backend;
-  }
-  if (shown.rateLimit) {
-    api.rateLimit = shown.rateLimit;
-  } else {
-    delete api.rateLimit;
-  }
-  api.warnings = conflicts(state, api.name, api.draft);
-  api.deployBlockers = deployBlockers(state, api.name, api.draft);
-}
-
 function summary(api: Schemas["Api"]): Schemas["ApiSummary"] {
   const {
     draft: _draft,
@@ -72,6 +41,7 @@ function summary(api: Schemas["Api"]): Schemas["ApiSummary"] {
     url: _url,
     access: _access,
     deployBlockers: _blockers,
+    promotion: _promotion,
     ...rest
   } = api;
   return rest;
@@ -141,6 +111,11 @@ export function createHandlers(
   const deleting = new Map<Schemas["Api"], number>();
 
   function settle() {
+    settleAll();
+    refreshEnvironments(state);
+  }
+
+  function settleAll() {
     access.settle();
     requests.settle();
     for (const [api, due] of deleting) {
@@ -363,6 +338,7 @@ export function createHandlers(
         withdrawing.delete(api);
         settling.set(api, Date.now() + settleAfter);
         record("api.deploy", "api", api.name);
+        refreshEnvironments(state);
         return response(202).json(api);
       },
     ),

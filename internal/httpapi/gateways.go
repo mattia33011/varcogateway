@@ -27,7 +27,7 @@ func (o operations) ListGateways(context.Context, ListGatewaysRequestObject) (Li
 func toGateway(g gateways.Gateway) Gateway {
 	out := Gateway{
 		Namespace: g.Namespace, Name: g.Name, GatewayClass: g.Class, Driver: g.Driver,
-		Available: g.Available, UnavailableReason: toReasonPointer(g.Reason),
+		Available: g.Available, UnavailableReason: toReasonPointer(g.Reason), Environment: optional(g.Environment),
 		Capabilities: Capabilities{
 			ProtectedApis:       g.Capabilities.ProtectedAPIs,
 			ExternalBackends:    g.Capabilities.ExternalBackends,

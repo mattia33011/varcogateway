@@ -205,8 +205,18 @@ func (o operations) ReplaceKey(ctx context.Context, request ReplaceKeyRequestObj
 	if err := o.checkLimit(c, live); err != nil {
 		return nil, err
 	}
+	environment := old.Spec.Environment
+	if chosen := request.Body.Environment; chosen != nil && *chosen != string(environment) {
+		if environment != "" {
+			return nil, refuse(http.StatusUnprocessableEntity, ProblemCodeValidationFailed, "The environment is not valid.",
+				FieldError{Field: "environment", Message: "The new key has the environment of the old one."})
+		}
+		if environment, err = o.newKeyEnvironment(chosen); err != nil {
+			return nil, err
+		}
+	}
 	key, issued, err := o.issue(ctx, cluster, c.Name, newKey{
-		note: value(request.Body.Note), expiresAt: request.Body.ExpiresAt, replaces: old.Name,
+		note: value(request.Body.Note), expiresAt: request.Body.ExpiresAt, replaces: old.Name, environment: environment,
 	})
 	if err != nil {
 		return nil, err

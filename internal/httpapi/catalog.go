@@ -120,6 +120,7 @@ func (o operations) catalogView(api *v1alpha1.Api, mine []v1alpha1.AccessRequest
 	out := CatalogApi{
 		Name: api.Name, Url: o.catalogURL(*api.Spec.Deployed), Protection: protectionOf(shown),
 		RateLimit: toSpec(shown).RateLimit, Applications: catalogApplications(api, mine),
+		Environment: optional(o.environmentOf(shown)),
 	}
 	out.NotRequestable = o.notRequestable(api)
 	out.Requestable = out.NotRequestable == nil

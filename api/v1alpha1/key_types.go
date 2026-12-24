@@ -43,6 +43,11 @@ type KeySpec struct {
 	// +kubebuilder:validation:MaxLength=253
 	// +optional
 	Replaces string `json:"replaces,omitempty"`
+	// Environment is the only environment whose APIs accept the key. Absent means
+	// that those of every environment do.
+	//
+	// +optional
+	Environment EnvironmentName `json:"environment,omitempty"`
 }
 
 // KeyState tells whether a key is accepted by the deployed protected APIs of its
@@ -92,6 +97,7 @@ type Key struct {
 	// +kubebuilder:validation:XValidation:rule="has(self.note) == has(oldSelf.note) && (!has(self.note) || self.note == oldSelf.note)",message="a key cannot be changed"
 	// +kubebuilder:validation:XValidation:rule="has(self.createdBy) == has(oldSelf.createdBy) && (!has(self.createdBy) || self.createdBy == oldSelf.createdBy)",message="a key cannot be changed"
 	// +kubebuilder:validation:XValidation:rule="has(self.replaces) == has(oldSelf.replaces) && (!has(self.replaces) || self.replaces == oldSelf.replaces)",message="a key cannot be changed"
+	// +kubebuilder:validation:XValidation:rule="has(self.environment) == has(oldSelf.environment) && (!has(self.environment) || self.environment == oldSelf.environment)",message="a key cannot be changed"
 	// +kubebuilder:validation:XValidation:rule="!has(oldSelf.expiresAt) || (has(self.expiresAt) && self.expiresAt <= oldSelf.expiresAt)",message="the expiry of a key can only be brought forward"
 	Spec KeySpec `json:"spec"`
 	// +optional
@@ -101,6 +107,12 @@ type Key struct {
 // Expired tells whether the expiry of a key has passed.
 func (k *Key) Expired(now time.Time) bool {
 	return k.Spec.ExpiresAt != nil && !now.Before(k.Spec.ExpiresAt.Time)
+}
+
+// Opens tells whether the key is for the APIs of an environment, empty for a
+// Gateway that belongs to none.
+func (k *Key) Opens(environment string) bool {
+	return k.Spec.Environment == "" || string(k.Spec.Environment) == environment
 }
 
 // KeyList is a list of Keys.

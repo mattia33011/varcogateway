@@ -20,6 +20,9 @@ import {
   NoMatch,
 } from "@/components/list-pane";
 import { EmptyState, Page } from "@/components/page";
+import { Tag } from "@/components/tag";
+import { EnvironmentFilter } from "@/environments/environment-filter";
+import { useChosenEnvironment } from "@/environments/use-environments";
 import { useListSearch } from "@/hooks/use-list-search";
 
 const nothing =
@@ -51,7 +54,13 @@ export function CatalogPage() {
   const onList = apiName === undefined;
   const { apis, error, failed, outdated, refetch } = useCatalog();
   const [search, setSearch] = useListSearch(onList);
-  const found = apis && selectApis(apis, search);
+  const filter = useChosenEnvironment();
+  const found =
+    apis &&
+    selectApis(
+      apis.filter(({ environment }) => filter.shows(environment)),
+      search,
+    );
   const shown = apis?.find(({ name }) => name === apiName);
 
   const list =
@@ -63,7 +72,14 @@ export function CatalogPage() {
           <ListOutdated error={failed ? error : null} onRetry={refetch} />
         )}
         {apis.length > 0 ? (
-          <ListSearch label="Find an API" value={search} onChange={setSearch} />
+          <>
+            <EnvironmentFilter filter={filter} />
+            <ListSearch
+              label="Find an API"
+              value={search}
+              onChange={setSearch}
+            />
+          </>
         ) : (
           <ListMessage role="status">
             <p>No APIs to show yet. {nothing}</p>
@@ -80,13 +96,25 @@ export function CatalogPage() {
                 {...lookOf(api)}
               >
                 {briefOf(api)}
+                {api.environment && !filter.chosen && (
+                  <>
+                    {" "}
+                    <Tag tone="neutral">{api.environment}</Tag>
+                  </>
+                )}
               </ListRow>
             ))}
           </ListGroup>
         ))}
-        {apis.length > 0 && found.length === 0 && (
-          <NoMatch what="API" search={search} onClear={() => setSearch("")} />
-        )}
+        {apis.length > 0 &&
+          found.length === 0 &&
+          (search ? (
+            <NoMatch what="API" search={search} onClear={() => setSearch("")} />
+          ) : (
+            <ListMessage role="status">
+              <p>No APIs in {filter.chosen} that you can see.</p>
+            </ListMessage>
+          ))}
       </>
     );
 

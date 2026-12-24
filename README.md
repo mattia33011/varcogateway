@@ -329,6 +329,8 @@ to `orders`". [What it does and what it needs](docs/using-varco.md#from-an-ai-as
 helm upgrade varco oci://ghcr.io/mattia33011/charts/varco --version <new> -n varco -f values.yaml
 ```
 
+The panel says at the bottom left when a newer version exists (`config.updates.check: false` turns the check off).
+
 `helm upgrade` also updates the CRDs (Helm never deletes them). The pod is replaced (strategy `Recreate`, one
 replica: a few seconds without the panel; the APIs keep answering). A change of `config` restarts the pod by
 itself. The client secret of the provider is read once at startup and is not watched: after rotating it run

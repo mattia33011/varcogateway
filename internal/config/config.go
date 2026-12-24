@@ -44,18 +44,22 @@ type Config struct {
 	// it is the namespace of the pod and must not be set in the file.
 	Namespace string `json:"namespace"`
 	// BackendNamespaces defaults to Namespace alone.
-	BackendNamespaces []string       `json:"backendNamespaces"`
-	OIDC              OIDC           `json:"oidc"`
-	Probe             Probe          `json:"probe"`
-	Database          Database       `json:"database"`
-	History           History        `json:"history"`
-	Requests          Requests       `json:"requests"`
-	Keys              Keys           `json:"keys"`
-	Permissions       Permissions    `json:"permissions"`
-	Metrics           Metrics        `json:"metrics"`
-	Prometheus        Prometheus     `json:"prometheus"`
-	Recording         Recording      `json:"recording"`
-	GatewayClasses    []GatewayClass `json:"gatewayClasses"`
+	BackendNamespaces []string    `json:"backendNamespaces"`
+	OIDC              OIDC        `json:"oidc"`
+	Probe             Probe       `json:"probe"`
+	Database          Database    `json:"database"`
+	History           History     `json:"history"`
+	Requests          Requests    `json:"requests"`
+	Keys              Keys        `json:"keys"`
+	Permissions       Permissions `json:"permissions"`
+	Metrics           Metrics     `json:"metrics"`
+	Prometheus        Prometheus  `json:"prometheus"`
+	Recording         Recording   `json:"recording"`
+	// Environments are the names of the environments, in the order an API is
+	// promoted through them. Without any, the Gateways belong to none.
+	Environments   []string       `json:"environments"`
+	Updates        Updates        `json:"updates"`
+	GatewayClasses []GatewayClass `json:"gatewayClasses"`
 }
 
 // OIDC configures the login of the operator.
@@ -156,6 +160,13 @@ const (
 	MinKeyLimit     = 1
 )
 
+// Updates configures the look for a newer version of Varco.
+type Updates struct {
+	// Check asks the public registry of Varco for its versions, once a day, and
+	// the panel tells Operators about a newer one.
+	Check bool `json:"check"`
+}
+
 // Permissions configures how the panel checks what people may do.
 type Permissions struct {
 	// ListCacheSeconds is how long the list of the APIs that a Developer sees is
@@ -195,6 +206,8 @@ type GatewayClass struct {
 type Gateway struct {
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
+	// Environment is one of Environments, required when there are any.
+	Environment string `json:"environment"`
 	// ProbeAddress is a host name without scheme or port.
 	ProbeAddress string `json:"probeAddress"`
 	// ProbePort is the port of ProbeAddress that the Gateway answers on, when it
@@ -230,6 +243,7 @@ func defaults() Config {
 		Requests:    Requests{RetentionDays: DefaultRequestRetentionDays, MaxPending: DefaultMaxPendingRequests},
 		Keys:        Keys{DefaultLimit: DefaultKeyLimit},
 		Permissions: Permissions{ListCacheSeconds: DefaultListCacheSeconds},
+		Updates:     Updates{Check: true},
 	}
 }
 

@@ -11,6 +11,7 @@
 #   varco.sh --context C --namespace N wait     API
 #   varco.sh --context C --namespace N new-key  CONSUMER --out FILE [--note TEXT]
 #                                       [--expires TIME] [--replaces KEY]
+#                                       [--environment NAME]
 #
 # change, deploy and withdraw write nothing without --confirm: they show the
 # difference and the code that confirms exactly that difference.
@@ -18,17 +19,19 @@
 #
 # new-key writes the value of the Key to FILE, which must not exist, and never
 # prints it. TIME is in UTC, for example 2027-03-31T23:59:59Z; KEY is the name of
-# the resource that the new Key takes the place of: it goes on working.
+# the resource that the new Key takes the place of: it goes on working. NAME is
+# the only environment whose APIs the Key opens. Without it the Key takes that of
+# the one it replaces, or else opens every environment, production included.
 set -euo pipefail
 
 die() { echo "error: $*" >&2; exit 1; }
-usage() { sed -n '/^# Changes/,/goes on working\.$/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '/^# Changes/,/production included\.$/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-context='' namespace='' confirm='' out='' note='' expires='' replaces=''
+context='' namespace='' confirm='' out='' note='' expires='' replaces='' environment=''
 args=()
 while (($#)); do
   case $1 in
-    --context | --namespace | --confirm | --out | --note | --expires | --replaces)
+    --context | --namespace | --confirm | --out | --note | --expires | --replaces | --environment)
       (($# >= 2)) || die "$1 needs a value"
       case $1 in
         --context) context=$2 ;;
@@ -38,6 +41,7 @@ while (($#)); do
         --note) note=$2 ;;
         --expires) expires=$2 ;;
         --replaces) replaces=$2 ;;
+        --environment) environment=$2 ;;
       esac
       shift 2
       ;;
@@ -153,6 +157,10 @@ new_key() {
   if [[ -n $replaces ]]; then
     k get keys.varcogateway.dev "$replaces" -o json >"$work/old.json"
     [[ $(jq -r .spec.consumerName "$work/old.json") == "$name" ]] || die "the Key $replaces is not of the Consumer $name"
+    local old
+    old=$(jq -r '.spec.environment // ""' "$work/old.json")
+    [[ -z $old || -z $environment || $old == "$environment" ]] || die "the Key $replaces is of the environment $old"
+    environment=${environment:-$old}
   fi
   # As the panel does: 52 characters of base32, 260 bits.
   value=vk_$(head -c 4096 /dev/urandom | LC_ALL=C tr -dc 'A-Z2-7' | cut -c1-52)
@@ -162,11 +170,12 @@ new_key() {
   (umask 077 && set -o noclobber && printf '%s' "$value" >"$out") 2>/dev/null || die "cannot create $out (does it exist?)"
   hash=$(printf '%s' "$value" | sha256)
   jq -n --arg key "$key" --arg consumer "$name" --arg hash "sha256:$hash" --arg prefix "${value:0:8}" --arg note "$note" \
-    --arg expires "$expires" --arg replaces "$replaces" '
+    --arg expires "$expires" --arg replaces "$replaces" --arg environment "$environment" '
     {apiVersion: "varcogateway.dev/v1alpha1", kind: "Key", metadata: {name: $key},
      spec: ({consumerName: $consumer, hash: $hash, prefix: $prefix} + if $note == "" then {} else {note: $note} end
        + if $expires == "" then {} else {expiresAt: $expires} end
-       + if $replaces == "" then {} else {replaces: $replaces} end)}' \
+       + if $replaces == "" then {} else {replaces: $replaces} end
+       + if $environment == "" then {} else {environment: $environment} end)}' \
     >"$work/key.json"
   unset value
   if ! k create -f "$work/key.json"; then

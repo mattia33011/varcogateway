@@ -229,6 +229,14 @@ type ApiSpec struct {
 	// +listMapKey=consumerName
 	// +optional
 	Access []Access `json:"access,omitempty"`
+	// PromotedFrom is the API of the environment before that this one follows: a
+	// promotion of that API writes the draft of this one. Nothing is generated
+	// from it.
+	//
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`
+	// +optional
+	PromotedFrom string `json:"promotedFrom,omitempty"`
 }
 
 // ApiState is the state of an API in the cluster.

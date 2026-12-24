@@ -27,6 +27,9 @@ var recordedChanges = map[string]func(request any) ([]history.Event, bool){
 	"duplicateApi": records(func(r DuplicateApiRequestObject) []history.Event {
 		return []history.Event{{Action: history.APIDuplicate, Name: r.Body.Name, Related: r.ApiName}}
 	}),
+	"promoteApi": records(func(r PromoteApiRequestObject) []history.Event {
+		return []history.Event{{Action: history.APIPromote, Name: r.Body.Name, Related: r.ApiName}}
+	}),
 	// The method is one of those of the contract: nothing else of the request is
 	// recorded.
 	"sendTestRequest": records(func(r SendTestRequestRequestObject) []history.Event {
