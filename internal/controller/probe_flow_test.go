@@ -149,7 +149,7 @@ func TestWithdrawingEndsAProbeFailure(t *testing.T) {
 		f.mustReconcile("orders")
 	}
 	a := f.getAPI("orders")
-	if a.Status.State != "" || len(f.listenerSets()) != 0 {
+	if a.Status.State != v1alpha1.ApiStateWithdrawn || len(f.listenerSets()) != 0 {
 		t.Errorf("status %+v, ListenerSets %d", a.Status, len(f.listenerSets()))
 	}
 }

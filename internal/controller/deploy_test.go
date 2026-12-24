@@ -119,7 +119,7 @@ func TestDraftGeneratesNothing(t *testing.T) {
 	f := newFixture(t)
 	f.api("orders", nil)
 	a := f.mustReconcile("orders")
-	expectState(t, a, "", "")
+	expectState(t, a, v1alpha1.ApiStateDraft, "")
 	if len(f.routes()) != 0 || len(f.listenerSets()) != 0 {
 		t.Errorf("a draft generated resources")
 	}

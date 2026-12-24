@@ -216,6 +216,12 @@ describe("format of the fields", () => {
     "/a/.",
     "/a%2fb",
     "/a%2Fb",
+    "/a/%2e%2E/b",
+    "/a/.%2e",
+    "/a/%2e/b",
+    "/a%00b",
+    "/a%5cb",
+    "/a%7F",
     "/a%zz",
     `/${"a".repeat(1024)}`,
   ])("refuses the path %s", (path) => {

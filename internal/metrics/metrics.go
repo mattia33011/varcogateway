@@ -130,10 +130,12 @@ func (c collector) apis(items []v1alpha1.Api, gauge func(*prometheus.Desc, float
 	for i := range items {
 		api := &items[i]
 		state, reason := string(api.Status.State), ""
-		if state == "" {
-			state = "draft"
-			if api.Spec.Deployed != nil {
+		if !api.Status.State.Exposes() {
+			switch {
+			case api.Spec.Deployed != nil:
 				state = string(v1alpha1.ApiStateWaiting)
+			case state == "":
+				state = string(v1alpha1.ApiStateDraft)
 			}
 		}
 		if api.Status.Reason != nil {

@@ -27,6 +27,27 @@ interface Screen {
   prepare?: (page: Page) => Promise<void>;
 }
 
+/** The lines that the address of the Backend takes, as they are read. */
+const backendLines = (page: Page) =>
+  page
+    .locator(".stage-end code")
+    .last()
+    .evaluate((code) => {
+      const lines = new Map<number, string>();
+      const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = node.textContent ?? "";
+        for (let i = 0; i < text.length; i++) {
+          const range = document.createRange();
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const top = Math.round(range.getBoundingClientRect().top);
+          lines.set(top, (lines.get(top) ?? "") + text[i]);
+        }
+      }
+      return [...lines.values()];
+    });
+
 const dialog = (page: Page) => page.getByRole("dialog");
 
 const screens: Screen[] = [
@@ -411,3 +432,16 @@ for (const theme of themes) {
     }
   });
 }
+
+test("the address of the Backend is never cut inside the port", async ({
+  page,
+}, { project }) => {
+  test.skip(project.name === "mobile", "The widths are set here.");
+  await open(page, "/apis/orders");
+  for (const width of [900, 1100, 1150, 1200, 1250, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    const lines = await backendLines(page);
+    expect(lines.join(""), `${width}`).toBe("shop/orders:8080");
+    expect(lines.at(-1), `${width}`).toMatch(/:8080$/);
+  }
+});

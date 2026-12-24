@@ -70,7 +70,8 @@ export function ShownKey({
   const { target, known, pick } = useCallTarget(api, apiNames);
   const pickerId = useId();
   const { address, deployed } = callAddress(target);
-  const example = callExample(address, created.value);
+  // Not the Key itself: a pasted command stays in the history of the shell.
+  const example = callExample(address, "$VARCO_KEY");
 
   async function copy(text: string, what: "key" | "example") {
     try {
@@ -145,6 +146,11 @@ export function ShownKey({
         >
           {example}
         </pre>
+        <p className="text-[13px] text-pretty text-muted-foreground">
+          Put the Key in the variable <code>VARCO_KEY</code> first. The example
+          does not hold it, so that it does not stay in the history of the
+          shell.
+        </p>
         {!deployed && (
           <p className="text-[13px] text-muted-foreground">
             This API is not deployed: it answers once you deploy it.

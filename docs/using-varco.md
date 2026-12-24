@@ -222,6 +222,7 @@ Everything the panel shows is a resource in the namespace of Varco:
 
 ```sh
 kubectl -n varco get apis,consumers,keys,accessrequests
+kubectl -n varco get apis -o wide   # also the host and the path of the drafts
 ```
 
 ### Write an API as YAML

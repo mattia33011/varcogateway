@@ -34,7 +34,7 @@ import type { DraftForm } from "@/apis/use-draft-form";
 import { problemCode, writeFailure } from "@/apis/writes";
 import { Box, Notice } from "@/components/box";
 import { Example } from "@/components/example";
-import { End, Gate, Stage, Wire } from "@/components/gate";
+import { Breakable, End, Gate, Stage, Wire } from "@/components/gate";
 import { Tag } from "@/components/tag";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -839,7 +839,11 @@ function PathPreview({
       <End
         label={label}
         value={
-          now && <span className={cn(changed && "text-warning")}>{now}</span>
+          now && (
+            <span className={cn(changed && "text-warning")}>
+              <Breakable>{now}</Breakable>
+            </span>
+          )
         }
       >
         {!now && <span className="text-[13px] text-text-3">Not set</span>}

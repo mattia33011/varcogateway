@@ -265,7 +265,16 @@ function checkPath(value: string) {
   if (/\/\/|\/\.\.?(\/|$)/.test(value)) {
     return "Empty, “.” and “..” segments are not allowed.";
   }
-  return /%2f/i.test(value) ? "An encoded slash is not allowed." : undefined;
+  if (/%2f/i.test(value)) {
+    return "An encoded slash is not allowed.";
+  }
+  // A Backend may decode them before it looks at the segments.
+  if (/\/(\.|%2e){1,2}(\/|$)/i.test(value)) {
+    return "Encoded “.” and “..” segments are not allowed.";
+  }
+  return /%([01][\da-f]|7f|5c)/i.test(value)
+    ? "An encoded backslash or control character is not allowed."
+    : undefined;
 }
 
 const whole = (max: number) => (value: string) =>

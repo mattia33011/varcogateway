@@ -79,7 +79,11 @@ func (r *reconciler) takeDown(ctx context.Context, api *v1alpha1.Api, while v1al
 	if while == v1alpha1.ApiStateDeleting {
 		return present, nil
 	}
-	return outcome{}, nil
+	// It was deployed if it had a state of something exposed, or was withdrawn already.
+	if seen := api.Status.State; seen.Exposes() || seen == v1alpha1.ApiStateWithdrawn {
+		return outcome{state: v1alpha1.ApiStateWithdrawn}, nil
+	}
+	return outcome{state: v1alpha1.ApiStateDraft}, nil
 }
 
 // removeRoutes deletes every route of an API, the version that answers and the
