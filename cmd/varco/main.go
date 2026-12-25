@@ -81,6 +81,9 @@ func run(ctx context.Context, args []string, output io.Writer) int {
 		if slices.Equal(flags.Args()[:min(2, flags.NArg())], []string{"sessions", "revoke"}) {
 			return revokeSessions(ctx, logger, flags.Args()[2:], *configPath, output)
 		}
+		if flags.Arg(0) == "verifier" {
+			return runVerifier(ctx, logger, flags.Args()[1:], output)
+		}
 		logger.ErrorContext(ctx, "unexpected arguments", "arguments", flags.Args())
 		return 2
 	}

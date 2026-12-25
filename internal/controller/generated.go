@@ -255,7 +255,8 @@ func content(o *unstructured.Unstructured) map[string]any {
 func revertGenerated(api *v1alpha1.Api, live, want *unstructured.Unstructured, kind scope) bool {
 	changed := false
 
-	if !equality.Semantic.DeepEqual(content(live), content(want)) {
+	// The server drops what is empty, as the ConfigMap of an API without Keys.
+	if !equality.Semantic.DeepEqual(populated(content(live)), populated(content(want))) {
 		for key := range content(live) {
 			delete(live.Object, key)
 		}
@@ -490,7 +491,11 @@ func resourceVerdict(s driver.Status, o *unstructured.Unstructured) *outcome {
 		o := failed(reason)
 		return &o
 	}
-	w := waiting(fmt.Sprintf("Waiting for the Gateway to accept the %s %s.", o.GetKind(), o.GetName()), s.Conditions...)
+	message := fmt.Sprintf("Waiting for the Gateway to accept the %s %s.", o.GetKind(), o.GetName())
+	if s.Hint != "" {
+		message += " " + s.Hint
+	}
+	w := waiting(message, s.Conditions...)
 	return &w
 }
 

@@ -56,6 +56,10 @@ const (
 	// with another body, or with no body known, is Unexpected: a backend can
 	// answer it as well.
 	Throttled
+	// Undecided means the Gateway refused the request because it could not ask
+	// whether a Key is valid: it refuses everybody, and proves nothing of what it
+	// does when it can.
+	Undecided
 	// Unexpected means an answer that is neither: it does not prove the
 	// protection, and it may be only a route that is not yet in effect.
 	Unexpected
@@ -115,6 +119,8 @@ func (o Outcome) String() string {
 		return "answered"
 	case Throttled:
 		return "throttled"
+	case Undecided:
+		return "undecided"
 	case Unexpected:
 		return "unexpected"
 	}
@@ -141,6 +147,9 @@ type Target struct {
 	// ThrottleBody is the body of the 429 of the rate limit of the Gateway.
 	// Empty: no 429 is taken for it.
 	ThrottleBody string
+	// UndecidedStatus is the status of the Gateway that cannot check a Key. Zero:
+	// no answer is taken for it.
+	UndecidedStatus int
 }
 
 // Result is the answer to a request without a key.
@@ -361,7 +370,7 @@ func (p *HTTP) send(ctx context.Context, scheme, hostPort string, t Target) Resu
 		body, _ = io.ReadAll(io.LimitReader(response.Body, int64(len(known))+16))
 	}
 	_ = response.Body.Close()
-	result := classify(response.StatusCode, body, t.RefusalBody, t.ThrottleBody)
+	result := classify(response.StatusCode, body, t)
 	result.Certificate, result.Validity = found.fault, found.validity
 	return result
 }
@@ -377,7 +386,8 @@ func (t Target) knownBody(status int) string {
 	return ""
 }
 
-func classify(status int, body []byte, refusal, throttle string) Result {
+func classify(status int, body []byte, t Target) Result {
+	refusal, throttle := t.RefusalBody, t.ThrottleBody
 	switch {
 	case status == http.StatusUnauthorized && refusal != "" && strings.TrimSpace(string(body)) != refusal:
 		// Not the refusal of the Gateway: the answer of whatever is behind it.
@@ -386,6 +396,8 @@ func classify(status int, body []byte, refusal, throttle string) Result {
 		return Result{Outcome: Refused, Status: status}
 	case status == http.StatusTooManyRequests && throttle != "" && strings.TrimSpace(string(body)) == throttle:
 		return Result{Outcome: Throttled, Status: status}
+	case t.UndecidedStatus != 0 && status == t.UndecidedStatus:
+		return Result{Outcome: Undecided, Status: status}
 	case status >= 200 && status < 400:
 		return Result{Outcome: Answered, Status: status}
 	}

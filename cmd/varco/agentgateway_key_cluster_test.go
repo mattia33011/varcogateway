@@ -83,9 +83,7 @@ func TestAValidKeyIsNeverRefusedWhileTheAddressChanges(t *testing.T) {
 		}
 		neverAfter(t, "old address", o, http.StatusNotFound, http.StatusOK)
 		neverAfter(t, "new address", n, http.StatusOK, http.StatusNotFound)
-		for _, status := range []int{0, 500, 502, 503} {
-			never(t, "either address", append(o, n...), status)
-		}
+		e.neverFails("either address", append(o, n...))
 		host, prefix = c.host, c.path
 	}
 }

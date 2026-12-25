@@ -26,7 +26,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/mattia33011/varcogateway/internal/controller"
-	"github.com/mattia33011/varcogateway/internal/driver/agentgateway"
 	"github.com/mattia33011/varcogateway/internal/httpapi"
 )
 
@@ -58,8 +57,8 @@ func toService(t *testing.T) func(*httpapi.ApiSpec) {
 func (e *e2e) backend(route string) (*unstructured.Unstructured, bool) {
 	e.t.Helper()
 	b := &unstructured.Unstructured{}
-	b.SetGroupVersionKind(agentgateway.BackendGVK)
-	err := e.kube.Get(e.t.Context(), client.ObjectKey{Namespace: e2eNamespace, Name: agentgateway.BackendName(route)}, b)
+	b.SetGroupVersionKind(e.on.backend)
+	err := e.kube.Get(e.t.Context(), client.ObjectKey{Namespace: e2eNamespace, Name: backendOf(route)}, b)
 	if apierrors.IsNotFound(err) {
 		return nil, false
 	}
@@ -68,6 +67,9 @@ func (e *e2e) backend(route string) (*unstructured.Unstructured, bool) {
 	}
 	return b, true
 }
+
+// backendOf is the name of the external backend of a route, the same for every driver.
+func backendOf(route string) string { return route + "-backend" }
 
 // hostPod is the name of the pod behind the host: what its answers say.
 func (e *e2e) hostPod() string {
@@ -79,13 +81,13 @@ func (e *e2e) hostPod() string {
 	return pods.Items[0].Name
 }
 
-func TestExternalBackendsOnAgentgateway(t *testing.T) {
+func TestExternalBackendsOnAGateway(t *testing.T) {
 	e := newE2E(t)
 	e.eventually("the Gateway to be available", func() (bool, string) {
 		res := e.i.request("GET", "http://"+e.i.address+"/api/v1/gateways", "")
 		return res.status == http.StatusOK && strings.Contains(res.body, `"available":true`), fmt.Sprintf("%d %.200s", res.status, res.body)
 	})
-	before := e.inventory()
+	before := e.settled()
 	pod := e.hostPod()
 	route := controller.RouteName("orders")
 
@@ -137,11 +139,11 @@ func TestExternalBackendsOnAgentgateway(t *testing.T) {
 		}
 		spec, _, _ := unstructured.NestedMap(b.Object, "spec")
 		t.Logf("backend spec: %v", spec)
-		if len(spec) != 1 {
-			t.Errorf("the backend has more than a host and a port: %v", spec)
+		if _, has, _ := unstructured.NestedMap(b.Object, e.on.tls...); has {
+			t.Errorf("the backend has TLS, which was turned off: %v", spec)
 		}
 		r, _ := e.route(route)
-		if ref := r.Spec.Rules[0].BackendRefs[0]; string(*ref.Kind) != agentgateway.BackendKind || string(ref.Name) != agentgateway.BackendName(route) {
+		if ref := r.Spec.Rules[0].BackendRefs[0]; string(*ref.Kind) != e.on.backend.Kind || string(ref.Name) != backendOf(route) {
 			t.Errorf("the route reaches %+v", ref.BackendObjectReference)
 		}
 	})
@@ -201,7 +203,7 @@ func TestExternalBackendsOnAgentgateway(t *testing.T) {
 		e.change("orders", toHost(t, outsideHost, true))
 		e.awaitReady("orders")
 		b, _ := e.backend(route)
-		if _, has, _ := unstructured.NestedMap(b.Object, "spec", "policies", "tls"); !has {
+		if _, has, _ := unstructured.NestedMap(b.Object, e.on.tls...); !has {
 			t.Error("TLS is on and the backend has no tls policy")
 		}
 		e.awaitStatus("/orders", key.Value, http.StatusServiceUnavailable)

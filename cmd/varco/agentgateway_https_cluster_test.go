@@ -41,7 +41,6 @@ import (
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/certtest"
 	"github.com/mattia33011/varcogateway/internal/controller"
-	"github.com/mattia33011/varcogateway/internal/driver/agentgateway"
 	"github.com/mattia33011/varcogateway/internal/httpapi"
 )
 
@@ -88,6 +87,7 @@ func forwardTLS(t *testing.T) int {
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}
+	namespace, proxy := implementationOf(t).proxy(t, kubeconfig)
 	ctx, stop := context.WithCancel(context.Background())
 	var running sync.WaitGroup
 	t.Cleanup(func() {
@@ -97,8 +97,8 @@ func forwardTLS(t *testing.T) int {
 	running.Go(func() {
 		for ctx.Err() == nil {
 			cmd := exec.CommandContext( //nolint:gosec // kubectl with the kubeconfig and the port of this test
-				ctx, "kubectl", "--kubeconfig", kubeconfig, "-n", e2eNamespace,
-				"port-forward", "--address", "127.0.0.1", "deployment/varco", fmt.Sprintf("%d:443", port))
+				ctx, "kubectl", "--kubeconfig", kubeconfig, "-n", namespace,
+				"port-forward", "--address", "127.0.0.1", proxy, fmt.Sprintf("%d:443", port))
 			_ = cmd.Run()
 			select {
 			case <-ctx.Done():
@@ -271,14 +271,14 @@ func (e *e2e) stillThere(name string) {
 	policies := []string{controller.ListenerSetName("apim", "varco", e2eSecureHost) + "-deny", controller.RouteName(name) + "-auth"}
 	for _, policy := range policies {
 		p := &unstructured.Unstructured{}
-		p.SetGroupVersionKind(agentgateway.PolicyGVK)
+		p.SetGroupVersionKind(e.on.policy)
 		if err := e.kube.Get(e.t.Context(), client.ObjectKey{Namespace: e2eNamespace, Name: policy}, p); err != nil {
 			e.t.Errorf("the policy %s: %v", policy, err)
 		}
 	}
 }
 
-func TestHTTPSOnAgentgateway(t *testing.T) {
+func TestHTTPSOnAGateway(t *testing.T) {
 	authority := certtest.NewAuthority(t, "varco e2e authority")
 	other := certtest.NewAuthority(t, "varco e2e unknown authority")
 	valid := authority.Issue(t, certtest.Options{Names: []string{e2eSecureHost}})
@@ -365,12 +365,19 @@ func TestHTTPSOnAgentgateway(t *testing.T) {
 	refused := sample(t, trusting, "/orders")
 	before := e.getAPI("orders")
 
+	// Envoy Gateway does not serve an expired certificate at all.
+	expiredSays := []string{"expired on", e2eSecret}
+	served := func(problem string) bool { return problem != "unreadable" && problem != "missing" }
+	if onEnvoy() {
+		expiredSays = []string{"cannot use the certificate", "expired", e2eSecret}
+		served = func(problem string) bool { return problem == "wrong name" || problem == "unknown authority" }
+	}
 	problems := []struct {
 		name string
 		set  func()
 		want []string
 	}{
-		{"expired", func() { e.certificateSecret(expired) }, []string{"expired on", e2eSecret}},
+		{"expired", func() { e.certificateSecret(expired) }, expiredSays},
 		{"wrong name", func() { e.certificateSecret(wrongName) }, []string{"is for other.example.test", e2eSecret}},
 		{"unknown authority", func() { e.certificateSecret(unknown) }, []string{"authority", e2eSecret}},
 		{"unreadable", func() {
@@ -404,7 +411,7 @@ func TestHTTPSOnAgentgateway(t *testing.T) {
 				t.Errorf("a verifying client got through: %d %.200s", status, body)
 			}
 			// With no certificate the Gateway makes no handshake at all.
-			if p.name != "unreadable" && p.name != "missing" {
+			if served(p.name) {
 				if status, body := getSecure(t, trusting, "/orders", ""); status != http.StatusUnauthorized {
 					t.Errorf("GET /orders without a key beside a bad certificate: %d %.200s", status, body)
 				}

@@ -113,6 +113,7 @@ func (r *reconciler) plan(api *v1alpha1.Api) (*desired, *v1alpha1.Reason) {
 		external:   external,
 	}
 	d.route = buildRoute(r.options.Namespace, RouteName(api.Name), d.listenerSet.Name, e, serviceRef(e, backend))
+	d.rule = d.route.Spec.Rules[0]
 	if reason := r.consultDriver(api, gateway, d); reason != nil {
 		return nil, reason
 	}
@@ -139,16 +140,20 @@ func (r *reconciler) consultDriver(api *v1alpha1.Api, gateway gateways.Gateway, 
 			"The driver %q is not part of this version of Varco.", gateway.Driver)
 	}
 	d.driver, d.driverHost = chosen, driverHost(r.options.Namespace, gateway, d.listenerSet.Name)
-	output, err := chosen.Generate(d.driverAPI(api, nil))
+	asked := d.driverAPI(api, nil)
+	if asked.UID == "" {
+		// A draft is checked on an Api that is not that of the cluster. Nothing of
+		// this output is written: a deploy generates it again, with the real one.
+		asked.UID = "draft"
+	}
+	output, err := chosen.Generate(asked)
 	if err != nil {
 		return because(v1alpha1.ReasonCapabilityUnsupported, fieldGateway,
 			"This version of Varco cannot deploy through the driver %q: %s", gateway.Driver, err)
 	}
 	// The name of what the route reaches is not known until the route has its
 	// name, which a deploy that moves the API changes: deploy sets it again.
-	if output.BackendRef != nil {
-		d.setBackend(*output.BackendRef)
-	}
+	d.shape(output)
 	return nil
 }
 
@@ -176,7 +181,7 @@ func driverHost(namespace string, gateway gateways.Gateway, listenerSet string) 
 // driverAPI is what the driver is given for the API of the plan.
 func (d *desired) driverAPI(api *v1alpha1.Api, keys []driver.Key) driver.API {
 	return driver.API{
-		Host: d.driverHost, Name: api.Name, Route: d.route.Name, Labels: managed(nil),
+		Host: d.driverHost, Name: api.Name, UID: string(api.UID), Route: d.route.Name, Labels: managed(nil),
 		Protection: api.Spec.Deployed.Protection, Keys: keys, RateLimit: api.Spec.Deployed.RateLimit,
 		CORS: api.Spec.Deployed.CORS, External: d.external,
 	}

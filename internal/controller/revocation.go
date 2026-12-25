@@ -160,7 +160,7 @@ func (r *reconciler) routeInEffect(ctx context.Context, api *v1alpha1.Api, route
 func (r *reconciler) holds(ctx context.Context, api *v1alpha1.Api, d driver.Driver, host driver.Host,
 	route string, keys []driver.Key) ([]metav1.Object, error) {
 	output, err := d.Generate(driver.API{
-		Host: host, Name: api.Name, Route: route, Protection: v1alpha1.ProtectionProtected, Keys: keys,
+		Host: host, Name: api.Name, UID: string(api.UID), Route: route, Protection: v1alpha1.ProtectionProtected, Keys: keys,
 	})
 	if err != nil {
 		return nil, nil //nolint:nilerr // this driver did not generate what is there

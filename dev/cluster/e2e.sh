@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# End to end test of Varco on a k3d cluster with agentgateway, over real traffic
+# End to end test of Varco on a k3d cluster with agentgateway, or with Envoy
+# Gateway (IMPLEMENTATION=envoy-gateway), over real traffic
 # (cmd/varco/agentgateway_cluster_test.go, build tag "cluster"). Run from
 # anywhere, it needs Docker, k3d, kubectl, helm and go.
 #
@@ -23,6 +24,11 @@ set -euo pipefail
 DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$DIR/../.." && pwd)
 CLUSTER=${E2E_CLUSTER:-varco-e2e}
+export IMPLEMENTATION=${IMPLEMENTATION:-agentgateway}
+VALUES=$DIR/e2e-values.yaml
+if [[ $IMPLEMENTATION == envoy-gateway ]]; then
+  VALUES=$DIR/e2e-values-envoy.yaml
+fi
 LOGS=${E2E_LOGS:-$ROOT/.local/e2e}
 mkdir -p "$LOGS"
 rm -f "$LOGS"/*.log "$LOGS"/*.txt
@@ -54,6 +60,12 @@ collect() {
   kubectl describe pods -A >"$LOGS/pods-describe.txt" 2>&1
   kubectl -n agentgateway-system logs deployment/agentgateway --tail=500 >"$LOGS/controller.log" 2>&1
   kubectl -n apim logs deployment/varco --tail=500 >"$LOGS/proxy.log" 2>&1
+  if [[ $IMPLEMENTATION == envoy-gateway ]]; then
+    kubectl get securitypolicies,backendtrafficpolicies,backends -A -o yaml >"$LOGS/policies.yaml.txt" 2>&1
+    kubectl -n envoy-gateway-system logs deployment/envoy-gateway --tail=500 >"$LOGS/controller.log" 2>&1
+    kubectl -n envoy-gateway-system logs -l app.kubernetes.io/component=proxy -c envoy --tail=500 >"$LOGS/proxy.log" 2>&1
+    kubectl -n apim logs -l app.kubernetes.io/name=varco-verifier --tail=200 --prefix >"$LOGS/verifier.log" 2>&1
+  fi
 }
 trap cleanup EXIT
 
@@ -104,14 +116,16 @@ port=${port##*:}
 
 # The proxy may not have its address yet after a restart of the cluster.
 kubectl -n apim wait gateway/varco --for=condition=Programmed --timeout=300s
-kubectl -n apim rollout status deployment/varco --timeout=300s
+if [[ $IMPLEMENTATION == agentgateway ]]; then
+  kubectl -n apim rollout status deployment/varco --timeout=300s
+fi
 
 # The ServiceAccount and the permissions of the chart, and a kubeconfig with the
 # token of that ServiceAccount, for Varco alone: the test reads the cluster as
 # the administrator. The token is written to a file, not put on a command line.
 if [[ ${E2E_ADMIN:-0} != 1 ]]; then
-  helm template varco "$ROOT/deploy/chart" -n apim -f "$DIR/e2e-values.yaml" \
-    --show-only templates/serviceaccount.yaml --show-only templates/rbac.yaml | kubectl apply -f -
+  helm template varco "$ROOT/deploy/chart" -n apim -f "$VALUES" \
+    --show-only templates/serviceaccount.yaml --show-only templates/rbac.yaml | kubectl apply -n apim -f -
   server=$(kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.server}')
   authority=$(kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')
   token=$(kubectl -n apim create token varco --duration=2h)
@@ -135,6 +149,21 @@ KUBECONFIG
   export VARCO_E2E_VARCO_KUBECONFIG=$VARCO_KUBECONFIG
 fi
 
+# The verifier runs in the cluster, from the chart, on an image with this code.
+if [[ $IMPLEMENTATION == envoy-gateway ]]; then
+  arch=$(docker version -f '{{.Server.Arch}}')
+  (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o "$WORK/image/varco" ./cmd/varco)
+  printf 'FROM scratch\nCOPY varco /varco\nUSER 65532:65532\nENTRYPOINT ["/varco"]\n' >"$WORK/image/Dockerfile"
+  # A tag of its own for each build, so that a cluster that stays takes the new one.
+  tag=e2e-$(date +%s)
+  docker build -q -t "varco:$tag" "$WORK/image"
+  k3d image import "varco:$tag" -c "$CLUSTER"
+  docker image rm "varco:$tag" >/dev/null
+  helm template varco "$ROOT/deploy/chart" -n apim -f "$VALUES" --set image.repository=varco --set image.tag="$tag" \
+    --show-only templates/verifier.yaml | kubectl apply -n apim -f -
+  kubectl -n apim rollout status deployment/varco-verifier --timeout=120s
+fi
+
 # Where the pods reach Varco, which runs on this machine: the Gateway sends the
 # recorded calls there. On Linux it is the bridge of the cluster, elsewhere the
 # name that Colima gives to the machine.
@@ -148,4 +177,12 @@ fi
 cd "$ROOT"
 export VARCO_E2E_HOST=$E2E_HOST
 export VARCO_E2E_KUBECONFIG=$KUBECONFIG_FILE VARCO_E2E_GATEWAY_PORT=$port VARCO_E2E_LOG_DIR=$LOGS
-go test -tags cluster -count=1 -timeout 40m -v -run "${E2E_RUN:-TestProtectedAPIsOnAgentgateway|TestRateLimitOnAgentgateway|TestRateLimitWithSeveralReplicas|TestHTTPSOnAgentgateway|TestExternalBackendsOnAgentgateway|TestChangingTheAddressOnAgentgateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAgentgateway|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers|TestThePathTheBackendReceivesOnAgentgateway|TestCORSOnAgentgateway|TestRecordingOnAgentgateway}" ./cmd/varco 2>&1 | tee "$LOGS/go-test.log"
+export VARCO_E2E_DRIVER=$IMPLEMENTATION
+# The scenarios of both, and those of each.
+tests='TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestHTTPSOnAGateway|TestExternalBackendsOnAGateway|TestChangingTheAddressOnAGateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAGateway|TestThePathTheBackendReceivesOnAGateway|TestCORSOnAGateway'
+if [[ $IMPLEMENTATION == envoy-gateway ]]; then
+  tests+='|TestEnvoyGateway.*'
+else
+  tests+='|TestRateLimitWithSeveralReplicas|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers|TestRecordingOnAgentgateway'
+fi
+go test -tags cluster -count=1 -timeout 40m -v -run "${E2E_RUN:-^($tests)\$}" ./cmd/varco 2>&1 | tee "$LOGS/go-test.log"

@@ -31,7 +31,7 @@ func CRDDir(ctx context.Context) (string, error) {
 }
 
 // AgentgatewayCRDDir returns the directory with a reduced definition of the
-// policies of agentgateway.
+// resources of agentgateway, and of those of Envoy Gateway.
 func AgentgatewayCRDDir() (string, error) {
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {

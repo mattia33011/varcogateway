@@ -52,6 +52,10 @@ Le modifiche salvate su un'API Deployata e non ancora attive.
 La parte di Varco che conosce una specifica implementazione della Gateway API.
 _Avoid_: plugin, adattatore
 
+**Verificatore**:
+Il servizio di Varco che dice a un Gateway se una Chiave è valida, per le implementazioni che non sanno farlo da sole. È separato dal pannello, e se non risponde le API Protette rifiutano tutto. Nell'interfaccia: verifier.
+_Avoid_: autenticatore, proxy (il traffico non lo attraversa)
+
 **Policy altrui**:
 Una risorsa dell'implementazione, non di Varco, che può prevalere sulla protezione di un'API. Varco non la modifica mai: toglie la propria rotta e mette l'API in Errore finché esiste. Prevale solo se può far passare una richiesta senza Chiave (autenticazione con chiave che non rifiuta, o riscrittura dell'intestazione prima della policy di Varco); le altre autenticazioni, la risposta diretta e le policy su una regola con nome non contano.
 _Avoid_: rivale (è il nome nel codice del driver)

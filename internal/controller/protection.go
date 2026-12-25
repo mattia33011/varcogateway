@@ -5,6 +5,7 @@ package controller
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"sync"
@@ -32,6 +33,8 @@ import (
 //     protects it is in place, and a Gateway that does not answer answers nobody.
 //   - 2xx or 3xx: the route lets a request without a key through. It is taken
 //     away at once, and the API is in error (probeFailed).
+//   - the status of a Gateway that cannot check a Key, for a driver that has
+//     one: every request is refused, and the API waits. The route stays.
 //   - anything else (404, 403, 5xx): the route may simply not be in effect yet,
 //     as a Gateway takes a moment to apply what it accepted, so the API waits
 //     while its resources are young. If it goes on, the route is not what it
@@ -76,6 +79,7 @@ func targetAt(address *v1alpha1.Address, g gateways.Gateway) (probe.Target, bool
 	return probe.Target{
 		Address: g.ProbeAddress, Port: g.ProbePort, TLS: secure, Host: host, PathPrefix: string(address.PathPrefix),
 		RefusalBody: g.Capabilities.RefusalBody, ThrottleBody: g.Capabilities.ThrottleBody,
+		UndecidedStatus: g.Capabilities.UndecidedStatus,
 	}, true
 }
 
@@ -247,6 +251,14 @@ func (r *reconciler) judge(ctx context.Context, api *v1alpha1.Api, want *desired
 			result.after = again
 		}
 		return result, nil
+	case seen.Outcome == probe.Undecided:
+		// The Gateway refuses everybody, because what checks the Keys does not
+		// answer. The route is closed as it is, so it stays, and works again by
+		// itself.
+		w := waiting(fmt.Sprintf("The Gateway cannot check the Keys: its verifier does not answer, so every request is "+
+			"refused with %d, even with a valid Key. It is tried again. Look at the Pods of the verifier of Varco.", seen.Status))
+		w.after = again
+		return w, nil
 	case partial:
 		// The route stays only if a request without a key is still refused.
 		return r.open(ctx, api, want.route.Name, result.reason)

@@ -71,9 +71,12 @@ func ListenerSetName(gatewayNamespace, gatewayName, host string) string {
 type desired struct {
 	listenerSet *gatewayv1.ListenerSet
 	route       *gatewayv1.HTTPRoute
-	host        string
-	pathPrefix  string
-	gateway     v1alpha1.GatewayRef
+	// rule is the rule of the route as the exposure asks for it, before the
+	// driver has its say (see shape).
+	rule       gatewayv1.HTTPRouteRule
+	host       string
+	pathPrefix string
+	gateway    v1alpha1.GatewayRef
 	// backend is the Service the route reaches, empty for a host outside the
 	// cluster, which external describes.
 	backend  backendRef
@@ -133,7 +136,7 @@ func buildListenerSet(namespace string, gateway v1alpha1.GatewayRef, host string
 }
 
 // serviceRef is the reference to a Service of a route, a placeholder when the
-// backend is not one: the driver names the real one (see setBackend).
+// backend is not one: the driver names the real one (see shape).
 func serviceRef(e v1alpha1.Exposure, b backendRef) gatewayv1.BackendObjectReference {
 	if e.Backend.Type == v1alpha1.BackendTypeExternal {
 		return gatewayv1.BackendObjectReference{}
@@ -147,9 +150,51 @@ func serviceRef(e v1alpha1.Exposure, b backendRef) gatewayv1.BackendObjectRefere
 	}
 }
 
-// setBackend makes the route reach what a driver names.
-func (d *desired) setBackend(ref gatewayv1.BackendObjectReference) {
-	d.route.Spec.Rules[0].BackendRefs[0].BackendObjectReference = ref
+// shape gives the route what a driver says of it: the backend it reaches, the
+// host name that backend receives, and the gate that closes it. It starts every
+// time from the rule of the exposure, so that it can be called again when the
+// name of the route, and with it the output of the driver, changes.
+func (d *desired) shape(o driver.Output) {
+	rule := d.rule.DeepCopy()
+	if o.BackendRef != nil {
+		rule.BackendRefs[0].BackendObjectReference = *o.BackendRef
+	}
+	if o.BackendHost != "" {
+		i := slices.IndexFunc(rule.Filters, func(f gatewayv1.HTTPRouteFilter) bool { return f.URLRewrite != nil })
+		if i < 0 {
+			i = len(rule.Filters)
+			rule.Filters = append(rule.Filters, gatewayv1.HTTPRouteFilter{
+				Type: gatewayv1.HTTPRouteFilterURLRewrite, URLRewrite: &gatewayv1.HTTPURLRewriteFilter{},
+			})
+		}
+		rule.Filters[i].URLRewrite.Hostname = new(gatewayv1.PreciseHostname(o.BackendHost))
+	}
+	d.route.Spec.Rules = []gatewayv1.HTTPRouteRule{*rule}
+	if o.Gate == nil {
+		return
+	}
+	// Two rules with the same path: the one with the header is the more specific,
+	// and only what checked the Key adds the header.
+	refusal := gatewayv1.HTTPRouteRule{
+		Matches: []gatewayv1.HTTPRouteMatch{*rule.Matches[0].DeepCopy()},
+		Filters: []gatewayv1.HTTPRouteFilter{{
+			Type: gatewayv1.HTTPRouteFilterURLRewrite,
+			URLRewrite: &gatewayv1.HTTPURLRewriteFilter{Path: &gatewayv1.HTTPPathModifier{
+				Type: gatewayv1.FullPathHTTPPathModifier, ReplaceFullPath: new(o.Gate.RefusalPath),
+			}},
+		}},
+		BackendRefs: []gatewayv1.HTTPBackendRef{{BackendRef: gatewayv1.BackendRef{
+			BackendObjectReference: o.Gate.Refusal, Weight: new(int32(1)),
+		}}},
+	}
+	rule.Matches[0].Headers = []gatewayv1.HTTPHeaderMatch{{
+		Type: new(gatewayv1.HeaderMatchExact), Name: gatewayv1.HTTPHeaderName(o.Gate.Header), Value: o.Gate.Value,
+	}}
+	rule.Filters = append([]gatewayv1.HTTPRouteFilter{{
+		Type:                  gatewayv1.HTTPRouteFilterRequestHeaderModifier,
+		RequestHeaderModifier: &gatewayv1.HTTPHeaderFilter{Remove: slices.Clone(o.Gate.Remove)},
+	}}, rule.Filters...)
+	d.route.Spec.Rules = []gatewayv1.HTTPRouteRule{*rule, refusal}
 }
 
 // buildRoute returns the route of a complete exposure.

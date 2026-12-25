@@ -2,7 +2,7 @@
 
 Ricerca sulla compatibilità con Envoy Gateway. Data: 2026-12-04.
 
-**Metodo.** Solo fonti primarie: sorgente di Envoy Gateway al tag `v1.10.0`, documentazione ufficiale, sorgente di Envoy `v1.40.0`, Gateway API `v1.6.1`, agentgateway `v1.7.0`. **Nulla è stato provato su un cluster**: i comportamenti sono letti da codice e documentazione. Le affermazioni segnate **[DEDOTTO]** sono conseguenze ricavate dalle fonti ma non dichiarate da esse; quelle segnate **[NON VERIFICATO]** non hanno conferma.
+**Metodo.** Solo fonti primarie: sorgente di Envoy Gateway al tag `v1.10.0`, documentazione ufficiale, sorgente di Envoy `v1.40.0`, Gateway API `v1.6.1`, agentgateway `v1.7.0`. **Le sezioni da 1 a 9 non sono state provate su un cluster**: i comportamenti sono letti da codice e documentazione. Ciò che è stato provato, con la 1.10.1, è nella [sezione 10](#10-provato-sul-cluster), che prevale dove differisce. Le affermazioni segnate **[DEDOTTO]** sono conseguenze ricavate dalle fonti ma non dichiarate da esse; quelle segnate **[NON VERIFICATO]** non hanno conferma.
 
 Abbreviazioni nei link: `EG` = `https://github.com/envoyproxy/gateway/blob/v1.10.0`, `AGW` = `https://github.com/agentgateway/agentgateway/blob/v1.7.0/controller`.
 
@@ -196,3 +196,50 @@ Comportamento fail open/closed di agentgateway con policy rifiutata: **[NON VERI
 - Stato residuo dopo la cancellazione di una rotta.
 - `local` rate limit con più repliche.
 - `Backend` FQDN con TLS e riscrittura dell'host.
+
+## 10. Provato sul cluster
+
+Data: 2026-12-25. k3d (k3s v1.35.5), Gateway API v1.6.1 canale standard, **Envoy Gateway v1.10.1**, una replica del proxy salvo dove detto, 2 repliche del Verificatore. Le prove si ripetono con `IMPLEMENTATION=envoy-gateway dev/cluster/e2e.sh`.
+
+### 10.1 La finestra delle connessioni aperte prima
+
+`SecurityPolicy` accettata, poi la rotta: su connessioni **nuove** mai una risposta senza Chiave. Su connessioni **inattive aperte prima** della prima rotta del listener, una richiesta senza Chiave ha avuto **200** dal backend per tutto lo svuotamento del listener (fino a 20 s nella prova; il predefinito letto nei sorgenti è 60 s).
+
+Causa: i filtri (`ext_authz`, RBAC) arrivano ad Envoy con il listener (LDS), le rotte per conto loro (RDS). La connessione vecchia resta sul listener vecchio, senza il filtro, ma vede le rotte nuove. Nessun ordine di scrittura e nessuno stato la evitano: la policy è `Accepted` e la prova su una connessione nuova dà 401.
+
+Chiusa con due regole nella rotta: quella verso il backend chiede l'header `x-varco-pass` con un valore derivato dall'UID dell'API, che aggiunge solo il Verificatore (`headersToBackend` con `recomputeRoute: true`); l'altra riscrive il percorso e va al Verificatore, che risponde 503. Dopo: nessun 200 senza Chiave su 200 connessioni aperte prima, 140 prima che l'host esistesse e 60 mentre l'API era Pubblica (`TestEnvoyGatewayNeverOpensOnOldConnections`).
+
+### 10.2 Le Chiavi con `extAuth` HTTP
+
+| Provato | Esito |
+|---|---|
+| `extAuth.http` con `pathOverride`, `headersToBackend`, `recomputeRoute`, `failOpen: false`, `statusOnError: 503` | Funziona |
+| Che cosa riceve il Verificatore | Metodo, percorso, `Authorization`, `Content-Length: 0`. Non il corpo né gli altri header |
+| Due header `Authorization` | Uniti con una virgola: rifiutati |
+| Che cosa riceve il backend | Né la Chiave né `x-varco-pass`, anche se li manda chi chiama |
+| Riavvio progressivo del Verificatore | Non visto da 5.952 richieste |
+| Una replica del Verificatore uccisa | In una prova 503 per circa 2 s, in un'altra nessun errore su 1.456 richieste |
+| Nessuna replica pronta | 500 a tutti; la policy diventa `Accepted=False` con "ExtAuth: no ready endpoints for the related Service"; torna da sola |
+| `weight` di un `backendRef` | Il server API scrive `1` se manca: il driver lo dichiara, altrimenti la policy sembra sempre diversa da quella voluta |
+
+### 10.3 Policy
+
+- `SecurityPolicy` con `authorization.defaultAction: Deny` sul `ListenerSet`: accettata anche senza rotte. Una rotta senza una sua policy risponde 403. La policy della rotta la sostituisce per intero.
+- Ogni Deploy di un'API Protetta cambia il listener. Le connessioni aperte ricevono `connection: close`, e la loro ultima richiesta può avere un 500 o un 503 anche con una Chiave valida: da 1 a 2 su 6.000-11.000 per cambio di indirizzo, 8 cambi di fila.
+- `SecurityPolicy` altrui che lasciano entrare tutti, su rotta, `ListenerSet`, suo listener, Gateway e regola: nessuna richiesta senza Chiave passata (circa 1.200 per caso). Cancellate a forza le policy di Varco, nemmeno: la rotta ha il cancello.
+- Una `ClientTrafficPolicy` che scrive una Chiave valida in ogni richiesta (`earlyRequestHeaders`): Varco toglie la rotta, ma in una prova su due 1 richiesta senza Chiave ha avuto 200 prima.
+
+### 10.4 Limite di richieste
+
+`rateLimit.local` conta per replica del proxy. I 401 non consumano il limite. Il 429 ha il corpo `local_rate_limited`.
+
+### 10.5 Backend esterni e certificati
+
+- Un `Backend` **non ha stato finché una rotta non lo usa**. Aspettarlo prima di scrivere la rotta aspetta per sempre.
+- Con un certificato **scaduto** Envoy Gateway rifiuta il listener (`ResolvedRefs=False`, `InvalidCertificateRef`) e non fa alcun handshake. agentgateway invece lo serve. Un nome sbagliato o un'autorità sconosciuta li servono entrambi.
+
+### 10.6 Solo letto nei sorgenti, non provato
+
+- Ordine dei filtri: CORS, modifica degli header, `ext_authz`, RBAC, limite di richieste. `EnvoyProxy.spec.filterOrder` può cambiarlo, e Varco non lo legge.
+- A parità di bersaglio vince la policy più vecchia, l'altra è `Conflicted`. `mergeType` fonde con il genitore invece di sostituirlo.
+- Una `EnvoyPatchPolicy` può riscrivere tutto: il driver la tratta sempre da conflitto.

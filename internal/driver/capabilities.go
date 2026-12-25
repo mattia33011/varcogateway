@@ -40,6 +40,12 @@ type Capabilities struct {
 	// body: a backend answers 429 as well, and a route that is open to it must
 	// not be left in place for that.
 	ThrottleBody string
+	// UndecidedStatus is the status the Gateway answers to every request while it
+	// cannot ask whether a Key is valid, zero when that cannot happen. Only a
+	// driver whose routes have a Gate may state it: nothing but the Gateway
+	// answers a request without a Key there, so such an answer never comes from
+	// the backend of a route that is open, and the route is left in place.
+	UndecidedStatus int
 	// Traffic names the metrics that tell the traffic of a route, nil when the
 	// implementation has none that Varco can read.
 	Traffic *TrafficMetrics

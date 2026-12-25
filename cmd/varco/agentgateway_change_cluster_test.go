@@ -229,13 +229,13 @@ func (e *e2e) awaitPrevious(name string, present bool) *httpapi.Address {
 	return found
 }
 
-func TestChangingTheAddressOnAgentgateway(t *testing.T) {
+func TestChangingTheAddressOnAGateway(t *testing.T) {
 	e := newE2E(t)
 	e.eventually("the Gateway to be available", func() (bool, string) {
 		res := e.i.request("GET", "http://"+e.i.address+"/api/v1/gateways", "")
 		return res.status == http.StatusOK && strings.Contains(res.body, `"available":true`), fmt.Sprintf("%d %.200s", res.status, res.body)
 	})
-	before := e.inventory()
+	before := e.settled()
 
 	var keyA, keyB, keyLab httpapi.KeyCreated
 	e.step("a protected API with two keys of one consumer", func() {
@@ -464,9 +464,7 @@ func TestChangingTheAddressOnAgentgateway(t *testing.T) {
 				neverAfter(t, test.name+" without key", n, http.StatusOK, http.StatusUnauthorized)
 			}
 			never(t, test.name+" with key", k, http.StatusNotFound)
-			for _, status := range []int{0, 500, 502, 503} {
-				never(t, test.name, append(n, k...), status)
-			}
+			e.neverFails(test.name, append(n, k...))
 		}
 	})
 

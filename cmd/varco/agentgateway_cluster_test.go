@@ -53,6 +53,7 @@ import (
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/controller"
 	"github.com/mattia33011/varcogateway/internal/driver/agentgateway"
+	"github.com/mattia33011/varcogateway/internal/driver/envoygateway"
 	"github.com/mattia33011/varcogateway/internal/httpapi"
 	"github.com/mattia33011/varcogateway/internal/oidctest"
 )
@@ -92,6 +93,8 @@ type e2e struct {
 	// provider is the login of the test, which can be made to sign in somebody else.
 	provider *oidctest.Provider
 	http     *http.Client
+	// on is the implementation of the Gateway of the cluster.
+	on gatewayImplementation
 }
 
 func newE2E(t *testing.T) *e2e {
@@ -129,15 +132,16 @@ func newE2EWith(t *testing.T, gatewayConfig func(port string) string) *e2e {
 		t.Fatal(err)
 	}
 
+	on := implementationOf(t)
 	// The scenario lasts longer than the default life of an instance.
 	instanceLifetime = 20 * time.Minute
 	t.Cleanup(func() { instanceLifetime = defaultInstanceLifetime })
 	provider := oidctest.New(t)
 	address := freeAddress(t)
 	config := configFor(t, "http://"+address, address, provider.Issuer(), filepath.Join(t.TempDir(), "varco.db")) +
-		gatewayConfig(port)
+		on.configure(gatewayConfig(port))
 	e := &e2e{
-		t: t, kube: kube, gateway: "127.0.0.1:" + port, provider: provider,
+		t: t, kube: kube, on: on, gateway: "127.0.0.1:" + port, provider: provider,
 		i:    startHere(t, config),
 		http: &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}},
 	}
@@ -390,14 +394,39 @@ func (e *e2e) inventory() []string {
 	collect(&gatewayv1.HTTPRouteList{}, "HTTPRoute")
 	collect(&gatewayv1.ListenerSetList{}, "ListenerSet")
 	collect(&corev1.ConfigMapList{}, "ConfigMap")
-	policies := &unstructured.UnstructuredList{}
-	policies.SetGroupVersionKind(agentgateway.PolicyGVK.GroupVersion().WithKind(agentgateway.PolicyKind + "List"))
-	collect(policies, "AgentgatewayPolicy")
-	backends := &unstructured.UnstructuredList{}
-	backends.SetGroupVersionKind(agentgateway.BackendGVK.GroupVersion().WithKind(agentgateway.BackendKind + "List"))
-	collect(backends, "AgentgatewayBackend")
+	for _, kind := range e.on.kinds {
+		list := &unstructured.UnstructuredList{}
+		list.SetGroupVersionKind(kind.GroupVersion().WithKind(kind.Kind + "List"))
+		collect(list, kind.Kind)
+	}
 	slices.Sort(found)
 	return found
+}
+
+// settled is the inventory before a scenario, once nothing that the one before
+// deleted is still on its way out: Varco lets a Consumer go a while after its APIs.
+func (e *e2e) settled() []string {
+	e.t.Helper()
+	e.eventually("what was deleted before to be gone", func() (bool, string) {
+		for kind, list := range map[string]client.ObjectList{
+			"Api": &v1alpha1.ApiList{}, "Consumer": &v1alpha1.ConsumerList{}, "Key": &v1alpha1.KeyList{},
+		} {
+			if err := e.kube.List(e.t.Context(), list, client.InNamespace(e2eNamespace)); err != nil {
+				return false, err.Error()
+			}
+			items, err := meta.ExtractList(list)
+			if err != nil {
+				return false, err.Error()
+			}
+			for _, item := range items {
+				if o, err := meta.Accessor(item); err != nil || o.GetDeletionTimestamp() != nil {
+					return false, fmt.Sprintf("a %s is still there", kind)
+				}
+			}
+		}
+		return true, ""
+	})
+	return e.inventory()
 }
 
 // theirPolicy applies a policy of others, which is removed at the end of the test.
@@ -419,6 +448,17 @@ func (e *e2e) theirPolicy(name string, target map[string]any, strategy bool) *un
 		"spec":     spec,
 	}}
 	p.SetGroupVersionKind(agentgateway.PolicyGVK)
+	if onEnvoy() {
+		// There a policy on the Gateway is replaced by that of the route. What can
+		// let requests through is what writes the Key into them.
+		p.SetGroupVersionKind(envoygateway.ClientTrafficPolicyGVK)
+		p.Object["spec"] = map[string]any{
+			"targetRefs": []any{target},
+			"headers": map[string]any{"earlyRequestHeaders": map[string]any{
+				"set": []any{map[string]any{"name": "Authorization", "value": "Bearer e2e"}},
+			}},
+		}
+	}
 	if err := e.kube.Create(e.t.Context(), p); err != nil {
 		e.t.Fatal(err)
 	}
@@ -440,7 +480,7 @@ func target(kind, name string) map[string]any {
 	return map[string]any{"group": "gateway.networking.k8s.io", "kind": kind, "name": name}
 }
 
-func TestProtectedAPIsOnAgentgateway(t *testing.T) {
+func TestProtectedAPIsOnAGateway(t *testing.T) {
 	e := newE2E(t)
 
 	// The permissions of the person and the first check of the Gateway.
@@ -448,7 +488,7 @@ func TestProtectedAPIsOnAgentgateway(t *testing.T) {
 		res := e.i.request("GET", "http://"+e.i.address+"/api/v1/gateways", "")
 		return res.status == http.StatusOK && strings.Contains(res.body, `"available":true`), fmt.Sprintf("%d %.200s", res.status, res.body)
 	})
-	before := e.inventory()
+	before := e.settled()
 	t.Logf("resources before: %v", before)
 
 	var first, second httpapi.KeyCreated

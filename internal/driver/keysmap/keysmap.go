@@ -1,0 +1,114 @@
+// Copyright Mattia Iaria
+// SPDX-License-Identifier: Apache-2.0
+
+// Package keysmap is the ConfigMap that holds, as hashes, the Keys a route
+// accepts. The drivers write it, and what checks a Key reads it: agentgateway by
+// itself, the verifier of Varco for the implementations that cannot check a hash.
+package keysmap
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"slices"
+	"strings"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/mattia33011/varcogateway/internal/driver"
+)
+
+const (
+	// Label tells which route a ConfigMap holds the Keys of, by Selector. Its
+	// value is never the same for two routes.
+	Label = "varcogateway.dev/keys"
+
+	suffix     = "-keys"
+	hashPrefix = "sha256:"
+)
+
+// GVK is the kind of the ConfigMaps that hold the Keys.
+var GVK = schema.GroupVersionKind{Version: "v1", Kind: "ConfigMap"}
+
+// Name is the name of the ConfigMap with the Keys of a route.
+func Name(route string) string { return route + suffix }
+
+// RouteOf is the route a ConfigMap holds the Keys of, by its name.
+func RouteOf(name string) (string, bool) { return strings.CutSuffix(name, suffix) }
+
+// Selector is the value of Label for the Keys of a route. Label values are at
+// most 63 characters, shorter than a route name can be.
+func Selector(namespace, route string) string {
+	digest := sha256.Sum256([]byte(namespace + "/" + route))
+	return hex.EncodeToString(digest[:])[:40]
+}
+
+// entry is the value of an entry of the ConfigMap, as agentgateway reads it: the
+// hash alone, never the value of the Key.
+type entry struct {
+	KeyHash  string            `json:"keyHash"`
+	Metadata map[string]string `json:"metadata"`
+}
+
+// Build returns the ConfigMap of a route, with an entry per Key. A hash given
+// twice makes agentgateway behave in an undefined way, so only the first Key
+// with it, in name order, is kept.
+func Build(namespace, route string, keys []driver.Key) *unstructured.Unstructured {
+	sorted := slices.SortedFunc(slices.Values(keys), func(a, b driver.Key) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	data := map[string]any{}
+	seen := map[string]bool{}
+	for _, key := range sorted {
+		if seen[key.Hash] || !ValidHash(key.Hash) {
+			continue
+		}
+		seen[key.Hash] = true
+		// The name of an entry is free, and a Key has a unique name.
+		value, err := json.Marshal(entry{KeyHash: key.Hash, Metadata: map[string]string{"consumer": key.Consumer}})
+		if err != nil {
+			continue // a struct of strings always marshals
+		}
+		data[key.Name] = string(value)
+	}
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "v1", "kind": "ConfigMap",
+		"metadata": map[string]any{
+			"name": Name(route), "namespace": namespace,
+			"labels": map[string]any{Label: Selector(namespace, route)},
+		},
+		"data": data,
+	}}
+}
+
+// Hashes reads the hashes of the entries of a ConfigMap. An entry that is not
+// one of Varco is left out: it lets nobody in.
+func Hashes(data map[string]string) map[string]bool {
+	hashes := make(map[string]bool, len(data))
+	for _, value := range data {
+		var e entry
+		if json.Unmarshal([]byte(value), &e) == nil && ValidHash(e.KeyHash) {
+			hashes[e.KeyHash] = true
+		}
+	}
+	return hashes
+}
+
+// Hash is the hash of the value of a Key, in the form the entries hold.
+func Hash(value string) string {
+	digest := sha256.Sum256([]byte(value))
+	return hashPrefix + hex.EncodeToString(digest[:])
+}
+
+// ValidHash tells whether a hash is in the form agentgateway accepts. It also
+// keeps a plain value of a Key from ever being written: only a digest has this
+// form.
+func ValidHash(hash string) bool {
+	digits, ok := strings.CutPrefix(hash, hashPrefix)
+	if !ok || len(digits) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(digits)
+	return err == nil && digits == strings.ToLower(digits)
+}

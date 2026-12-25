@@ -59,10 +59,10 @@
       "required": ["name", "driver"],
       "properties": {
         "name": {"$ref": "#/definitions/resourceName"},
-        "driver": {"enum": ["agentgateway", "core"]},
+        "driver": {"enum": ["agentgateway", "envoy-gateway", "core"]},
         "gateways": {"type": "array", "items": {"$ref": "#/definitions/gateway"}}
       },
-      "if": {"properties": {"driver": {"const": "agentgateway"}}},
+      "if": {"properties": {"driver": {"enum": ["agentgateway", "envoy-gateway"]}}},
       "then": {"properties": {"gateways": {"items": {"required": ["probeAddress"]}}}}
     }
   },
@@ -143,6 +143,7 @@
         },
         "metrics": false,
         "recording": false,
+        "verifier": false,
         "prometheus": {
           "type": "object",
           "additionalProperties": false,
@@ -221,6 +222,22 @@
         "enabled": {"type": "boolean"},
         "port": {"type": "integer", "minimum": 1024, "maximum": 65535},
         "clusterDomain": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"}
+      }
+    },
+    "verifier": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replicas": {"type": "integer", "minimum": 1},
+        "port": {"type": "integer", "minimum": 1024, "maximum": 65535},
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requests": {"type": "object", "additionalProperties": {"$ref": "#/definitions/quantity"}},
+            "limits": {"type": "object", "additionalProperties": {"$ref": "#/definitions/quantity"}}
+          }
+        }
       }
     },
     "grafana": {

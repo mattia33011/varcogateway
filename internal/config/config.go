@@ -27,6 +27,7 @@ const serviceAccountNamespaceFile = "/var/run/secrets/kubernetes.io/serviceaccou
 const (
 	DriverAgentgateway = "agentgateway"
 	DriverCore         = "core"
+	DriverEnvoyGateway = "envoy-gateway"
 )
 
 // Protocols a host can be exposed with.
@@ -55,6 +56,7 @@ type Config struct {
 	Metrics           Metrics     `json:"metrics"`
 	Prometheus        Prometheus  `json:"prometheus"`
 	Recording         Recording   `json:"recording"`
+	Verifier          Verifier    `json:"verifier"`
 	// Environments are the names of the environments, in the order an API is
 	// promoted through them. Without any, the Gateways belong to none.
 	Environments   []string       `json:"environments"`
@@ -143,6 +145,14 @@ type Recording struct {
 
 // Enabled tells whether calls can be recorded.
 func (r Recording) Enabled() bool { return r.ListenAddress != "" }
+
+// Verifier says where the Gateways of the driver envoy-gateway ask whether a Key
+// is valid. The chart installs it, and writes this, when a class uses that driver.
+type Verifier struct {
+	// Service is the name of its Service, in the namespace of Varco.
+	Service string `json:"service"`
+	Port    int    `json:"port"`
+}
 
 // Prometheus locates the Prometheus that scrapes the Gateways, for the traffic of
 // the APIs. It is optional: nothing else needs it.
@@ -272,6 +282,15 @@ func load(path, namespaceFile string) (*Config, error) {
 		c.BackendNamespaces = []string{c.Namespace}
 	}
 	return &c, nil
+}
+
+// InClusterNamespace is the namespace of the pod.
+func InClusterNamespace() (string, error) {
+	data, err := os.ReadFile(serviceAccountNamespaceFile)
+	if err != nil {
+		return "", fmt.Errorf("find the namespace of the pod: %w", err)
+	}
+	return strings.TrimSpace(string(data)), nil
 }
 
 // decodeStrict decodes a single YAML document, rejecting duplicate keys and

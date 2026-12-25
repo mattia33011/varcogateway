@@ -99,7 +99,7 @@ func listenerSetVerdict(ls *gatewayv1.ListenerSet, secret string) (refusal *outc
 		if c, ok := listener.is(string(gatewayv1.ListenerEntryConditionResolvedRefs), metav1.ConditionFalse); ok &&
 			gatewayv1.ListenerConditionReason(c.Reason) == gatewayv1.ListenerReasonInvalidCertificateRef {
 			return refuse(listener.rejected(c, v1alpha1.ReasonCertificateInvalid, fieldHost, fmt.Sprintf(
-				"The Gateway cannot use the certificate in the Secret %s of the namespace of Varco: it is missing, "+
+				"The Gateway cannot use the certificate in the Secret %s of the namespace of Varco: it is missing, expired, "+
 					"or it is not a certificate with the key that goes with it. Create or correct the Secret; "+
 					"the APIs of this host keep their routes and policies, and are ready again by themselves.", secret)))
 		}

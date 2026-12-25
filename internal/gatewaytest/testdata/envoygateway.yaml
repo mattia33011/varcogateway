@@ -1,0 +1,123 @@
+# Reduced definitions of the resources of Envoy Gateway 1.10, for the tests that
+# need the API server to hold them. The content is open: the shapes are those
+# proved on a real cluster (dev/cluster). What the real ones fill in by themselves
+# in the fields Varco writes is kept.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: securitypolicies.gateway.envoyproxy.io
+spec:
+  group: gateway.envoyproxy.io
+  names: {kind: SecurityPolicy, listKind: SecurityPolicyList, plural: securitypolicies, singular: securitypolicy}
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources: {status: {}}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+              properties:
+                extAuth:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                  properties:
+                    http:
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                      properties:
+                        backendRefs:
+                          type: array
+                          items:
+                            type: object
+                            x-kubernetes-preserve-unknown-fields: true
+                            properties:
+                              group: {type: string, default: ""}
+                              kind: {type: string, default: Service}
+                              weight: {type: integer, format: int32, default: 1}
+            status: {type: object, x-kubernetes-preserve-unknown-fields: true}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: backendtrafficpolicies.gateway.envoyproxy.io
+spec:
+  group: gateway.envoyproxy.io
+  names: {kind: BackendTrafficPolicy, listKind: BackendTrafficPolicyList, plural: backendtrafficpolicies, singular: backendtrafficpolicy}
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources: {status: {}}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec: {type: object, x-kubernetes-preserve-unknown-fields: true}
+            status: {type: object, x-kubernetes-preserve-unknown-fields: true}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: backends.gateway.envoyproxy.io
+spec:
+  group: gateway.envoyproxy.io
+  names: {kind: Backend, listKind: BackendList, plural: backends, singular: backend}
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources: {status: {}}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec: {type: object, x-kubernetes-preserve-unknown-fields: true}
+            status: {type: object, x-kubernetes-preserve-unknown-fields: true}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: clienttrafficpolicies.gateway.envoyproxy.io
+spec:
+  group: gateway.envoyproxy.io
+  names: {kind: ClientTrafficPolicy, listKind: ClientTrafficPolicyList, plural: clienttrafficpolicies, singular: clienttrafficpolicy}
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources: {status: {}}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec: {type: object, x-kubernetes-preserve-unknown-fields: true}
+            status: {type: object, x-kubernetes-preserve-unknown-fields: true}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: envoypatchpolicies.gateway.envoyproxy.io
+spec:
+  group: gateway.envoyproxy.io
+  names: {kind: EnvoyPatchPolicy, listKind: EnvoyPatchPolicyList, plural: envoypatchpolicies, singular: envoypatchpolicy}
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources: {status: {}}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec: {type: object, x-kubernetes-preserve-unknown-fields: true}
+            status: {type: object, x-kubernetes-preserve-unknown-fields: true}

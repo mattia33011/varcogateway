@@ -67,7 +67,7 @@ func (e *e2e) awaitRequest(i *instance, id string, want httpapi.RequestState) ht
 // and the Gateway: what the person sees, the request, the approval that the
 // controller applies, the Key (shown once) that opens the API, the limit of
 // Keys, a rotation and an API that is withdrawn while a request waits.
-func TestAccessRequestsOnAgentgateway(t *testing.T) {
+func TestAccessRequestsOnAGateway(t *testing.T) {
 	e := newE2E(t)
 	e.eventually("the Gateway to be available", func() (bool, string) {
 		res := e.i.request("GET", "http://"+e.i.address+"/api/v1/gateways", "")

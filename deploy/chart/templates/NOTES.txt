@@ -30,13 +30,20 @@ Next steps
    adapt the examples in deploy/chart/examples (see "People" in the README).
 
 4. Prerequisites that the chart does not install: Gateway API (standard channel,
-   1.5 or later) and, for protected APIs, agentgateway. Every Gateway in
-   config.gatewayClasses must let the namespace {{ .Release.Namespace }} attach
-   ListenerSets (spec.allowedListeners).
+   1.5 or later) and, for protected APIs, agentgateway or Envoy Gateway. Every
+   Gateway in config.gatewayClasses must let the namespace {{ .Release.Namespace }}
+   attach ListenerSets (spec.allowedListeners).
 
 5. Before uninstalling, delete every Api while Varco runs: the CRDs, the PVC and
    what Varco generated stay, and without Varco nothing is revoked or changed.
    See the README of the chart.
+{{- if include "varco.usesVerifier" . }}
+
+6. The Gateways of Envoy Gateway check the Keys through the verifier, and refuse
+   every request to a protected API while none of its pods is ready:
+
+     kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "varco.verifierName" . }}
+{{- end }}
 {{- if not .Values.config.gatewayClasses }}
 
 Warning: config.gatewayClasses is empty, so no API can be exposed yet.

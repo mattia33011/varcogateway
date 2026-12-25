@@ -38,9 +38,6 @@
 package agentgateway
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -52,6 +49,7 @@ import (
 
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/driver"
+	"github.com/mattia33011/varcogateway/internal/driver/keysmap"
 )
 
 const (
@@ -66,7 +64,7 @@ const (
 	// KeysLabel is the label that tells a policy which ConfigMaps hold its Keys.
 	// Its value is never the same for two routes, and never the NoKeys value
 	// of the policies that must select nothing.
-	KeysLabel = "varcogateway.dev/keys"
+	KeysLabel = keysmap.Label
 	// NoKeys is the value of KeysLabel that Varco gives to no ConfigMap.
 	NoKeys = "none"
 
@@ -80,7 +78,7 @@ var PolicyGVK = schema.GroupVersionKind{Group: Group, Version: "v1alpha1", Kind:
 var BackendGVK = schema.GroupVersionKind{Group: Group, Version: "v1alpha1", Kind: BackendKind}
 
 // ConfigMapGVK is the kind of the ConfigMaps that hold the Keys.
-var ConfigMapGVK = schema.GroupVersionKind{Version: "v1", Kind: "ConfigMap"}
+var ConfigMapGVK = keysmap.GVK
 
 type agentgateway struct{}
 
@@ -139,17 +137,10 @@ func CORSName(route string) string { return route + "-cors" }
 func BackendName(route string) string { return route + "-backend" }
 
 // KeysName is the name of the ConfigMap with the Keys of a route.
-func KeysName(route string) string { return route + "-keys" }
+func KeysName(route string) string { return keysmap.Name(route) }
 
 // ReservationName is the name of the reservation of a ListenerSet.
 func ReservationName(listenerSet string) string { return listenerSet + "-deny" }
-
-// keysSelector is the value of KeysLabel for the Keys of a route. Label values
-// are at most 63 characters, shorter than a route name can be.
-func keysSelector(namespace, route string) string {
-	digest := sha256.Sum256([]byte(namespace + "/" + route))
-	return hex.EncodeToString(digest[:])[:40]
-}
 
 // Reservation is a policy on the ListenerSet of the host that selects no Key:
 // in Strict mode, whatever reaches the listener without a policy of its own is
@@ -224,11 +215,11 @@ func protect(api driver.API, namespace, name string, others []driver.Resource) (
 			[]driver.Resource{{Object: policy(namespace, name, "HTTPRoute", api.Route, "Permissive", NoKeys)}}, others...,
 		)}, nil
 	}
-	keys := keysMap(namespace, api.Route, api.Keys)
+	keys := keysmap.Build(namespace, api.Route, api.Keys)
 	return driver.Output{Resources: append([]driver.Resource{
 		{Object: keys},
 		{
-			Object:     policy(namespace, name, "HTTPRoute", api.Route, "Strict", keysSelector(namespace, api.Route)),
+			Object:     policy(namespace, name, "HTTPRoute", api.Route, "Strict", keysmap.Selector(namespace, api.Route)),
 			References: []driver.Reference{{GroupKind: ConfigMapGVK.GroupKind(), Name: keys.GetName()}},
 		},
 	}, others...)}, nil
@@ -318,55 +309,6 @@ func texts[S ~string](values []S) []any {
 	return out
 }
 
-// keyEntry is the value of an entry of the ConfigMap, as agentgateway reads it:
-// the hash alone, never the value of the Key.
-type keyEntry struct {
-	KeyHash  string            `json:"keyHash"`
-	Metadata map[string]string `json:"metadata"`
-}
-
-// keysMap holds an entry per Key. A hash given twice makes agentgateway behave
-// in an undefined way, so only the first Key with it, in name order, is kept.
-func keysMap(namespace, route string, keys []driver.Key) *unstructured.Unstructured {
-	sorted := slices.SortedFunc(slices.Values(keys), func(a, b driver.Key) int {
-		return strings.Compare(a.Name, b.Name)
-	})
-	data := map[string]any{}
-	seen := map[string]bool{}
-	for _, key := range sorted {
-		if seen[key.Hash] || !validHash(key.Hash) {
-			continue
-		}
-		seen[key.Hash] = true
-		// The name of an entry is free, and a Key has a unique name.
-		value, err := json.Marshal(keyEntry{KeyHash: key.Hash, Metadata: map[string]string{"consumer": key.Consumer}})
-		if err != nil {
-			continue // a struct of strings always marshals
-		}
-		data[key.Name] = string(value)
-	}
-	return &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": "v1", "kind": "ConfigMap",
-		"metadata": map[string]any{
-			"name": KeysName(route), "namespace": namespace,
-			"labels": map[string]any{KeysLabel: keysSelector(namespace, route)},
-		},
-		"data": data,
-	}}
-}
-
-// validHash tells whether a hash is in the form agentgateway accepts. It also
-// keeps a plain value of a Key from ever being written: only a digest has this
-// form.
-func validHash(hash string) bool {
-	digits, ok := strings.CutPrefix(hash, "sha256:")
-	if !ok || len(digits) != 64 {
-		return false
-	}
-	_, err := hex.DecodeString(digits)
-	return err == nil && digits == strings.ToLower(digits)
-}
-
 // policy builds the authentication policy of a target. Every field is stated,
 // including those the server would default, so that what is read back compares
 // equal.
@@ -394,7 +336,7 @@ func (a agentgateway) Enforced(host driver.Host, route string, existing []*unstr
 	if len(a.Conflicts(driver.API{Host: host, Route: route}, existing)) > 0 {
 		return false
 	}
-	want := policy(host.Namespace, PolicyName(route), "HTTPRoute", route, "Strict", keysSelector(host.Namespace, route))
+	want := policy(host.Namespace, PolicyName(route), "HTTPRoute", route, "Strict", keysmap.Selector(host.Namespace, route))
 	for _, found := range existing {
 		if found.GroupVersionKind() != PolicyGVK || found.GetNamespace() != host.Namespace || found.GetName() != want.GetName() {
 			continue

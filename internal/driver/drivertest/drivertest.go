@@ -45,7 +45,7 @@ func Keys() []driver.Key {
 
 func api(protection v1alpha1.Protection, keys []driver.Key) driver.API {
 	return driver.API{
-		Host: Host(), Name: "orders", Route: "varco-orders", Protection: protection, Keys: keys,
+		Host: Host(), Name: "orders", UID: "0b6f1c1e-7f0a-4a52-9d4e-6f1f4c8f3a11", Route: "varco-orders", Protection: protection, Keys: keys,
 	}
 }
 
@@ -264,6 +264,41 @@ func Run(t *testing.T, d driver.Driver, rivals ...Rival) {
 		}
 	})
 
+	t.Run("a gate is complete, closes only Protected APIs and does not follow the Keys", func(t *testing.T) {
+		for _, a := range apis() {
+			out, err := d.Generate(a)
+			if err != nil || out.Gate == nil {
+				continue
+			}
+			g := out.Gate
+			if a.Protection == v1alpha1.ProtectionPublic {
+				t.Fatalf("a Public API has a gate: %+v", g)
+			}
+			if g.Header == "" || len(g.Value) < 32 || g.Refusal.Name == "" || g.Refusal.Port == nil || !strings.HasPrefix(g.RefusalPath, "/") {
+				t.Errorf("the gate is not complete: %+v", g)
+			}
+			if !slices.ContainsFunc(g.Remove, func(h string) bool { return strings.EqualFold(h, g.Header) }) {
+				t.Error("the backend is told what opens the gate")
+			}
+			if c.UndecidedStatus == 0 {
+				t.Error("a driver with a gate says how it answers when it cannot check a Key")
+			}
+			a.Keys = nil
+			if none, err := d.Generate(a); err != nil || !equality.Semantic.DeepEqual(none.Gate, g) {
+				t.Errorf("the gate changes with the Keys: %+v, %v", none.Gate, err)
+			}
+			// Neither the name of an API nor that of its route tells the value.
+			a.UID = "another"
+			if other, err := d.Generate(a); err != nil || other.Gate == nil || other.Gate.Value == g.Value {
+				t.Errorf("an API made again with the same name has the same gate: %+v, %v", other.Gate, err)
+			}
+			a.UID = ""
+			if out, err := d.Generate(a); err == nil {
+				t.Errorf("a gate that can be guessed was generated: %+v", out.Gate)
+			}
+		}
+	})
+
 	t.Run("no resource holds the value of a Key", func(t *testing.T) {
 		for _, a := range apis() {
 			out, err := d.Generate(a)
@@ -281,8 +316,16 @@ func Run(t *testing.T, d driver.Driver, rivals ...Rival) {
 		if len(kinds) == 0 {
 			t.Skip("it generates nothing")
 		}
+		// The external backend of a route opens nothing by itself, and there are
+		// implementations that judge it only once the route uses it.
+		backends := map[string]bool{}
+		for _, a := range apis() {
+			if out, err := d.Generate(a); err == nil && out.BackendRef != nil && out.BackendRef.Kind != nil {
+				backends[string(*out.BackendRef.Kind)] = true
+			}
+		}
 		for _, kind := range kinds {
-			if kind.Kind == "ConfigMap" {
+			if kind.Kind == "ConfigMap" || backends[kind.Kind] {
 				continue
 			}
 			empty := &unstructured.Unstructured{}

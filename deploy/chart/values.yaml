@@ -112,6 +112,17 @@ recording:
   # The domain of the cluster, for the address the Gateways send to.
   clusterDomain: cluster.local
 
+# The verifier, installed only when a class of config.gatewayClasses uses the
+# driver envoy-gateway: those Gateways ask it whether a Key is valid at every
+# request to a Protected API, and refuse everything while no replica answers.
+verifier:
+  replicas: 2
+  port: 9090
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+
 # The dashboard (dashboards/varco.json) in a ConfigMap, for the sidecar of
 # Grafana: labels is what it looks for.
 grafana:

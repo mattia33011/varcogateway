@@ -35,3 +35,10 @@ Aggiornamento 2026-12-11, dopo la prova sul cluster delle policy altrui ([ricerc
 - Un selettore di Gateway che non corrisponde alle etichette non ha effetto, ma Varco non legge le etichette del Gateway né ne vede le modifiche (i permessi sono `get` per nome): resta un falso positivo voluto.
 - Il nucleo toglie la rotta anche da una **guardia**, un secondo controller con coda propria che, a ogni evento su una risorsa rivale, legge dalle osservazioni (nessuna richiesta al cluster) e cancella la rotta delle API non Pubbliche per cui `Conflicts` riporta qualcosa. Non scrive altro: lo stato lo scrive il ciclo dell'API, che trova la rotta già tolta. Prima la rotta aspettava il ciclo, che è seriale e può durare secondi sotto carico.
 - `Capabilities.RefusalBody` è il corpo del 401 del Gateway: la prova senza Chiave non prende per rifiuto un 401 con un altro corpo (un backend che risponde 401 da sé, dietro una rotta aperta). Un backend che risponde esattamente quel testo non si distingue.
+
+Aggiornamento 2026-12-25, dopo il driver `envoy-gateway`:
+
+- Il passaggio in chiaro alla creazione della Chiave, previsto il 2026-12-05, non si fa: le Chiavi le controlla il Verificatore ([ADR 0007](0007-verificatore-per-envoy-gateway.md)).
+- `Output.Gate` chiude la rotta da sé, per un'implementazione in cui la policy e la rotta raggiungono il proxy per vie diverse. Il nucleo ne fa due regole: una con l'header del cancello e il Backend, l'altra senza, verso chi rifiuta. Il contratto controlla che un'API Pubblica non l'abbia, che sia completo, che non segua le Chiavi e che il valore non si ricavi dai nomi.
+- `Capabilities.UndecidedStatus` è lo stato con cui il Gateway rifiuta tutti quando non può controllare una Chiave: la prova senza Chiave lo legge come "in attesa", non come una rotta aperta, e la rotta resta.
+- `Status.Hint` dice che cosa fare di una risorsa in attesa, quando non basta aspettare.

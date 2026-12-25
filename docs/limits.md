@@ -164,7 +164,7 @@ the counter refills. The Gateway checks the Key first: a request without a valid
 limit is spent, and does not use it up, so the check without a key that Varco makes is never answered 429 (and if
 a Gateway did, with its own body, Varco waits and tries again; a 429 with another body is taken as a route
 that is open to a backend). A policy of others that only sets a rate limit is not a conflict. Measured on k3d
-with agentgateway 1.8.1, one proxy replica (`dev/cluster/e2e.sh`, `TestRateLimitOnAgentgateway`): with 5 per
+with agentgateway 1.8.1, one proxy replica (`dev/cluster/e2e.sh`, `TestRateLimitOnAGateway`): with 5 per
 second, 12 requests in 23 ms with a Key were answered 200 five times and then 429 seven times, and one
 request every 330 ms (3 per second) was answered 200 12 times out of 12; 30 requests without a Key while the
 counter was empty were all 401, and 40 of them did not take anything from the next 5; with 3 per minute a Public
@@ -208,18 +208,18 @@ API is ready and refuses a request without a Key with 401 whatever the host does
 before it connects), and a request with a Key gets a 503 from the Gateway when the host does not resolve
 or does not accept the connection; the panel says "Varco does not check external hosts" and no probe is
 made. Measured on k3d with agentgateway 1.8.1
-(`TestExternalBackendsOnAgentgateway`, a Service of another namespace by its DNS name as the host): 401 without
+(`TestExternalBackendsOnAGateway`, a Service of another namespace by its DNS name as the host): 401 without
 a Key, 200 from the host with one; Service to host and back with requests every 5 ms, 1,458 and 1,959 requests
 without a Key all 401, 1,457 and 1,952 with a Key all 200, no 5xx; a revoked Key 401; TLS on to a host that
 speaks plain HTTP 503 `upstream connection failed` (so TLS is attempted); a name that does not resolve 503
 `dns resolution failed`, with the API ready; withdraw and delete leave no backend. TLS to a real HTTPS host
-was tried once by hand (200); not in the automated test, which needs no internet. Not tried: Envoy Gateway,
+was tried once by hand (200); not in the automated test, which needs no internet. Not tried:
 several proxy replicas, a host that is slow or resets connections.
 
 ## HTTPS
 
 Served as in [HTTPS hosts](../README.md#https-hosts). Tried on k3d with agentgateway 1.8.1
-(`TestHTTPSOnAgentgateway`, certificates made by the test): a Protected and a Public API on an HTTPS host were
+(`TestHTTPSOnAGateway`, certificates made by the test): a Protected and a Public API on an HTTPS host were
 `Ready` 15 to 19 seconds after the deploy; over TLS a request without a Key got 401 and one with a Key 200, and
 the same host on port 80 got 404. With the interval at 10 seconds (the least allowed), after the Secret was
 swapped for an expired certificate, one for another name, one of an unknown authority, an unreadable one, and
@@ -232,13 +232,43 @@ were `Ready` again after 3 to 12 seconds, with no deploy (the generation and the
 unchanged). The numbers depend on the interval and on where the checks fall in it: with the default of 60
 seconds expect up to about a minute. Not tried: several proxy
 replicas, a wildcard certificate, ports other than 443, HTTP/2, a certificate rotated while many requests
-are made, cert-manager itself, a real public authority, Envoy Gateway. A change in the configuration that
+are made, cert-manager itself, a real public authority. A change in the configuration that
 moves a host from HTTP to HTTPS, or to another Secret, is written to the `ListenerSet` in place (the route, the
 policy and the reservation stay); the in-place move of a host with deployed APIs was proved in the unit tests,
 not on a cluster. One replica only.
 
+## Envoy Gateway
+
+The sections above were tried with agentgateway; this one says what is different with the driver `envoy-gateway`. Tried on
+k3d with Envoy Gateway 1.10.1 (`IMPLEMENTATION=envoy-gateway dev/cluster/e2e.sh`; facts and causes in
+[the research](research/envoy-gateway.md#10-provato-sul-cluster), in Italian).
+
+- **Protected APIs depend on the verifier**, the service of Varco that Envoy asks at every request
+  ([why](adr/0007-verificatore-per-envoy-gateway.md), in Italian). A rolling restart was not seen by
+  5,952 requests. With one of its two replicas killed, calls got 503 for about 2 seconds in one trial, and nothing was seen
+  in another. With none ready every call gets a 500 or a 503, with a valid Key too, and the panel says so; a valid Key was
+  let in 4 seconds after they came back, with nothing to do. The panel can be down meanwhile. Each request costs one more call inside the cluster: its latency was not measured.
+- **Keys travel in clear from the proxy to the verifier**, inside the cluster, over HTTP.
+- **A deploy can refuse one request with a 500 or 503 on a connection that was already open**, even with a valid Key.
+  Envoy replaces its listener at such a deploy. Measured: 1 or 2 requests out of 6,000 to 11,000 at each of 8 changes of
+  address, and never a request without a Key let through. It is what staying closed costs: before, a connection opened earlier
+  could reach a new Protected API without a Key, so the route now opens only for a request that the verifier has checked.
+- **The route holds the value that opens it.** Who can read the `HTTPRoute`s of the namespace of Varco can learn it. Envoy
+  asks for a Key all the same, except on a connection left from before a deploy.
+- **A certificate that is expired is not served at all**: a client that does not verify cannot connect either.
+- **Replicas of the proxy are not counted**: they live in another namespace, so the panel shows only that the rate limit is
+  per replica.
+- **No recording of calls and no traffic** in the panel.
+- **Policies of others.** Three are conflicts: a `SecurityPolicy` on the route or the `ListenerSet` that takes the place of
+  the one of Varco, a `ClientTrafficPolicy` that writes the `Authorization` header before it is read, and every
+  `EnvoyPatchPolicy` on the Gateway or its class. `EnvoyProxy.spec.filterOrder` and extension policies are not checked. A
+  new one is in effect until the route is taken away: with a policy that writes a valid Key into every request, 1 request
+  without a Key got 200 in one trial out of two. Who can write such a policy already has a Key.
+- External backends need `extensionApis.enableBackend` in the configuration of Envoy Gateway.
+  From a Service to an external host and back, 2,461 requests without a Key were all 401 and 2,432 with one all 200.
+
 ## What was checked
 
 What was checked, and what was not: see [Install on k3d](install-k3d.md). Not tried: a production OIDC
-provider (only Dex), Gateway implementations other than agentgateway, other Kubernetes versions,
+provider (only Dex), Gateway implementations other than agentgateway and Envoy Gateway, other Kubernetes versions,
 several Gateways, HTTPS beyond what the list above says.

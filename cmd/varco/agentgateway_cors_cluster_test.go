@@ -19,13 +19,13 @@ import (
 // A Protected API with CORS settings: the Gateway answers the preflight without
 // a Key, and still asks for one for the request itself, whose answer the page can
 // read even when it is a refusal.
-func TestCORSOnAgentgateway(t *testing.T) {
+func TestCORSOnAGateway(t *testing.T) {
 	e := newE2E(t)
 	e.eventually("the Gateway to be available", func() (bool, string) {
 		res := e.i.request("GET", "http://"+e.i.address+"/api/v1/gateways", "")
 		return res.status == http.StatusOK && strings.Contains(res.body, `"cors":true`), fmt.Sprintf("%d %.200s", res.status, res.body)
 	})
-	before := e.inventory()
+	before := e.settled()
 	const name, path, origin = "browsed", "/browsed", "https://app.example.com"
 
 	send := func(method, from string, headers map[string]string) (int, http.Header) {

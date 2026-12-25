@@ -6,12 +6,17 @@
 #   HTTP_PORT        port on 127.0.0.1 that the load balancer publishes for the port 80
 #   KUBECONFIG_FILE  where the kubeconfig of the cluster is written
 #   WITH_DEX         0 leaves out Dex
+#   IMPLEMENTATION   agentgateway, or envoy-gateway
 set -euo pipefail
 
 CLUSTER=${CLUSTER:-varco}
 K3S_IMAGE=rancher/k3s:v1.35.5-k3s1
 GATEWAY_API_VERSION=v1.6.1
 AGENTGATEWAY_VERSION=v1.8.1
+ENVOY_GATEWAY_VERSION=v1.10.1
+# What implements the Gateway of the cluster.
+IMPLEMENTATION=${IMPLEMENTATION:-agentgateway}
+[[ $IMPLEMENTATION == agentgateway || $IMPLEMENTATION == envoy-gateway ]] || { echo "unknown IMPLEMENTATION: $IMPLEMENTATION" >&2; exit 1; }
 HTTP_PORT=${HTTP_PORT:-18080}
 
 DIR=$(cd "$(dirname "$0")" && pwd)
@@ -36,12 +41,23 @@ fi
 kubectl apply --server-side -f \
   "https://github.com/kubernetes-sigs/gateway-api/releases/download/${GATEWAY_API_VERSION}/standard-install.yaml"
 
-helm upgrade --install agentgateway-crds oci://cr.agentgateway.dev/charts/agentgateway-crds \
-  --version "$AGENTGATEWAY_VERSION" -n agentgateway-system --create-namespace --wait
-helm upgrade --install agentgateway oci://cr.agentgateway.dev/charts/agentgateway \
-  --version "$AGENTGATEWAY_VERSION" -n agentgateway-system --wait --timeout 10m
-
-kubectl apply -f "$DIR/manifests.yaml"
+if [[ $IMPLEMENTATION == envoy-gateway ]]; then
+  # Its own definitions alone: those of the Gateway API are the ones above.
+  helm template eg-crds oci://docker.io/envoyproxy/gateway-crds-helm --version "$ENVOY_GATEWAY_VERSION" \
+    --set crds.gatewayAPI.enabled=false --set crds.envoyGateway.enabled=true | kubectl apply --server-side -f -
+  # Without enableBackend no API can have a backend outside the cluster.
+  helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm --version "$ENVOY_GATEWAY_VERSION" \
+    -n envoy-gateway-system --create-namespace --skip-crds \
+    --set config.envoyGateway.extensionApis.enableBackend=true --wait --timeout 10m
+  kubectl apply -f "$DIR/envoy-gateway.yaml"
+  sed 's/gatewayClassName: agentgateway/gatewayClassName: envoy/' "$DIR/manifests.yaml" | kubectl apply -f -
+else
+  helm upgrade --install agentgateway-crds oci://cr.agentgateway.dev/charts/agentgateway-crds \
+    --version "$AGENTGATEWAY_VERSION" -n agentgateway-system --create-namespace --wait
+  helm upgrade --install agentgateway oci://cr.agentgateway.dev/charts/agentgateway \
+    --version "$AGENTGATEWAY_VERSION" -n agentgateway-system --wait --timeout 10m
+  kubectl apply -f "$DIR/manifests.yaml" -f "$DIR/agentgateway.yaml"
+fi
 # The resources of Varco, as the chart will install them.
 kubectl apply --server-side -f "$DIR/../../deploy/chart/templates/crds/"
 kubectl wait --for=condition=Established --timeout=60s crd/apis.varcogateway.dev
@@ -71,5 +87,7 @@ fi
 kubectl -n apim rollout status deployment/echo --timeout=300s
 kubectl -n outside rollout status deployment/echo --timeout=300s
 kubectl -n apim wait gateway/varco --for=condition=Programmed --timeout=300s
-kubectl -n apim rollout status deployment/varco --timeout=300s
+if [[ $IMPLEMENTATION == agentgateway ]]; then
+  kubectl -n apim rollout status deployment/varco --timeout=300s
+fi
 echo "ready: run $DIR/check.sh"

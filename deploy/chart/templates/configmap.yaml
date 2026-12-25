@@ -24,3 +24,8 @@ data:
       listenAddress: ":{{ .Values.recording.port }}"
       url: http://{{ include "varco.recordingName" . }}.{{ .Release.Namespace }}.svc.{{ .Values.recording.clusterDomain }}:{{ .Values.recording.port }}
     {{- end }}
+    {{- if include "varco.usesVerifier" . }}
+    verifier:
+      service: {{ include "varco.verifierName" . }}
+      port: {{ .Values.verifier.port }}
+    {{- end }}

@@ -330,7 +330,7 @@ func (r *reconciler) holdPrevious(ctx context.Context, api *v1alpha1.Api, p prio
 		return false, err
 	}
 	output, err := d.Generate(driver.API{
-		Host: host, Name: api.Name, Route: p.route.Name, Labels: managed(nil), Protection: v1alpha1.ProtectionProtected, Keys: keys,
+		Host: host, Name: api.Name, UID: string(api.UID), Route: p.route.Name, Labels: managed(nil), Protection: v1alpha1.ProtectionProtected, Keys: keys,
 	})
 	if err != nil {
 		return false, nil //nolint:nilerr // the driver does not generate what is there: nothing is brought up to date

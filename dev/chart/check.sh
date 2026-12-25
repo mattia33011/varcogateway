@@ -93,6 +93,22 @@ writes=$(awk -v RS='---' '/kind: Role\n/ && /app.kubernetes.io\/name: varco/ && 
 [[ $writes == $' verbs: [create]\n verbs: [get, update, delete]' ]] || fail "recording: other writes outside the release namespace: $writes"
 grep -q '^      - varco-recording-apim-public$' "$OUT/recording.yaml" || fail "recording: the policy is not named"
 
+echo "== the verifier"
+for r in minimal storage full recording environments; do
+  ! grep -q 'verifier' <(grep -v '^ *#' "$OUT/$r.yaml") || fail "$r: a verifier that nobody asked for"
+done
+v=$OUT/envoy-gateway.yaml
+render -f "$CI/envoy-gateway.yaml" --show-only templates/verifier.yaml >"$OUT/verifier.txt"
+[[ $(grep -c '^kind: ' "$OUT/verifier.txt") -eq 6 ]] || fail "envoy-gateway: not the six resources of the verifier"
+grep -q '^      service: varco-verifier$' "$v" && grep -q '^      port: 9090$' "$v" || fail "envoy-gateway: Varco does not know the verifier"
+grep -q '^  replicas: 2$' "$OUT/verifier.txt" && grep -q 'maxUnavailable: 0' "$OUT/verifier.txt" || fail "envoy-gateway: the verifier can be without replicas"
+[[ $(grep -Ec 'verbs:' "$OUT/verifier.txt") -eq 1 ]] && grep -q 'verbs: \[get, list, watch\]' "$OUT/verifier.txt" || fail "envoy-gateway: the verifier may do more than read"
+grep -q 'readOnlyRootFilesystem: true' "$OUT/verifier.txt" || fail "envoy-gateway: the verifier can write its file system"
+# The Service of the panel must not send anybody to the verifier.
+grep -q 'app.kubernetes.io/name: varco$' <(render -f "$CI/envoy-gateway.yaml" --show-only templates/service.yaml) &&
+  ! grep -q 'app.kubernetes.io/name: varco$' "$OUT/verifier.txt" || fail "envoy-gateway: the Service of the panel selects the verifier"
+! grep -q '^kind: PodDisruptionBudget$' <(render -f "$CI/envoy-gateway.yaml" --set verifier.replicas=1) || fail "one replica that cannot be evicted"
+
 echo "== a change of the configuration restarts the pod"
 a=$(render -f "$CI/minimal.yaml" | grep 'checksum/config')
 b=$(render -f "$CI/minimal.yaml" --set config.history.retentionDays=10 | grep 'checksum/config')
@@ -127,6 +143,10 @@ refused "a size that is not a size" "size" --set persistence.size=big
 refused "a driver that does not exist" "driver" --set-json 'config.gatewayClasses=[{"name":"x","driver":"nginx"}]'
 refused "an agentgateway Gateway without a probe address" "probeAddress" \
   --set-json 'config.gatewayClasses=[{"name":"x","driver":"agentgateway","gateways":[{"namespace":"a","name":"b"}]}]'
+refused "an Envoy Gateway without a probe address" "probeAddress" \
+  --set-json 'config.gatewayClasses=[{"name":"x","driver":"envoy-gateway","gateways":[{"namespace":"a","name":"b"}]}]'
+refused "a verifier in config" "verifier" --set config.verifier.service=x
+refused "a verifier without replicas" "replicas" --set verifier.replicas=0
 refused "an HTTPS host without a certificate" "certificateSecret" \
   --set-json 'config.gatewayClasses=[{"name":"x","driver":"core","gateways":[{"namespace":"a","name":"b","hosts":[{"name":"h.example.com","protocol":"HTTPS"}]}]}]'
 refused "a protocol that does not exist" "protocol" \
