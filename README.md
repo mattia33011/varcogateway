@@ -1,5 +1,10 @@
 # Varco
 
+![A call with a Key goes through the gate of Varco and the Backend answers 200. A call without a Key is turned back with a 401.](docs/design/logo/varco-gate.svg)
+
+**Put a Key on your Kubernetes APIs.** [Website](https://mattia33011.github.io/varcogateway/) ·
+[Documentation](https://mattia33011.github.io/varcogateway/docs/introduction/)
+
 Varco is a panel and a controller that manage APIs, Backends, Consumers and Keys on the Kubernetes
 [Gateway API](https://gateway-api.sigs.k8s.io/), and protect APIs with Keys. You describe an API in the
 panel (an address, a Backend, public or protected), deploy it, and Varco creates the routes and the policies
