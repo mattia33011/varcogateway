@@ -17,8 +17,8 @@ export const groups = [
       },
       {
         slug: "requirements", file: "README.md", section: "Requirements",
-        head: "Requirements: Kubernetes, Gateway API, agentgateway",
-        description: "What Varco needs: Kubernetes 1.30 or later, the Gateway API CRDs with ListenerSet, agentgateway and an OIDC provider, with the versions that were tested.",
+        head: "Requirements: Kubernetes and a Gateway",
+        description: "What Varco needs: Kubernetes 1.30 or later, the Gateway API CRDs with ListenerSet, agentgateway or Envoy Gateway, and an OIDC provider, with the versions that were tested.",
       },
       {
         slug: "install", file: "README.md", section: "Install",
