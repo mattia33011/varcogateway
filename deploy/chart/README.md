@@ -8,9 +8,9 @@ Prerequisites, which the chart does not install:
 
 - Kubernetes 1.30 or later (tried on 1.35).
 - Gateway API 1.5 or later, standard channel (it has `ListenerSet`).
-- agentgateway, for the driver `agentgateway` (protected APIs). The driver `core`
-  does without it, but the controller still watches its policies when the cluster
-  serves them.
+- agentgateway, for the driver `agentgateway`, or Envoy Gateway, for the driver
+  `envoy-gateway` (protected APIs). The driver `core` does without them, but the
+  controller still watches their policies when the cluster serves them.
 - A `GatewayClass` and a `Gateway` for each entry of `config.gatewayClasses`; the
   Gateway must let the namespace of the release attach `ListenerSet`s
   (`spec.allowedListeners`).
@@ -111,6 +111,9 @@ APIs that a Developer sees is kept for `config.permissions.listCacheSeconds`.
 | `recording.enabled` | `false` | Lets who may change an API record its calls. See [Recording of calls](#recording-of-calls). |
 | `recording.port` | `4318` | The port, and that of the Service `<name>-recording`. Not the port of the panel or of the metrics. |
 | `recording.clusterDomain` | `cluster.local` | Only for a cluster with another domain. |
+| `verifier.replicas` | `2` | Replicas of the [verifier](#verifier), which is there only with the driver `envoy-gateway`. |
+| `verifier.port` | `9090` | Its port, and that of the Service `<name>-verifier`. |
+| `verifier.resources` | requests 25m CPU, 32Mi | No limits by default. |
 | `grafana.dashboard.enabled` | `false` | The dashboard in a ConfigMap, for the sidecar of Grafana. |
 | `grafana.dashboard.labels` | `grafana_dashboard: "1"` | The labels that the sidecar looks for. |
 | `image.repository` | `ghcr.io/mattia33011/varco` | A default: the one the release publishes. Override it for another registry. |
@@ -159,6 +162,7 @@ Role `<name>` in the **release namespace**:
 | `accessrequests`: get, list, watch, create, update, delete; `accessrequests/status`: get, update | The panel creates and decides the requests; the controller applies the decision, closes a request whose API is gone and deletes the decided ones after `config.requests.retentionDays`. |
 | `httproutes`, `listenersets` (Gateway API): get, list, watch, create, update, delete | What the controller generates for an Api (#6, #7). No `patch`: they carry no finalizer. |
 | `agentgatewaypolicies`, `agentgatewaybackends` (agentgateway.dev): get, list, watch, create, update, patch, delete | Policies of the driver, and the backend of a route to an external host; they carry a finalizer. |
+| `securitypolicies`, `backendtrafficpolicies`, `backends` (gateway.envoyproxy.io): get, list, watch, create, update, patch, delete; `clienttrafficpolicies`, `envoypatchpolicies`: list, watch | The same for the driver `envoy-gateway`. The last two are only read, to tell whether they let requests through. |
 | `configmaps`: get, list, watch, create, update, patch, delete | The ConfigMap with the hashes of Keys of a route, with a finalizer. `resourceNames` cannot restrict `create`, so it covers every ConfigMap of the namespace. |
 | `services`: get, list | Check before a deploy and suggestions (#16, #17), when the release namespace is a backend namespace. |
 | `endpointslices` (`discovery.k8s.io`): list | Whether a backend has a ready endpoint, and how many replicas of the proxy are ready, when the release namespace is a backend or a Gateway namespace. |
@@ -166,7 +170,8 @@ Role `<name>` in the **release namespace**:
 Role `<name>` in each **Gateway namespace** (read only): `gateways`: get, named
 (`resourceNames` are the configured Gateways); `agentgatewaypolicies`: list,
 watch (policies of others that can prevail, #9; the controller does not start
-without it); `endpointslices`: list (how many replicas of the proxy are ready). In each **backend namespace**: `services`: get, list; `endpointslices`:
+without it), and the same for `securitypolicies`, `clienttrafficpolicies` and
+`envoypatchpolicies`; `endpointslices`: list (how many replicas of the proxy are ready). In each **backend namespace**: `services`: get, list; `endpointslices`:
 list; `referencegrants`: list (Varco never writes one, it tells you what to apply).
 With `recording.enabled` alone, each Gateway namespace also gets `agentgatewaypolicies`: create, and get, update,
 delete limited to the names `varco-recording-<namespace>-<gateway>`.
@@ -183,10 +188,25 @@ ClusterRole `<name>-<namespace>` (what no namespace can hold):
 
 Exceptions to the narrowest set, and why: the two cluster-wide lists (routes and
 namespaces) because the namespaces a Gateway admits are not known from `config`;
-`configmaps`, `agentgatewaypolicies` and `agentgatewaybackends` are granted whatever the driver, because
+`configmaps`, and the resources of agentgateway and of Envoy Gateway, are granted whatever the driver, because
 the controller watches the kinds of every driver compiled in when the cluster serves
 them. `apis/finalizers` is not needed: generated resources are owned without
 `blockOwnerDeletion`.
+
+## Verifier
+
+Envoy Gateway cannot check a key of which only the hash is kept, so with a class whose `driver` is `envoy-gateway` the
+chart also installs the Deployment `<name>-verifier`. Envoy asks it, at every request to a protected API, whether the
+key is valid.
+
+- **While none of its pods is ready, protected APIs refuse every request.** Hence two replicas, a rolling update that
+  never goes below them, and a PodDisruptionBudget. Public APIs do not use it.
+- It is apart from the panel: an upgrade or a stop of the panel does not touch the APIs.
+- Its ServiceAccount can only read the ConfigMaps of the release namespace, where the hashes are. It logs no request.
+- Envoy sends it the keys in plain HTTP inside the cluster. If you have NetworkPolicies, let the pods of the proxies
+  reach its port, and nothing else.
+
+[The limits in detail](../../docs/limits.md#envoy-gateway).
 
 ## Recording of calls
 

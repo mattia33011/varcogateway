@@ -316,8 +316,16 @@ func Run(t *testing.T, d driver.Driver, rivals ...Rival) {
 		if len(kinds) == 0 {
 			t.Skip("it generates nothing")
 		}
+		// The external backend of a route opens nothing by itself, and there are
+		// implementations that judge it only once the route uses it.
+		backends := map[string]bool{}
+		for _, a := range apis() {
+			if out, err := d.Generate(a); err == nil && out.BackendRef != nil && out.BackendRef.Kind != nil {
+				backends[string(*out.BackendRef.Kind)] = true
+			}
+		}
 		for _, kind := range kinds {
-			if kind.Kind == "ConfigMap" {
+			if kind.Kind == "ConfigMap" || backends[kind.Kind] {
 				continue
 			}
 			empty := &unstructured.Unstructured{}

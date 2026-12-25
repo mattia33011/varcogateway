@@ -213,7 +213,7 @@ a Key, 200 from the host with one; Service to host and back with requests every 
 without a Key all 401, 1,457 and 1,952 with a Key all 200, no 5xx; a revoked Key 401; TLS on to a host that
 speaks plain HTTP 503 `upstream connection failed` (so TLS is attempted); a name that does not resolve 503
 `dns resolution failed`, with the API ready; withdraw and delete leave no backend. TLS to a real HTTPS host
-was tried once by hand (200); not in the automated test, which needs no internet. Not tried: Envoy Gateway,
+was tried once by hand (200); not in the automated test, which needs no internet. Not tried:
 several proxy replicas, a host that is slow or resets connections.
 
 ## HTTPS
@@ -232,13 +232,40 @@ were `Ready` again after 3 to 12 seconds, with no deploy (the generation and the
 unchanged). The numbers depend on the interval and on where the checks fall in it: with the default of 60
 seconds expect up to about a minute. Not tried: several proxy
 replicas, a wildcard certificate, ports other than 443, HTTP/2, a certificate rotated while many requests
-are made, cert-manager itself, a real public authority, Envoy Gateway. A change in the configuration that
+are made, cert-manager itself, a real public authority. A change in the configuration that
 moves a host from HTTP to HTTPS, or to another Secret, is written to the `ListenerSet` in place (the route, the
 policy and the reservation stay); the in-place move of a host with deployed APIs was proved in the unit tests,
 not on a cluster. One replica only.
 
+## Envoy Gateway
+
+The sections above were tried with agentgateway; this one says what is different with the driver `envoy-gateway`. Tried on
+k3d with Envoy Gateway 1.10.1 (`IMPLEMENTATION=envoy-gateway dev/cluster/e2e.sh`; facts and causes in
+[the research](research/envoy-gateway.md#10-provato-sul-cluster), in Italian).
+
+- **Protected APIs depend on the verifier**, the service of Varco that Envoy asks at every request
+  ([why](adr/0007-verificatore-per-envoy-gateway.md), in Italian). With one of its two replicas killed, calls got 503 for
+  about 2 seconds. With none ready every call gets a 500 or a 503, with a valid Key too, and it works again by itself. The
+  panel can be down meanwhile. Each request costs one more call inside the cluster: its latency was not measured.
+- **Keys travel in clear from the proxy to the verifier**, inside the cluster, over HTTP.
+- **A deploy can refuse one request with a 500 or 503 on a connection that was already open**, even with a valid Key.
+  Envoy replaces its listener at such a deploy. Measured: 1 or 2 requests out of 6,000 to 11,000 at each of 8 changes of
+  address, and never a request without a Key let through. It is what staying closed costs: before, a connection opened earlier
+  could reach a new Protected API without a Key, so the route now opens only for a request that the verifier has checked.
+- **The route holds the value that opens it.** Who can read the `HTTPRoute`s of the namespace of Varco can learn it. Envoy
+  asks for a Key all the same, except on a connection left from before a deploy.
+- **A certificate that is expired is not served at all**: a client that does not verify cannot connect either.
+- **Replicas of the proxy are not counted**: they live in another namespace, so the panel shows only that the rate limit is
+  per replica.
+- **No recording of calls and no traffic** in the panel.
+- **Policies of others.** On the route, the `ListenerSet` or the Gateway, a `SecurityPolicy` that takes the place of the one
+  of Varco is a conflict, and so is every `EnvoyPatchPolicy` on the Gateway. `EnvoyProxy.spec.filterOrder` and extension
+  policies are not checked. The time a new one stays in effect before the route is taken away was not measured as for
+  agentgateway.
+- External backends need `extensionApis.enableBackend` in the configuration of Envoy Gateway.
+
 ## What was checked
 
 What was checked, and what was not: see [Install on k3d](install-k3d.md). Not tried: a production OIDC
-provider (only Dex), Gateway implementations other than agentgateway, other Kubernetes versions,
+provider (only Dex), Gateway implementations other than agentgateway and Envoy Gateway, other Kubernetes versions,
 several Gateways, HTTPS beyond what the list above says.

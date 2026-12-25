@@ -224,7 +224,8 @@ const (
 	// one of an older generation.
 	PhasePending Phase = "pending"
 	// PhaseAccepted is a resource the implementation accepted as it is now and
-	// that takes effect on its target.
+	// that takes effect on its target. An external backend that the implementation
+	// judges only once a route uses it is accepted until then.
 	PhaseAccepted Phase = "accepted"
 	// PhasePartiallyValid is a resource only partly in effect.
 	PhasePartiallyValid Phase = "partiallyValid"

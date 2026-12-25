@@ -365,12 +365,19 @@ func TestHTTPSOnAGateway(t *testing.T) {
 	refused := sample(t, trusting, "/orders")
 	before := e.getAPI("orders")
 
+	// Envoy Gateway does not serve an expired certificate at all.
+	expiredSays := []string{"expired on", e2eSecret}
+	served := func(problem string) bool { return problem != "unreadable" && problem != "missing" }
+	if onEnvoy() {
+		expiredSays = []string{"cannot use the certificate", "expired", e2eSecret}
+		served = func(problem string) bool { return problem == "wrong name" || problem == "unknown authority" }
+	}
 	problems := []struct {
 		name string
 		set  func()
 		want []string
 	}{
-		{"expired", func() { e.certificateSecret(expired) }, []string{"expired on", e2eSecret}},
+		{"expired", func() { e.certificateSecret(expired) }, expiredSays},
 		{"wrong name", func() { e.certificateSecret(wrongName) }, []string{"is for other.example.test", e2eSecret}},
 		{"unknown authority", func() { e.certificateSecret(unknown) }, []string{"authority", e2eSecret}},
 		{"unreadable", func() {
@@ -404,7 +411,7 @@ func TestHTTPSOnAGateway(t *testing.T) {
 				t.Errorf("a verifying client got through: %d %.200s", status, body)
 			}
 			// With no certificate the Gateway makes no handshake at all.
-			if p.name != "unreadable" && p.name != "missing" {
+			if served(p.name) {
 				if status, body := getSecure(t, trusting, "/orders", ""); status != http.StatusUnauthorized {
 					t.Errorf("GET /orders without a key beside a bad certificate: %d %.200s", status, body)
 				}

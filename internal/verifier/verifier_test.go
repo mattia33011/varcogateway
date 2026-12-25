@@ -61,7 +61,7 @@ func started(t *testing.T, maps ...*corev1.ConfigMap) (*Verifier, *fake.Clientse
 }
 
 func ask(v *Verifier, method, path string, authorization ...string) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(method, path, nil)
+	r := httptest.NewRequestWithContext(context.Background(), method, path, nil)
 	for _, a := range authorization {
 		r.Header.Add("Authorization", a)
 	}

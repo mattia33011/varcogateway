@@ -13,6 +13,7 @@ package main
 //	                  default, or envoy-gateway
 
 import (
+	"net/http"
 	"os"
 	"os/exec"
 	"strings"
@@ -92,4 +93,22 @@ func (i gatewayImplementation) proxy(t *testing.T, kubeconfig string) (namespace
 		t.Fatalf("the Service of the proxy: %q, %v", out, err)
 	}
 	return namespace, strings.TrimSpace(string(out))
+}
+
+// neverFails fails if a request to an API whose address or protection changes
+// was answered with an error of the server, or not at all. A Gateway that drains
+// may refuse a few on the connections it had, two or three for each: a gate that
+// stays shut costs that.
+func (e *e2e) neverFails(label string, runs []stretch) {
+	e.t.Helper()
+	for _, status := range []int{0, http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable} {
+		n := countOf(runs, status)
+		if e.on.drains && status >= 500 && status != http.StatusBadGateway && n <= 6 {
+			if n > 0 {
+				e.t.Logf("%s: %d requests refused with %d while the proxy changed listener", label, n, status)
+			}
+			continue
+		}
+		never(e.t, label, runs, status)
+	}
 }

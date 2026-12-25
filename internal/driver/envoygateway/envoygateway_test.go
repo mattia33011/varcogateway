@@ -323,7 +323,7 @@ func TestStatus(t *testing.T) {
 		"rejected":                        {policy(ancestor(ours, condition("False", "no such thing", 2))), driver.PhaseRejected, "no such thing"},
 		"one parent accepts, one rejects": {policy(ancestor(ours, condition("True", "", 2)), ancestor(ours, condition("False", "why", 2))), driver.PhaseRejected, "why"},
 		"the verifier is down":            {policy(ancestor(ours, condition("False", outage, 2))), driver.PhasePending, "verifier"},
-		"a backend nobody reads":          {backend(), driver.PhasePending, "enableBackend"},
+		"a backend no route uses yet":     {backend(), driver.PhaseAccepted, ""},
 		"a backend":                       {backend(condition("True", "", 2)), driver.PhaseAccepted, ""},
 		"a backend that is refused":       {backend(condition("False", "bad", 2)), driver.PhaseRejected, "bad"},
 	} {

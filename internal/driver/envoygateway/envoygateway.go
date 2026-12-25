@@ -73,7 +73,7 @@ func gvk(kind string) schema.GroupVersionKind {
 const (
 	// PassHeader is what the verifier adds to a request with a valid Key, and
 	// the only thing that opens the gate of a route.
-	PassHeader = "x-varco-pass"
+	PassHeader = "x-varco-pass" //nolint:gosec // the name of a header, not a credential
 	// RefusalBody is what the verifier answers, with 401, to a request without a
 	// valid Key.
 	RefusalBody = "varco: a valid key is required"
@@ -217,7 +217,7 @@ func (e envoyGateway) protect(out *driver.Output, api driver.API) error {
 		Refusal: gatewayv1.BackendObjectReference{
 			Group: new(gatewayv1.Group("")), Kind: new(gatewayv1.Kind("Service")),
 			Namespace: new(gatewayv1.Namespace(api.Host.Namespace)),
-			Name:      gatewayv1.ObjectName(e.verifier.Service), Port: new(gatewayv1.PortNumber(e.verifier.Port)),
+			Name:      gatewayv1.ObjectName(e.verifier.Service), Port: new(e.verifier.Port),
 		},
 		// The Key is not told to the backend.
 		Remove: []string{"authorization", PassHeader},

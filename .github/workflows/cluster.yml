@@ -1,7 +1,8 @@
 # Copyright Mattia Iaria
 # SPDX-License-Identifier: Apache-2.0
 
-# End to end test on a k3d cluster with agentgateway: deploy, rejection without
+# End to end test on a k3d cluster with agentgateway and on one with Envoy
+# Gateway: deploy, rejection without
 # a Key, success with a Key, revocation and the rest of dev/cluster/e2e.sh.
 #
 # It runs on pull requests that touch the backend, the contract, the chart or
@@ -63,9 +64,10 @@ jobs:
             echo "Nothing that needs the cluster test."
           fi
 
-  # The end to end test is two jobs that run side by side, each on a cluster of
-  # its own, so that neither comes near the limit of its time. Together they run
-  # every test of dev/cluster/e2e.sh (its default list is the union of the two).
+  # The end to end test is four jobs that run side by side, each on a cluster of
+  # its own, so that none comes near the limit of its time: two with agentgateway
+  # and two with Envoy Gateway. The two of an implementation run together every
+  # test that dev/cluster/e2e.sh runs by default for it.
   e2e:
     name: End to end (${{ matrix.part }})
     needs: changes
@@ -77,9 +79,17 @@ jobs:
       matrix:
         include:
           - part: keys
+            implementation: agentgateway
             run: TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestRateLimitWithSeveralReplicas|TestExternalBackendsOnAGateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAGateway
           - part: others
+            implementation: agentgateway
             run: TestChangingTheAddressOnAGateway|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers|TestHTTPSOnAGateway|TestThePathTheBackendReceivesOnAGateway|TestCORSOnAGateway|TestRecordingOnAgentgateway
+          - part: envoy-keys
+            implementation: envoy-gateway
+            run: TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestExternalBackendsOnAGateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestChangingTheAddressOnAGateway|TestCORSOnAGateway
+          - part: envoy-others
+            implementation: envoy-gateway
+            run: TestEnvoyGateway|TestAccessRequestsOnAGateway|TestHTTPSOnAGateway|TestThePathTheBackendReceivesOnAGateway
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -107,6 +117,7 @@ jobs:
         env:
           E2E_LOGS: ${{ runner.temp }}/e2e
           E2E_RUN: ${{ matrix.run }}
+          IMPLEMENTATION: ${{ matrix.implementation }}
         run: dev/cluster/e2e.sh
       - name: Logs of the test and of the cluster
         if: failure()
@@ -120,7 +131,7 @@ jobs:
           if-no-files-found: ignore
 
   # The check "Cluster", the one the required-check logic knows, reports once
-  # whatever happened to the parts: passed when both passed or were skipped
+  # whatever happened to the parts: passed when all passed or were skipped
   # because nothing relevant changed, failed otherwise.
   cluster:
     name: Cluster

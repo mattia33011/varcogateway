@@ -69,7 +69,7 @@ func verify(ctx context.Context, logger *slog.Logger, address, namespace string,
 	v := verifier.New()
 	// It answers from the start, that it cannot tell: it is ready only once it has
 	// read the Keys, which it does as soon as the cluster lets it.
-	watching := make(chan error, 1)
+	watching := make(chan struct{})
 	go func() {
 		err := v.Watch(ctx, client, namespace)
 		if err == nil {
@@ -77,7 +77,7 @@ func verify(ctx context.Context, logger *slog.Logger, address, namespace string,
 		} else if ctx.Err() == nil {
 			logger.ErrorContext(ctx, "keys not read", "error", err)
 		}
-		watching <- err
+		close(watching)
 	}()
 	logger.InfoContext(ctx, "verifier started", "version", version, "address", listener.Addr().String(), "namespace", namespace)
 	err = v.Serve(ctx, logger, listener, drain)

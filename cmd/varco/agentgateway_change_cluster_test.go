@@ -464,9 +464,7 @@ func TestChangingTheAddressOnAGateway(t *testing.T) {
 				neverAfter(t, test.name+" without key", n, http.StatusOK, http.StatusUnauthorized)
 			}
 			never(t, test.name+" with key", k, http.StatusNotFound)
-			for _, status := range []int{0, 500, 502, 503} {
-				never(t, test.name, append(n, k...), status)
-			}
+			e.neverFails(test.name, append(n, k...))
 		}
 	})
 

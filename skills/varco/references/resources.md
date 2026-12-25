@@ -38,7 +38,7 @@ Optional fields of `draft`:
 | `rewritePrefix` | The path the Backend receives. For an API on `/shop/orders` and a request to `/shop/orders/7`: absent keeps the path (`/shop/orders/7`), `/` removes the prefix (`/7`), `/v2` replaces it (`/v2/7`). Links, redirects and cookie paths written by the application are not rewritten. |
 | `timeoutSeconds` | Without it, the Gateway decides. |
 
-A Backend outside the cluster, only where the Gateway offers it (agentgateway does):
+A Backend outside the cluster, only where the Gateway offers it (agentgateway does, and Envoy Gateway if its Backends are enabled):
 
 ```yaml
     backend:

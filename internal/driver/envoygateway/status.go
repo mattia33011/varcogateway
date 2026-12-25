@@ -26,12 +26,13 @@ func (envoyGateway) Status(host driver.Host, observed *unstructured.Unstructured
 	switch observed.GroupVersionKind() {
 	case BackendGVK:
 		list, _, _ := unstructured.NestedSlice(observed.Object, "status", "conditions")
-		s := judge(observed, list)
-		if s.Phase == driver.PhasePending {
-			// Envoy Gateway says nothing at all of a Backend when they are turned off.
-			s.Hint = "If it does not, enable Backends in the configuration of Envoy Gateway (extensionApis.enableBackend)."
+		if len(list) == 0 {
+			// Envoy Gateway judges a Backend only once a route uses it, and the core
+			// writes the route after what it refers to: there is nothing to wait for.
+			// If Backends are turned off, it is the route that says so.
+			return driver.Status{Phase: driver.PhaseAccepted}
 		}
-		return s
+		return judge(observed, list)
 	case keysmap.GVK:
 		// It reports nothing.
 		return driver.Status{Phase: driver.PhaseAccepted}

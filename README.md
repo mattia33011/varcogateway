@@ -38,7 +38,7 @@ What was tried is what is listed; other versions may work but nobody has checked
 | Kubernetes | 1.35 (k3s v1.35.5 on k3d) | The chart accepts 1.30 or later. |
 | Helm | 4.3 | Needed to pull a chart from an OCI registry (3.8 or later). |
 | Gateway API CRDs | v1.6.1, standard channel | 1.5 or later: Varco needs `ListenerSet`. |
-| Gateway implementation | agentgateway v1.8.1 | The only one Varco drives for protected APIs. |
+| Gateway implementation | agentgateway v1.8.1, or Envoy Gateway v1.10.1 | The two Varco drives for protected APIs. [What changes with Envoy Gateway](#envoy-gateway). |
 | OIDC provider | Dex v2.46.1 | See below: nothing else was tried. |
 | Storage | a default `StorageClass` | One 1 GiB `ReadWriteOnce` volume for the database. |
 
@@ -92,6 +92,44 @@ kubectl -n gateway wait gateway/public --for=condition=Programmed --timeout=120s
 
 > The narrower form, `from: Selector` with `matchLabels: {kubernetes.io/metadata.name: varco}`, is the one
 > to prefer: only the namespace of Varco can attach routes. `from: All`, used above, lets every namespace.
+
+### Envoy Gateway
+
+Instead of agentgateway. Its own definitions come from a chart apart, so that those of the Gateway API stay the ones above:
+
+```sh
+helm template eg-crds oci://docker.io/envoyproxy/gateway-crds-helm --version v1.10.1 \
+  --set crds.gatewayAPI.enabled=false --set crds.envoyGateway.enabled=true | kubectl apply --server-side -f -
+helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm --version v1.10.1 \
+  --namespace envoy-gateway-system --create-namespace --skip-crds \
+  --set config.envoyGateway.extensionApis.enableBackend=true --wait --timeout 10m
+
+kubectl apply -f - <<'YAML'
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: envoy
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+YAML
+```
+
+Then make the Gateway above with `gatewayClassName: envoy`. `enableBackend` is only for APIs whose backend is outside
+the cluster. In the values of Varco the class is `name: envoy` with `driver: envoy-gateway`, and `probeAddress` is the
+Service that Envoy Gateway made for the Gateway, followed by `.envoy-gateway-system.svc`:
+
+```sh
+kubectl -n envoy-gateway-system get service -o name \
+  -l gateway.envoyproxy.io/owning-gateway-namespace=gateway,gateway.envoyproxy.io/owning-gateway-name=public
+```
+
+What is different from agentgateway:
+
+- **The keys are checked by the verifier**, a small service of Varco that the chart installs in two replicas. Envoy asks
+  it at every request to a protected API. While none of its pods is ready, protected APIs refuse everything; the panel
+  can be down.
+- Calls cannot be recorded, and the panel shows no traffic.
+- [The limits](docs/limits.md#envoy-gateway) are its own.
 
 **OIDC provider.** Any provider that supports the authorization code flow with PKCE and publishes its
 discovery document (`<issuer>/.well-known/openid-configuration`). Register a **confidential client** with:
@@ -360,6 +398,7 @@ finalizers, so the APIs and Consumers must be deleted **while Varco is still run
    kubectl -n varco get apis,consumers,keys,httproutes,listenersets,agentgatewaypolicies,agentgatewaybackends,configmaps
    ```
 
+   With Envoy Gateway ask for `securitypolicies,backendtrafficpolicies,backends` in place of the two of agentgateway.
    Only `kube-root-ca.crt` and the `varco` configuration should be left. Calls to the API now get 404.
 2. Uninstall the chart:
 
@@ -402,7 +441,7 @@ What Varco protects, what it does not, and what was tested. The measurements beh
 | Someone else's policy can open a protected API for a few milliseconds, until Varco takes the route away. | Limit who can write policies on your Gateway. |
 | With several proxy replicas, more requests than the rate limit get through. | Each replica counts on its own: 5 per minute with 4 replicas is up to 20. The panel shows the sum; for a total, divide it by the replicas. |
 | An API with an external Backend makes the proxy open connections. | Limit what the proxy can reach with a NetworkPolicy. |
-| Not tried: Gateways other than agentgateway, OIDC providers other than Dex, several proxy replicas. | Try your own setup before you depend on it. |
+| Not tried: Gateways other than agentgateway and Envoy Gateway, OIDC providers other than Dex, several proxy replicas. | Try your own setup before you depend on it. |
 
 ### People and permissions
 
