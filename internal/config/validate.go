@@ -12,11 +12,15 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// knownDrivers are those compiled into the binary.
+var knownDrivers = []string{DriverAgentgateway, DriverEnvoyGateway, DriverCore}
 
 // isDNSName reports whether s is a lowercase DNS name, as Kubernetes requires
 // for most resource names.
@@ -277,6 +281,7 @@ func (c *Config) validateGatewayClasses(p *problems) {
 		}
 		environments[name] = false
 	}
+	usesVerifier := false
 	for i, class := range c.GatewayClasses {
 		field := fmt.Sprintf("gatewayClasses[%d]", i)
 		p.resourceName(field+".name", class.Name)
@@ -284,9 +289,10 @@ func (c *Config) validateGatewayClasses(p *problems) {
 			p.add(field+".name", "%q is listed twice", class.Name)
 		}
 		classes[class.Name] = true
-		if p.required(field+".driver", class.Driver) && class.Driver != DriverAgentgateway && class.Driver != DriverCore {
-			p.add(field+".driver", "%q is not one of %q, %q", class.Driver, DriverAgentgateway, DriverCore)
+		if p.required(field+".driver", class.Driver) && !slices.Contains(knownDrivers, class.Driver) {
+			p.add(field+".driver", "%q is not one of %q", class.Driver, knownDrivers)
 		}
+		usesVerifier = usesVerifier || class.Driver == DriverEnvoyGateway
 		for j, gw := range class.Gateways {
 			gwField := fmt.Sprintf("%s.gateways[%d]", field, j)
 			p.namespace(gwField+".namespace", gw.Namespace)
@@ -308,6 +314,12 @@ func (c *Config) validateGatewayClasses(p *problems) {
 			}
 		}
 	}
+	if usesVerifier || c.Verifier != (Verifier{}) {
+		p.resourceName("verifier.service", c.Verifier.Service)
+		if c.Verifier.Port < 1 || c.Verifier.Port > 65535 {
+			p.add("verifier.port", "%d is not a port", c.Verifier.Port)
+		}
+	}
 	for i, name := range c.Environments {
 		if name != "" && !environments[name] {
 			p.add(fmt.Sprintf("environments[%d]", i), "no Gateway belongs to %q", name)
@@ -319,7 +331,7 @@ func validateGateway(p *problems, field, driver string, gw Gateway) {
 	// Only drivers that offer protected APIs need to probe the Gateway.
 	switch {
 	case gw.ProbeAddress == "":
-		if driver == DriverAgentgateway {
+		if driver == DriverAgentgateway || driver == DriverEnvoyGateway {
 			p.add(field+".probeAddress", "required with driver %q", driver)
 		}
 	case !isDNSName(gw.ProbeAddress) && net.ParseIP(gw.ProbeAddress) == nil:

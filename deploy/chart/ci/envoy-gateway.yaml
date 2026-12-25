@@ -1,0 +1,31 @@
+# A Gateway of Envoy Gateway beside one of agentgateway: the verifier is there.
+config:
+  publicURL: https://varco.example.com
+  oidc:
+    issuerURL: https://id.example.com
+    clientID: varco
+  environments: [test, production]
+  gatewayClasses:
+    - name: agentgateway
+      driver: agentgateway
+      gateways:
+        - namespace: agentgateway-system
+          name: internal
+          environment: test
+          probeAddress: internal.agentgateway-system.svc
+          hosts:
+            - name: api.test.example.com
+              protocol: HTTP
+    - name: envoy
+      driver: envoy-gateway
+      gateways:
+        - namespace: edge
+          name: public
+          environment: production
+          probeAddress: 10.0.0.10
+          hosts:
+            - name: api.example.com
+              protocol: HTTPS
+              certificateSecret: api-example-com
+oidcClientSecret:
+  name: varco-oidc

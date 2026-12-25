@@ -124,6 +124,32 @@ func testCA(t *testing.T) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 }
 
+// A class of Envoy Gateway needs the verifier, and an address for the probe.
+func TestEnvoyGatewayNeedsTheVerifier(t *testing.T) {
+	const class = minimal + `gatewayClasses:
+  - name: envoy
+    driver: envoy-gateway
+    gateways:
+      - namespace: edge
+        name: public
+        probeAddress: 10.0.0.10
+`
+	got, err := load(write(t, class+"verifier: {service: varco-verifier, port: 9090}\n"), outside(t))
+	if err != nil || got.Verifier != (Verifier{Service: "varco-verifier", Port: 9090}) {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	for name, test := range map[string]struct{ content, want string }{
+		"no verifier":      {class, "verifier.service"},
+		"no port":          {class + "verifier: {service: varco-verifier}\n", "verifier.port"},
+		"not a name":       {class + "verifier: {service: \"a b\", port: 9090}\n", "verifier.service"},
+		"no probe address": {strings.Replace(class, "        probeAddress: 10.0.0.10\n", "", 1) + "verifier: {service: v, port: 9090}\n", "probeAddress"},
+	} {
+		if _, err := load(write(t, test.content), outside(t)); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: %v, want %q", name, err, test.want)
+		}
+	}
+}
+
 func TestLoadDefaults(t *testing.T) {
 	got, err := load(write(t, minimal), outside(t))
 	if err != nil {

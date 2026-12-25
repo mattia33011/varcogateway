@@ -43,3 +43,28 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "varco.claim" -}}
 {{- default (include "varco.fullname" .) .Values.persistence.existingClaim -}}
 {{- end -}}
+
+{{/* Not empty when a GatewayClass uses the driver that needs the verifier. */}}
+{{- define "varco.usesVerifier" -}}
+{{- range .Values.config.gatewayClasses -}}
+{{- if eq .driver "envoy-gateway" -}}yes{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* What belongs to the verifier. Its labels are its own: the Service of the panel must not select it. */}}
+{{- define "varco.verifierName" -}}
+{{- printf "%s-verifier" (include "varco.fullname" . | trunc 54 | trimSuffix "-") -}}
+{{- end -}}
+
+{{- define "varco.verifierSelectorLabels" -}}
+app.kubernetes.io/name: varco-verifier
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end -}}
+
+{{- define "varco.verifierLabels" -}}
+{{ include "varco.verifierSelectorLabels" . }}
+app.kubernetes.io/component: verifier
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+{{- end -}}

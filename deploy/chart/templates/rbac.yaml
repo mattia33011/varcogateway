@@ -72,6 +72,14 @@ rules:
   - apiGroups: [agentgateway.dev]
     resources: [agentgatewaypolicies, agentgatewaybackends]
     verbs: [get, list, watch, create, update, patch, delete]
+  # The same for the envoy-gateway driver; the other two kinds are only read, to
+  # tell whether they let requests through.
+  - apiGroups: [gateway.envoyproxy.io]
+    resources: [securitypolicies, backendtrafficpolicies, backends]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [gateway.envoyproxy.io]
+    resources: [clienttrafficpolicies, envoypatchpolicies]
+    verbs: [list, watch]
   - apiGroups: [""]
     resources: [configmaps]
     verbs: [get, list, watch, create, update, patch, delete]
@@ -93,6 +101,9 @@ rules:
   # only, and only in the namespace of a Gateway.
   - apiGroups: [agentgateway.dev]
     resources: [agentgatewaypolicies]
+    verbs: [list, watch]
+  - apiGroups: [gateway.envoyproxy.io]
+    resources: [securitypolicies, clienttrafficpolicies, envoypatchpolicies]
     verbs: [list, watch]
 {{- if $.Values.recording.enabled }}
   # The policy that makes a Gateway send the recorded calls, one per Gateway. Only

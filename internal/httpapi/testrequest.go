@@ -135,6 +135,7 @@ func (o operations) testTarget(a *v1alpha1.Address) (target probe.Target, scheme
 	return probe.Target{
 		Address: g.ProbeAddress, Port: g.ProbePort, TLS: scheme == "https", Host: string(a.Host),
 		RefusalBody: g.Capabilities.RefusalBody, ThrottleBody: g.Capabilities.ThrottleBody,
+		UndecidedStatus: g.Capabilities.UndecidedStatus,
 	}, scheme, ""
 }
 

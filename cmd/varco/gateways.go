@@ -19,6 +19,7 @@ import (
 	"github.com/mattia33011/varcogateway/internal/driver"
 	"github.com/mattia33011/varcogateway/internal/driver/agentgateway"
 	"github.com/mattia33011/varcogateway/internal/driver/core"
+	"github.com/mattia33011/varcogateway/internal/driver/envoygateway"
 	"github.com/mattia33011/varcogateway/internal/gateways"
 	"github.com/mattia33011/varcogateway/internal/httpapi"
 	"github.com/mattia33011/varcogateway/internal/live"
@@ -26,10 +27,13 @@ import (
 )
 
 // drivers returns those compiled into the binary, by configured name.
-func drivers() map[string]driver.Driver {
+func drivers(verifier config.Verifier) map[string]driver.Driver {
 	return map[string]driver.Driver{
 		config.DriverCore:         core.New(),
 		config.DriverAgentgateway: agentgateway.New(),
+		config.DriverEnvoyGateway: envoygateway.New(envoygateway.Options{
+			Service: verifier.Service, Port: int32(verifier.Port), //nolint:gosec // a port, checked with the configuration
+		}),
 	}
 }
 
@@ -57,7 +61,7 @@ func newWatching(ctx context.Context, logger *slog.Logger, cfg *config.Config, r
 	if err != nil {
 		logger.WarnContext(ctx, "no access to a cluster", "error", err)
 	}
-	available := drivers()
+	available := drivers(cfg.Verifier)
 	checker := gateways.NewChecker(gateways.Options{
 		Logger: logger, Namespace: cfg.Namespace, Classes: cfg.GatewayClasses,
 		Drivers: available, Cluster: cluster,

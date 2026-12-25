@@ -19,7 +19,18 @@ func TestOutcomes(t *testing.T) {
 		401: Refused,
 		400: Unexpected, 429: Unexpected, 403: Unexpected, 404: Unexpected, 500: Unexpected, 503: Unexpected,
 	} {
-		if got := classify(status, nil, "", ""); got.Outcome != want || got.Status != status {
+		if got := classify(status, nil, Target{}); got.Outcome != want || got.Status != status {
+			t.Errorf("status %d = %+v, want %v", status, got, want)
+		}
+	}
+}
+
+// The status of a Gateway that cannot check a Key is told apart only when the
+// driver says that it has one: otherwise it is a status like the others.
+func TestAGatewayThatCannotCheckAKeyIsUndecided(t *testing.T) {
+	known := Target{UndecidedStatus: 503}
+	for status, want := range map[int]Outcome{503: Undecided, 500: Unexpected, 200: Answered, 401: Refused} {
+		if got := classify(status, nil, known); got.Outcome != want || got.Status != status {
 			t.Errorf("status %d = %+v, want %v", status, got, want)
 		}
 	}

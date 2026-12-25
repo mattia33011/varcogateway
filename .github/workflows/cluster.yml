@@ -77,9 +77,9 @@ jobs:
       matrix:
         include:
           - part: keys
-            run: TestProtectedAPIsOnAgentgateway|TestRateLimitOnAgentgateway|TestRateLimitWithSeveralReplicas|TestExternalBackendsOnAgentgateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAgentgateway
+            run: TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestRateLimitWithSeveralReplicas|TestExternalBackendsOnAGateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAGateway
           - part: others
-            run: TestChangingTheAddressOnAgentgateway|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers|TestHTTPSOnAgentgateway|TestThePathTheBackendReceivesOnAgentgateway|TestCORSOnAgentgateway|TestRecordingOnAgentgateway
+            run: TestChangingTheAddressOnAGateway|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers|TestHTTPSOnAGateway|TestThePathTheBackendReceivesOnAGateway|TestCORSOnAGateway|TestRecordingOnAgentgateway
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

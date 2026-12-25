@@ -580,7 +580,10 @@ func (r *reconciler) generate(ctx context.Context, api *v1alpha1.Api, want *desi
 	switch {
 	case (output.BackendRef != nil) != (want.external != nil):
 		return generation{}, refuse(errors.New("the driver and the API disagree on the backend")), nil
+	case output.Gate != nil && !closes(output.Gate, api):
+		return generation{}, refuse(errors.New("the gate of the route is not complete, or the API is Public")), nil
 	case output.BackendRef == nil:
+		want.shape(output)
 		return made, nil, nil
 	}
 	// The route reaches what the driver names, and it has to be written with it:
@@ -595,8 +598,15 @@ func (r *reconciler) generate(ctx context.Context, api *v1alpha1.Api, want *desi
 	if !slices.ContainsFunc(made.resources, func(res driver.Resource) bool { return isReference(res, *made.backend) }) {
 		return generation{}, refuse(fmt.Errorf("the backend %q is not among the resources", ref.Name)), nil
 	}
-	want.setBackend(*ref)
+	want.shape(output)
 	return made, nil, nil
+}
+
+// closes tells whether a gate is one: it has all it needs, and is on a route
+// that is to be closed.
+func closes(g *driver.Gate, api *v1alpha1.Api) bool {
+	return protectionOf(*api.Spec.Deployed) == v1alpha1.ProtectionProtected &&
+		g.Header != "" && g.Value != "" && g.Refusal.Name != "" && g.Refusal.Port != nil && strings.HasPrefix(g.RefusalPath, "/")
 }
 
 // close handles a deploy that asks for protection and was refused. The route
@@ -649,7 +659,7 @@ func (r *reconciler) refreshProtection(ctx context.Context, api *v1alpha1.Api, r
 			return false, err
 		}
 		output, err := d.Generate(driver.API{
-			Host: host, Name: api.Name, Route: route, Protection: v1alpha1.ProtectionProtected, Keys: keys,
+			Host: host, Name: api.Name, UID: string(api.UID), Route: route, Protection: v1alpha1.ProtectionProtected, Keys: keys,
 		})
 		if err != nil {
 			return true, nil //nolint:nilerr // the route enforces what it did; nothing is brought up to date

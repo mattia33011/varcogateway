@@ -120,6 +120,9 @@ type API struct {
 	Host Host
 	// Name is that of the Api resource.
 	Name string
+	// UID is that of the Api resource. It is not told to who calls the API, so a
+	// driver may derive from it what only the Gateway has to know (see Gate).
+	UID string
 	// Route is the name of the HTTPRoute the core creates. While a deploy moves
 	// an API, the old and the new route exist together, each with its own
 	// resources: their names must derive from Route, not from Name.
@@ -184,6 +187,32 @@ type Output struct {
 	// resource it names is among Resources and is therefore created before the
 	// route. It is nil when API.External is.
 	BackendRef *gatewayv1.BackendObjectReference
+	// BackendHost, when set, is the Host header the backend receives: the route
+	// says it when the implementation does not change it for a host outside the
+	// cluster.
+	BackendHost string
+	// Gate closes the route of a Protected API by itself, nil when the
+	// resources are enough.
+	Gate *Gate
+}
+
+// Gate makes a route closed by construction, for an implementation that applies
+// the policy of a route and the route itself at different times: a connection
+// that is open since before the policy would meet the route without it. Only a
+// request that carries the header reaches the backend, and what adds the header
+// is the check of the Key; any other request goes to Refusal, which lets nothing
+// through. It is a property of the route, so no policy, of others or missing,
+// opens it.
+type Gate struct {
+	// Header and Value are what the check of the Key adds to a request. The value
+	// must not be known to who calls the API.
+	Header, Value string
+	// Refusal is the Service that answers what was not checked, always at
+	// RefusalPath.
+	Refusal     gatewayv1.BackendObjectReference
+	RefusalPath string
+	// Remove are the headers of the request the backend must not see.
+	Remove []string
 }
 
 // Phase is how far the implementation got with a generated resource.
@@ -208,6 +237,9 @@ type Status struct {
 	Phase Phase
 	// Message is meant for people and may be empty when accepted.
 	Message string
+	// Hint is what a person can do about a pending resource, empty when there is
+	// only to wait. The core adds it to its own words.
+	Hint string
 	// Conditions are those read from the resource, as details of a reason.
 	Conditions []v1alpha1.ClusterCondition
 }

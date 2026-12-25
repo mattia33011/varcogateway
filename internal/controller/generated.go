@@ -490,7 +490,11 @@ func resourceVerdict(s driver.Status, o *unstructured.Unstructured) *outcome {
 		o := failed(reason)
 		return &o
 	}
-	w := waiting(fmt.Sprintf("Waiting for the Gateway to accept the %s %s.", o.GetKind(), o.GetName()), s.Conditions...)
+	message := fmt.Sprintf("Waiting for the Gateway to accept the %s %s.", o.GetKind(), o.GetName())
+	if s.Hint != "" {
+		message += " " + s.Hint
+	}
+	w := waiting(message, s.Conditions...)
 	return &w
 }
 

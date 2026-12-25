@@ -164,7 +164,7 @@ the counter refills. The Gateway checks the Key first: a request without a valid
 limit is spent, and does not use it up, so the check without a key that Varco makes is never answered 429 (and if
 a Gateway did, with its own body, Varco waits and tries again; a 429 with another body is taken as a route
 that is open to a backend). A policy of others that only sets a rate limit is not a conflict. Measured on k3d
-with agentgateway 1.8.1, one proxy replica (`dev/cluster/e2e.sh`, `TestRateLimitOnAgentgateway`): with 5 per
+with agentgateway 1.8.1, one proxy replica (`dev/cluster/e2e.sh`, `TestRateLimitOnAGateway`): with 5 per
 second, 12 requests in 23 ms with a Key were answered 200 five times and then 429 seven times, and one
 request every 330 ms (3 per second) was answered 200 12 times out of 12; 30 requests without a Key while the
 counter was empty were all 401, and 40 of them did not take anything from the next 5; with 3 per minute a Public
@@ -208,7 +208,7 @@ API is ready and refuses a request without a Key with 401 whatever the host does
 before it connects), and a request with a Key gets a 503 from the Gateway when the host does not resolve
 or does not accept the connection; the panel says "Varco does not check external hosts" and no probe is
 made. Measured on k3d with agentgateway 1.8.1
-(`TestExternalBackendsOnAgentgateway`, a Service of another namespace by its DNS name as the host): 401 without
+(`TestExternalBackendsOnAGateway`, a Service of another namespace by its DNS name as the host): 401 without
 a Key, 200 from the host with one; Service to host and back with requests every 5 ms, 1,458 and 1,959 requests
 without a Key all 401, 1,457 and 1,952 with a Key all 200, no 5xx; a revoked Key 401; TLS on to a host that
 speaks plain HTTP 503 `upstream connection failed` (so TLS is attempted); a name that does not resolve 503
@@ -219,7 +219,7 @@ several proxy replicas, a host that is slow or resets connections.
 ## HTTPS
 
 Served as in [HTTPS hosts](../README.md#https-hosts). Tried on k3d with agentgateway 1.8.1
-(`TestHTTPSOnAgentgateway`, certificates made by the test): a Protected and a Public API on an HTTPS host were
+(`TestHTTPSOnAGateway`, certificates made by the test): a Protected and a Public API on an HTTPS host were
 `Ready` 15 to 19 seconds after the deploy; over TLS a request without a Key got 401 and one with a Key 200, and
 the same host on port 80 got 404. With the interval at 10 seconds (the least allowed), after the Secret was
 swapped for an expired certificate, one for another name, one of an unknown authority, an unreadable one, and

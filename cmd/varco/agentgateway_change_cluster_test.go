@@ -229,7 +229,7 @@ func (e *e2e) awaitPrevious(name string, present bool) *httpapi.Address {
 	return found
 }
 
-func TestChangingTheAddressOnAgentgateway(t *testing.T) {
+func TestChangingTheAddressOnAGateway(t *testing.T) {
 	e := newE2E(t)
 	e.eventually("the Gateway to be available", func() (bool, string) {
 		res := e.i.request("GET", "http://"+e.i.address+"/api/v1/gateways", "")

@@ -26,6 +26,7 @@ import (
 
 	"github.com/mattia33011/varcogateway/internal/controller"
 	"github.com/mattia33011/varcogateway/internal/driver/agentgateway"
+	"github.com/mattia33011/varcogateway/internal/driver/envoygateway"
 	"github.com/mattia33011/varcogateway/internal/httpapi"
 )
 
@@ -58,8 +59,8 @@ func refill() { time.Sleep(2 * time.Second) }
 func (e *e2e) limitPolicy(route string) (*unstructured.Unstructured, bool) {
 	e.t.Helper()
 	p := &unstructured.Unstructured{}
-	p.SetGroupVersionKind(agentgateway.PolicyGVK)
-	err := e.kube.Get(e.t.Context(), client.ObjectKey{Namespace: e2eNamespace, Name: agentgateway.LimitName(route)}, p)
+	p.SetGroupVersionKind(e.on.limit)
+	err := e.kube.Get(e.t.Context(), client.ObjectKey{Namespace: e2eNamespace, Name: route + "-limit"}, p)
 	if apierrors.IsNotFound(err) {
 		return nil, false
 	}
@@ -87,7 +88,7 @@ func (e *e2e) stayReady(name string, seconds int) {
 	}
 }
 
-func TestRateLimitOnAgentgateway(t *testing.T) {
+func TestRateLimitOnAGateway(t *testing.T) {
 	e := newE2E(t)
 	e.eventually("the Gateway to be available", func() (bool, string) {
 		res := e.i.request("GET", "http://"+e.i.address+"/api/v1/gateways", "")
@@ -121,8 +122,8 @@ func TestRateLimitOnAgentgateway(t *testing.T) {
 		if !ok {
 			t.Fatal("no limit policy in the cluster")
 		}
-		spec, _, _ := unstructured.NestedMap(policy.Object, "spec", "traffic")
-		t.Logf("limit policy traffic: %v", spec)
+		spec, _, _ := unstructured.NestedMap(policy.Object, "spec")
+		t.Logf("limit policy: %v", spec)
 		if a := e.api("orders"); a.Draft.RateLimit == nil || a.Draft.RateLimit.Requests != 5 {
 			t.Errorf("the API does not say it has a limit: %+v", a.Draft.RateLimit)
 		}
@@ -137,8 +138,8 @@ func TestRateLimitOnAgentgateway(t *testing.T) {
 		}
 		// The 429 comes from the Gateway, with its own words.
 		status, body := e.request("/orders", key.Value)
-		if status != http.StatusTooManyRequests || strings.TrimSpace(body) != agentgateway.ThrottleBody {
-			t.Errorf("beyond the limit: %d %q, want 429 %q", status, body, agentgateway.ThrottleBody)
+		if status != http.StatusTooManyRequests || strings.TrimSpace(body) != e.on.throttleBody {
+			t.Errorf("beyond the limit: %d %q, want 429 %q", status, body, e.on.throttleBody)
 		}
 
 		// Three a second is below five a second: every one is answered.
@@ -168,7 +169,7 @@ func TestRateLimitOnAgentgateway(t *testing.T) {
 			t.Errorf("without a key %v, with a wrong one %v", noKey, wrong)
 		}
 		status, body := e.request("/orders", "")
-		if status != http.StatusUnauthorized || strings.TrimSpace(body) != agentgateway.RefusalBody {
+		if status != http.StatusUnauthorized || strings.TrimSpace(body) != e.on.refusalBody {
 			t.Errorf("without a key: %d %q", status, body)
 		}
 
@@ -303,6 +304,15 @@ func TestRateLimitOnAgentgateway(t *testing.T) {
 			},
 		}}
 		theirs.SetGroupVersionKind(agentgateway.PolicyGVK)
+		if onEnvoy() {
+			theirs.SetGroupVersionKind(envoygateway.BackendTrafficPolicyGVK)
+			theirs.Object["spec"] = map[string]any{
+				"targetRefs": []any{target("Gateway", "varco")},
+				"rateLimit": map[string]any{"local": map[string]any{"rules": []any{
+					map[string]any{"limit": map[string]any{"requests": int64(2), "unit": "Minute"}},
+				}}},
+			}
+		}
 		if err := e.kube.Create(t.Context(), theirs); err != nil {
 			t.Fatal(err)
 		}

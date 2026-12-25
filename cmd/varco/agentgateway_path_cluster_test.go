@@ -18,7 +18,7 @@ import (
 // The three choices about the path, as the Backend sees them: whoami writes the
 // request line it received. The test request of Varco has to say the same, since
 // it works the path out instead of seeing it.
-func TestThePathTheBackendReceivesOnAgentgateway(t *testing.T) {
+func TestThePathTheBackendReceivesOnAGateway(t *testing.T) {
 	e := newE2E(t)
 	e.eventually("the Gateway to be available", func() (bool, string) {
 		res := e.i.request("GET", "http://"+e.i.address+"/api/v1/gateways", "")

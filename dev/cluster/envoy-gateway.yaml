@@ -1,0 +1,7 @@
+# What the cluster has only with Envoy Gateway, which makes no GatewayClass.
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: envoy
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
