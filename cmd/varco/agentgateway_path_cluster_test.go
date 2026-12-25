@@ -24,7 +24,7 @@ func TestThePathTheBackendReceivesOnAGateway(t *testing.T) {
 		res := e.i.request("GET", "http://"+e.i.address+"/api/v1/gateways", "")
 		return res.status == http.StatusOK && strings.Contains(res.body, `"available":true`), fmt.Sprintf("%d %.200s", res.status, res.body)
 	})
-	before := e.inventory()
+	before := e.settled()
 
 	cases := []struct {
 		name, rewrite string

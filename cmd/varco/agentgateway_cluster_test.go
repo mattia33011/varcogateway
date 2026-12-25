@@ -403,6 +403,32 @@ func (e *e2e) inventory() []string {
 	return found
 }
 
+// settled is the inventory before a scenario, once nothing that the one before
+// deleted is still on its way out: Varco lets a Consumer go a while after its APIs.
+func (e *e2e) settled() []string {
+	e.t.Helper()
+	e.eventually("what was deleted before to be gone", func() (bool, string) {
+		for kind, list := range map[string]client.ObjectList{
+			"Api": &v1alpha1.ApiList{}, "Consumer": &v1alpha1.ConsumerList{}, "Key": &v1alpha1.KeyList{},
+		} {
+			if err := e.kube.List(e.t.Context(), list, client.InNamespace(e2eNamespace)); err != nil {
+				return false, err.Error()
+			}
+			items, err := meta.ExtractList(list)
+			if err != nil {
+				return false, err.Error()
+			}
+			for _, item := range items {
+				if o, err := meta.Accessor(item); err != nil || o.GetDeletionTimestamp() != nil {
+					return false, fmt.Sprintf("a %s is still there", kind)
+				}
+			}
+		}
+		return true, ""
+	})
+	return e.inventory()
+}
+
 // theirPolicy applies a policy of others, which is removed at the end of the test.
 func (e *e2e) theirPolicy(name string, target map[string]any, strategy bool) *unstructured.Unstructured {
 	e.t.Helper()
@@ -462,7 +488,7 @@ func TestProtectedAPIsOnAGateway(t *testing.T) {
 		res := e.i.request("GET", "http://"+e.i.address+"/api/v1/gateways", "")
 		return res.status == http.StatusOK && strings.Contains(res.body, `"available":true`), fmt.Sprintf("%d %.200s", res.status, res.body)
 	})
-	before := e.inventory()
+	before := e.settled()
 	t.Logf("resources before: %v", before)
 
 	var first, second httpapi.KeyCreated

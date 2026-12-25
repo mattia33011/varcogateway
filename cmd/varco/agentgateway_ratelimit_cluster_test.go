@@ -94,7 +94,7 @@ func TestRateLimitOnAGateway(t *testing.T) {
 		res := e.i.request("GET", "http://"+e.i.address+"/api/v1/gateways", "")
 		return res.status == http.StatusOK && strings.Contains(res.body, `"available":true`), fmt.Sprintf("%d %.200s", res.status, res.body)
 	})
-	before := e.inventory()
+	before := e.settled()
 
 	// The panel is told that the limit is counted by each replica, and in which units.
 	e.step("the Gateway says what it offers", func() {
@@ -360,7 +360,7 @@ func TestRateLimitOnAGateway(t *testing.T) {
 // Each replica of the proxy counts on its own, and Varco tells how many there are.
 func TestRateLimitWithSeveralReplicas(t *testing.T) {
 	e := newE2E(t)
-	before := e.inventory()
+	before := e.settled()
 	replicas := func() int {
 		var list struct {
 			Items []httpapi.Gateway `json:"items"`

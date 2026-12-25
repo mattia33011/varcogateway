@@ -46,7 +46,7 @@ func newEnvoyE2E(t *testing.T) (*e2e, []string) {
 		res := e.i.request("GET", "http://"+e.i.address+"/api/v1/gateways", "")
 		return res.status == http.StatusOK && strings.Contains(res.body, `"available":true`), fmt.Sprintf("%d %.200s", res.status, res.body)
 	})
-	return e, e.inventory()
+	return e, e.settled()
 }
 
 // leave deletes the APIs and the Consumers, and waits for the cluster to be as it
