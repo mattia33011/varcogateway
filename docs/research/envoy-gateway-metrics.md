@@ -145,7 +145,7 @@ In più, il cluster `securitypolicy/<ns>/<rotta>-auth/extauth/0` ([codice] [ext_
 
 ## 5. Che cosa può dire solo un cluster
 
-Preparazione: `IMPLEMENTATION=envoy-gateway dev/cluster/up.sh`, una replica del proxy, nessun `EnvoyProxy`. Tre API con percorsi propri: Protetta con limite di 5 al minuto, Protetta senza limite, Pubblica con lo stesso limite. Prima e dopo ogni passo:
+Preparazione: `IMPLEMENTATION=envoy-gateway dev/cluster/up.sh`, poi il chart di Varco con il driver `envoy-gateway` (`up.sh` prepara solo il cluster), una replica del proxy, nessun `EnvoyProxy`. Tre API con percorsi propri: Protetta con limite di 5 al minuto, Protetta senza limite, Pubblica con lo stesso limite. Prima e dopo ogni passo:
 
 ```sh
 POD=$(kubectl -n envoy-gateway-system get pod -l app.kubernetes.io/component=proxy -o name | head -1)
