@@ -403,6 +403,11 @@ func TestEnvoyGatewayPoliciesOfOthers(t *testing.T) {
 				p.SetGroupVersionKind(envoygateway.SecurityPolicyGVK)
 				p.SetNamespace(e2eNamespace)
 				p.SetName(name)
+				// Varco writes again the one deleted the turn before.
+				e.eventually("the policy "+name+" to be there", func() (bool, string) {
+					err := e.kube.Get(t.Context(), client.ObjectKeyFromObject(p), p)
+					return err == nil && p.GetDeletionTimestamp() == nil, fmt.Sprint(err)
+				})
 				// The finalizer of Varco holds it: it is taken off by force.
 				e.patch(envoygateway.SecurityPolicyGVK, name, `{"metadata":{"finalizers":null}}`)
 				_ = e.kube.Delete(t.Context(), p)
