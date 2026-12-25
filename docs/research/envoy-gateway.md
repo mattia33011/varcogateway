@@ -207,7 +207,7 @@ Data: 2026-12-25. k3d (k3s v1.35.5), Gateway API v1.6.1 canale standard, **Envoy
 
 Causa: i filtri (`ext_authz`, RBAC) arrivano ad Envoy con il listener (LDS), le rotte per conto loro (RDS). La connessione vecchia resta sul listener vecchio, senza il filtro, ma vede le rotte nuove. Nessun ordine di scrittura e nessuno stato la evitano: la policy è `Accepted` e la prova su una connessione nuova dà 401.
 
-Chiusa con due regole nella rotta: quella verso il backend chiede l'header `x-varco-pass` con un valore derivato dall'UID dell'API, che aggiunge solo il Verificatore (`headersToBackend` con `recomputeRoute: true`); l'altra riscrive il percorso e va al Verificatore, che risponde 503. Dopo: nessun 200 senza Chiave, con le stesse connessioni (`TestEnvoyGatewayNeverOpensOnOldConnections`).
+Chiusa con due regole nella rotta: quella verso il backend chiede l'header `x-varco-pass` con un valore derivato dall'UID dell'API, che aggiunge solo il Verificatore (`headersToBackend` con `recomputeRoute: true`); l'altra riscrive il percorso e va al Verificatore, che risponde 503. Dopo: nessun 200 senza Chiave su 200 connessioni aperte prima, 140 prima che l'host esistesse e 60 mentre l'API era Pubblica (`TestEnvoyGatewayNeverOpensOnOldConnections`).
 
 ### 10.2 Le Chiavi con `extAuth` HTTP
 
@@ -217,7 +217,8 @@ Chiusa con due regole nella rotta: quella verso il backend chiede l'header `x-va
 | Che cosa riceve il Verificatore | Metodo, percorso, `Authorization`, `Content-Length: 0`. Non il corpo né gli altri header |
 | Due header `Authorization` | Uniti con una virgola: rifiutati |
 | Che cosa riceve il backend | Né la Chiave né `x-varco-pass`, anche se li manda chi chiama |
-| Una replica del Verificatore uccisa | 503 per circa 2 s, poi l'altra risponde a tutto |
+| Riavvio progressivo del Verificatore | Non visto da 5.952 richieste |
+| Una replica del Verificatore uccisa | In una prova 503 per circa 2 s, in un'altra nessun errore su 1.456 richieste |
 | Nessuna replica pronta | 500 a tutti; la policy diventa `Accepted=False` con "ExtAuth: no ready endpoints for the related Service"; torna da sola |
 | `weight` di un `backendRef` | Il server API scrive `1` se manca: il driver lo dichiara, altrimenti la policy sembra sempre diversa da quella voluta |
 

@@ -244,9 +244,10 @@ k3d with Envoy Gateway 1.10.1 (`IMPLEMENTATION=envoy-gateway dev/cluster/e2e.sh`
 [the research](research/envoy-gateway.md#10-provato-sul-cluster), in Italian).
 
 - **Protected APIs depend on the verifier**, the service of Varco that Envoy asks at every request
-  ([why](adr/0007-verificatore-per-envoy-gateway.md), in Italian). With one of its two replicas killed, calls got 503 for
-  about 2 seconds. With none ready every call gets a 500 or a 503, with a valid Key too, and it works again by itself. The
-  panel can be down meanwhile. Each request costs one more call inside the cluster: its latency was not measured.
+  ([why](adr/0007-verificatore-per-envoy-gateway.md), in Italian). A rolling restart was not seen by
+  5,952 requests. With one of its two replicas killed, calls got 503 for about 2 seconds in one trial, and nothing was seen
+  in another. With none ready every call gets a 500 or a 503, with a valid Key too, and the panel says so; a valid Key was
+  let in 4 seconds after they came back, with nothing to do. The panel can be down meanwhile. Each request costs one more call inside the cluster: its latency was not measured.
 - **Keys travel in clear from the proxy to the verifier**, inside the cluster, over HTTP.
 - **A deploy can refuse one request with a 500 or 503 on a connection that was already open**, even with a valid Key.
   Envoy replaces its listener at such a deploy. Measured: 1 or 2 requests out of 6,000 to 11,000 at each of 8 changes of
@@ -258,11 +259,12 @@ k3d with Envoy Gateway 1.10.1 (`IMPLEMENTATION=envoy-gateway dev/cluster/e2e.sh`
 - **Replicas of the proxy are not counted**: they live in another namespace, so the panel shows only that the rate limit is
   per replica.
 - **No recording of calls and no traffic** in the panel.
-- **Policies of others.** On the route, the `ListenerSet` or the Gateway, a `SecurityPolicy` that takes the place of the one
-  of Varco is a conflict, and so is every `EnvoyPatchPolicy` on the Gateway. `EnvoyProxy.spec.filterOrder` and extension
-  policies are not checked. The time a new one stays in effect before the route is taken away was not measured as for
+- **Policies of others.** Three are conflicts: a `SecurityPolicy` on the route or the `ListenerSet` that takes the place of
+  the one of Varco, a `ClientTrafficPolicy` that writes the `Authorization` header before it is read, and every
+  `EnvoyPatchPolicy` on the Gateway or its class. `EnvoyProxy.spec.filterOrder` and extension policies are not checked. The time a new one stays in effect before the route is taken away was not measured as for
   agentgateway.
 - External backends need `extensionApis.enableBackend` in the configuration of Envoy Gateway.
+  From a Service to an external host and back, 2,461 requests without a Key were all 401 and 2,432 with one all 200.
 
 ## What was checked
 
