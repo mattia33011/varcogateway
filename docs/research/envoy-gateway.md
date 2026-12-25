@@ -226,7 +226,8 @@ Chiusa con due regole nella rotta: quella verso il backend chiede l'header `x-va
 
 - `SecurityPolicy` con `authorization.defaultAction: Deny` sul `ListenerSet`: accettata anche senza rotte. Una rotta senza una sua policy risponde 403. La policy della rotta la sostituisce per intero.
 - Ogni Deploy di un'API Protetta cambia il listener. Le connessioni aperte ricevono `connection: close`, e la loro ultima richiesta può avere un 500 o un 503 anche con una Chiave valida: da 1 a 2 su 6.000-11.000 per cambio di indirizzo, 8 cambi di fila.
-- Una policy altrui che toglie il controllo: Varco toglie la rotta, nessuna richiesta senza Chiave passata.
+- `SecurityPolicy` altrui che lasciano entrare tutti, su rotta, `ListenerSet`, suo listener, Gateway e regola: nessuna richiesta senza Chiave passata (circa 1.200 per caso). Cancellate a forza le policy di Varco, nemmeno: la rotta ha il cancello.
+- Una `ClientTrafficPolicy` che scrive una Chiave valida in ogni richiesta (`earlyRequestHeaders`): Varco toglie la rotta, ma in una prova su due 1 richiesta senza Chiave ha avuto 200 prima.
 
 ### 10.4 Limite di richieste
 

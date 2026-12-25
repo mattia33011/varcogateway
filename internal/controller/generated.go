@@ -255,7 +255,8 @@ func content(o *unstructured.Unstructured) map[string]any {
 func revertGenerated(api *v1alpha1.Api, live, want *unstructured.Unstructured, kind scope) bool {
 	changed := false
 
-	if !equality.Semantic.DeepEqual(content(live), content(want)) {
+	// The server drops what is empty, as the ConfigMap of an API without Keys.
+	if !equality.Semantic.DeepEqual(populated(content(live)), populated(content(want))) {
 		for key := range content(live) {
 			delete(live.Object, key)
 		}

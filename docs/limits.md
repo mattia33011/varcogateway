@@ -261,8 +261,9 @@ k3d with Envoy Gateway 1.10.1 (`IMPLEMENTATION=envoy-gateway dev/cluster/e2e.sh`
 - **No recording of calls and no traffic** in the panel.
 - **Policies of others.** Three are conflicts: a `SecurityPolicy` on the route or the `ListenerSet` that takes the place of
   the one of Varco, a `ClientTrafficPolicy` that writes the `Authorization` header before it is read, and every
-  `EnvoyPatchPolicy` on the Gateway or its class. `EnvoyProxy.spec.filterOrder` and extension policies are not checked. The time a new one stays in effect before the route is taken away was not measured as for
-  agentgateway.
+  `EnvoyPatchPolicy` on the Gateway or its class. `EnvoyProxy.spec.filterOrder` and extension policies are not checked. A
+  new one is in effect until the route is taken away: with a policy that writes a valid Key into every request, 1 request
+  without a Key got 200 in one trial out of two. Who can write such a policy already has a Key.
 - External backends need `extensionApis.enableBackend` in the configuration of Envoy Gateway.
   From a Service to an external host and back, 2,461 requests without a Key were all 401 and 2,432 with one all 200.
 

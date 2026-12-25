@@ -332,6 +332,8 @@ Reach the Gateway from your computer, and leave this running in another terminal
 kubectl -n gateway port-forward service/public 8081:80
 ```
 
+With Envoy Gateway the Service has [another name](#envoy-gateway), in the namespace `envoy-gateway-system`.
+
 Without a Key, the answer is 401:
 
 ```sh

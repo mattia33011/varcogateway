@@ -31,9 +31,8 @@ Next steps
 
 4. Prerequisites that the chart does not install: Gateway API (standard channel,
    1.5 or later) and, for protected APIs, agentgateway or Envoy Gateway. Every
-   Gateway in
-   config.gatewayClasses must let the namespace {{ .Release.Namespace }} attach
-   ListenerSets (spec.allowedListeners).
+   Gateway in config.gatewayClasses must let the namespace {{ .Release.Namespace }}
+   attach ListenerSets (spec.allowedListeners).
 
 5. Before uninstalling, delete every Api while Varco runs: the CRDs, the PVC and
    what Varco generated stay, and without Varco nothing is revoked or changed.
