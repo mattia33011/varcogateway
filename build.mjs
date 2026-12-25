@@ -122,6 +122,15 @@ function resolve(href, page, pages) {
   return `${github}/blob/${ref}/${file}${anchor ? `#${anchor}` : ""}`;
 }
 
+/** Copies a picture of the repository beside the other assets, and gives its address there. */
+function picture(src, page) {
+  if (/^[a-z]+:/i.test(src)) return src;
+  const file = join(repo, dirname(page.file), src);
+  if (!existsSync(file)) throw new Error(`${page.file}: the picture ${src} is not there`);
+  cpSync(file, join(dist, "assets", posix.basename(src)));
+  return `../../assets/${posix.basename(src)}`;
+}
+
 function renderPage(page, pages) {
   let tokens = page.sections.flatMap((s) => s.tokens);
   // The first heading is the title of the page, written by the template.
@@ -138,6 +147,7 @@ function renderPage(page, pages) {
     }
     for (const child of token.children ?? []) {
       if (child.type === "link_open") child.attrSet("href", resolve(child.attrGet("href"), page, pages));
+      if (child.type === "image") child.attrSet("src", picture(child.attrGet("src"), page));
     }
     return token;
   });
