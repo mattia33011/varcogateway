@@ -71,6 +71,10 @@ _Avoid_: quota (è per Consumatore, non c'è), throttling
 Il certificato con cui un host HTTPS è servito, in un `Secret` nel namespace di Varco, indicato nella configurazione dell'host. Lo crea e lo rinnova l'Operatore (per esempio con cert-manager, che Varco non installa): Varco non lo emette, non lo scrive e non legge il `Secret`, ma controlla ciò che il Gateway serve (nome, date, catena, con le CA di sistema più una facoltativa). Se non è valido, tutte le API dell'host vanno in Errore (`certificateInvalid`) con rotte e policy al loro posto, e tornano Pronte da sole al controllo successivo.
 _Avoid_: TLS dell'API (il certificato è dell'host, non della singola API)
 
+**Autorità interna**:
+Quella con cui Varco fa i certificati dei propri servizi chiamati dai Gateway, per ora il Verificatore, così che le Chiavi non viaggino in chiaro nel cluster. Li rinnova da sola; l'Operatore può dare un certificato suo al suo posto. Chi chiama un'API non la incontra mai: non ha a che fare con il Certificato dell'host. Nell'interfaccia: internal authority.
+_Avoid_: CA (da sola non dice di chi), certificato di Varco (non è quello del pannello né quello di un host)
+
 **API Protetta**:
 Un'API che risponde solo ai Consumatori con un Accesso. È la condizione predefinita.
 

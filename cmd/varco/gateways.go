@@ -37,6 +37,17 @@ func drivers(verifier config.Verifier) map[string]driver.Driver {
 	}
 }
 
+// encryption is what the Gateways of those drivers call encrypted.
+func encryption(verifier config.Verifier) *controller.Encryption {
+	if verifier.Service == "" {
+		return controller.NewEncryption()
+	}
+	return controller.NewEncryption(controller.Secured{
+		Service: verifier.Service, Port: int32(verifier.Port), //nolint:gosec // a port, checked with the configuration
+		Certificate: verifier.CertificateSecret, Authority: verifier.AuthoritySecret,
+	})
+}
+
 // watching is what looks after the cluster, and what the panel asks it.
 type watching struct {
 	logger     *slog.Logger
@@ -82,7 +93,8 @@ func newWatching(ctx context.Context, logger *slog.Logger, cfg *config.Config, r
 			Gateways: checker, Drivers: available, Confirmations: controller.NewConfirmations(),
 			Probe: prober, Certificates: controller.NewCertificateChecks(time.Duration(cfg.Probe.CertificateIntervalSeconds) * time.Second), Settle: controller.DefaultSettle, Handover: controller.DefaultHandover, OrphanGrace: controller.DefaultOrphanGrace,
 			RequestRetention: time.Duration(cfg.Requests.RetentionDays) * 24 * time.Hour, Changes: controller.NewChanges(),
-			Live: live.NewHub(),
+			Encryption: encryption(cfg.Verifier),
+			Live:       live.NewHub(),
 		},
 	}
 }

@@ -229,7 +229,9 @@
       "additionalProperties": false,
       "properties": {
         "replicas": {"type": "integer", "minimum": 1},
+        "tlsPort": {"type": "integer", "minimum": 1024, "maximum": 65535},
         "port": {"type": "integer", "minimum": 1024, "maximum": 65535},
+        "certificateSecret": {"type": "string", "pattern": "^([a-z0-9]([a-z0-9.-]*[a-z0-9])?)?$"},
         "resources": {
           "type": "object",
           "additionalProperties": false,

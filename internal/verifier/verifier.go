@@ -3,8 +3,8 @@
 
 // Package verifier answers the Gateways that cannot check a Key by themselves
 // (docs/adr/0007-verificatore-per-envoy-gateway.md). The proxy asks it at every
-// request to a Protected API, over HTTP, with the method, the host, the path and
-// the Authorization header of the request. The path follows the name of the Gateway.
+// request to a Protected API, over HTTPS (docs/adr/0008), with the method, the host,
+// the path and the Authorization header of the request. The path follows the name of the Gateway.
 // The verifier chooses the API as the Gateway chose the route: among those of the
 // host, the one with the longest path prefix. Were it wrong, the value it answers
 // with would be that of another route, and open nothing.
@@ -21,6 +21,7 @@ package verifier
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -47,6 +48,12 @@ import (
 // the time the proxies take to learn that it is going.
 const DefaultDrain = 10 * time.Second
 
+// What the cluster asks to know how the process is.
+const (
+	healthPath = "/healthz"
+	readyPath  = "/readyz"
+)
+
 // Verifier holds the hashes of the Keys of every route.
 type Verifier struct {
 	mu     sync.RWMutex
@@ -55,6 +62,8 @@ type Verifier struct {
 	hosts map[hostKey][]*record
 	// synced is set once every ConfigMap was read, and draining when it stops.
 	synced, draining atomic.Bool
+	// certificate is set before it serves, and nil when nobody serves.
+	certificate *Certificate
 }
 
 // record is what a ConfigMap says of a route. It does not change.
@@ -206,11 +215,11 @@ func bearer(authorization []string) (string, bool) {
 func (v *Verifier) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.URL.Path {
-	case "/healthz":
+	case healthPath:
 		w.WriteHeader(http.StatusOK)
 		return
-	case "/readyz":
-		if !v.synced.Load() || v.draining.Load() {
+	case readyPath:
+		if !v.synced.Load() || v.draining.Load() || v.certificate != nil && !v.certificate.Ready() {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
@@ -282,18 +291,27 @@ func (v *Verifier) Watch(ctx context.Context, client kubernetes.Interface, names
 	return nil
 }
 
-// Serve answers on the listener until ctx is done, and then for the time drain
+// Listeners are the ports of the verifier.
+type Listeners struct {
+	// Encrypted is the one the Gateways ask on.
+	Encrypted net.Listener
+	// Plain tells the cluster how the process is, and answers the policies that
+	// 0.6.0-rc.1 made for each route, until Varco has replaced them.
+	Plain net.Listener
+}
+
+// Serve answers on the listeners until ctx is done, and then for the time drain
 // more, so that no proxy finds nobody while it learns that this one is going.
-func (v *Verifier) Serve(ctx context.Context, logger *slog.Logger, listener net.Listener, drain time.Duration) error {
-	server := &http.Server{
-		Handler: v, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second,
-		// Longer than a proxy keeps a connection it does not use, so that it is
-		// not this end that closes one that is about to be used.
-		IdleTimeout: 2 * time.Hour,
-		ErrorLog:    slog.NewLogLogger(logger.Handler(), slog.LevelDebug),
+func (v *Verifier) Serve(ctx context.Context, logger *slog.Logger, on Listeners, certificate *Certificate, drain time.Duration) error {
+	v.certificate = certificate
+	serving := map[*http.Server]net.Listener{
+		v.server(logger, v):                           tls.NewListener(on.Encrypted, certificate.TLS()),
+		v.server(logger, http.HandlerFunc(v.plainly)): on.Plain,
 	}
-	failed := make(chan error, 1)
-	go func() { failed <- server.Serve(listener) }()
+	failed := make(chan error, len(serving))
+	for server, listener := range serving {
+		go func() { failed <- server.Serve(listener) }()
+	}
 	select {
 	case err := <-failed:
 		return err
@@ -301,7 +319,9 @@ func (v *Verifier) Serve(ctx context.Context, logger *slog.Logger, listener net.
 	}
 	v.draining.Store(true)
 	// Each answer from now on closes its connection.
-	server.SetKeepAlivesEnabled(false)
+	for server := range serving {
+		server.SetKeepAlivesEnabled(false)
+	}
 	select {
 	case err := <-failed:
 		return err
@@ -309,8 +329,32 @@ func (v *Verifier) Serve(ctx context.Context, logger *slog.Logger, listener net.
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if err := server.Shutdown(ctx); err != nil && !errors.Is(err, context.DeadlineExceeded) {
-		return err
+	var stopped error
+	for server := range serving {
+		if err := server.Shutdown(ctx); err != nil && !errors.Is(err, context.DeadlineExceeded) {
+			stopped = errors.Join(stopped, err)
+		}
 	}
-	return nil
+	return stopped
+}
+
+func (v *Verifier) server(logger *slog.Logger, handler http.Handler) *http.Server {
+	return &http.Server{
+		Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second,
+		// Longer than a proxy keeps a connection it does not use, so that it is
+		// not this end that closes one that is about to be used.
+		IdleTimeout: 2 * time.Hour,
+		ErrorLog:    slog.NewLogLogger(logger.Handler(), slog.LevelDebug),
+	}
+}
+
+// plainly answers on the port that is not encrypted: nothing of this version
+// sends a Key there, and none that comes is looked at but for a policy of a route.
+func (v *Verifier) plainly(w http.ResponseWriter, r *http.Request) {
+	if _, _, ok := envoygateway.ParseCheckPath(r.URL.Path); !ok && r.URL.Path != healthPath && r.URL.Path != readyPath {
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(envoygateway.UndecidedStatus)
+		return
+	}
+	v.ServeHTTP(w, r)
 }

@@ -6,6 +6,7 @@ package verifier
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"io"
 	"log/slog"
 	"net"
@@ -19,6 +20,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/mattia33011/varcogateway/internal/certtest"
 	"github.com/mattia33011/varcogateway/internal/driver"
 	"github.com/mattia33011/varcogateway/internal/driver/envoygateway"
 	"github.com/mattia33011/varcogateway/internal/driver/keysmap"
@@ -236,27 +238,39 @@ func TestFollowsTheKeys(t *testing.T) {
 	await("vk_next", 503)
 }
 
-// Told to stop, it says it is not ready and goes on answering for the drain.
-func TestDrains(t *testing.T) {
-	v, _ := started(t, keys("varco-orders", key))
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+// served is the name of the certificate.
+const served = "varco-verifier.apim.svc"
+
+func listen(t *testing.T) net.Listener {
+	t.Helper()
+	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
+	return l
+}
+
+// Told to stop, it says it is not ready and goes on answering for the drain.
+func TestDrains(t *testing.T) {
+	v, _ := started(t, keys("varco-orders", key))
+	on := Listeners{Encrypted: listen(t), Plain: listen(t)}
+	root := certtest.NewAuthority(t, "varco")
+	certificate := NewCertificate(slog.New(slog.DiscardHandler))
+	callers := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: root.Pool(), ServerName: served, MinVersion: tls.VersionTLS12}}}
 	var logs bytes.Buffer
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	done := make(chan error, 1)
 	go func() {
-		done <- v.Serve(ctx, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})), listener, 700*time.Millisecond)
+		done <- v.Serve(ctx, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})), on, certificate, 700*time.Millisecond)
 	}()
-	get := func(path string) int {
-		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+listener.Addr().String()+path, nil)
+	get := func(address string) int {
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, address, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		r.Header.Set("Authorization", "Bearer "+key)
-		res, err := http.DefaultClient.Do(r)
+		res, err := callers.Do(r)
 		if err != nil {
 			return 0
 		}
@@ -264,12 +278,25 @@ func TestDrains(t *testing.T) {
 		_ = res.Body.Close()
 		return res.StatusCode
 	}
-	check := envoygateway.CheckPath("varco-orders", pass)
-	if got := get(check); got != 200 {
-		t.Fatalf("before: %d", got)
+	plain, encrypted := "http://"+on.Plain.Addr().String(), "https://"+on.Encrypted.Addr().String()
+	check := encrypted + envoygateway.CheckPath("varco-orders", pass)
+	// Without a certificate it lives, is not ready and answers nobody.
+	if live, ready, asked := get(plain+"/healthz"), get(plain+"/readyz"), get(check); live != 200 || ready != 503 || asked != 0 {
+		t.Fatalf("without a certificate: %d, %d, %d", live, ready, asked)
+	}
+	leaf := root.Issue(t, certtest.Options{Names: []string{served}})
+	if err := certificate.set(leaf.Chain, leaf.Key); err != nil {
+		t.Fatal(err)
+	}
+	if ready, asked := get(plain+"/readyz"), get(check); ready != 200 || asked != 200 {
+		t.Fatalf("before: %d, %d", ready, asked)
+	}
+	// What is not encrypted answers the policies of 0.6.0-rc.1 and no others.
+	if old, now := get(plain+envoygateway.CheckPath("varco-orders", pass)), get(plain+envoygateway.AskPath("gw")+"orders"); old != 200 || now != envoygateway.UndecidedStatus {
+		t.Errorf("not encrypted: %d, %d", old, now)
 	}
 	stop()
-	for deadline := time.Now().Add(500 * time.Millisecond); get("/readyz") != 503; {
+	for deadline := time.Now().Add(500 * time.Millisecond); get(plain+"/readyz") != 503; {
 		if time.Now().After(deadline) {
 			t.Fatal("still ready")
 		}

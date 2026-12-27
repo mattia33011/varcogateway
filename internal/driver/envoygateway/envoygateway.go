@@ -138,7 +138,8 @@ func ParseCheckPath(path string) (route, pass string, ok bool) {
 // Options says where the verifier is.
 type Options struct {
 	// Service is the name of its Service, in the namespace of Varco, and Port the
-	// port of the Service.
+	// port of the Service that is encrypted: whoever writes the resources sees to
+	// that (driver.Capabilities.Service).
 	Service string
 	Port    int32
 }
@@ -148,8 +149,9 @@ type envoyGateway struct{ verifier Options }
 // New returns the driver.
 func New(o Options) driver.Driver { return envoyGateway{verifier: o} }
 
-func (envoyGateway) Capabilities() driver.Capabilities {
+func (e envoyGateway) Capabilities() driver.Capabilities {
 	return driver.Capabilities{
+		Service:       e.verifier.Service,
 		ProtectedAPIs: true, ExternalBackends: true, CORS: true,
 		RefusalBody: RefusalBody, ThrottleBody: ThrottleBody, UndecidedStatus: UndecidedStatus,
 		// A local limit: one counter per proxy replica, never shared.
@@ -494,9 +496,11 @@ func (e envoyGateway) Enforced(host driver.Host, route *gatewayv1.HTTPRoute, exi
 	return len(e.Conflicts(driver.API{Host: host, Route: route.Name, Labels: route.Labels}, existing)) == 0
 }
 
+// toVerifier does not look at the port, which 0.6.0-rc.1 had another of: on none the
+// verifier lets a request through.
 func (e envoyGateway) toVerifier(rule gatewayv1.HTTPRouteRule) bool {
 	return len(rule.BackendRefs) > 0 && !slices.ContainsFunc(rule.BackendRefs, func(b gatewayv1.HTTPBackendRef) bool {
-		return b.Kind != nil && *b.Kind != "Service" || string(b.Name) != e.verifier.Service || b.Port == nil || *b.Port != e.verifier.Port
+		return b.Kind != nil && *b.Kind != "Service" || string(b.Name) != e.verifier.Service
 	})
 }
 

@@ -134,12 +134,14 @@ func TestEnvoyGatewayNeedsTheVerifier(t *testing.T) {
         name: public
         probeAddress: 10.0.0.10
 `
-	got, err := load(write(t, class+"verifier: {service: varco-verifier, port: 9090}\n"), outside(t))
-	if err != nil || got.Verifier != (Verifier{Service: "varco-verifier", Port: 9090}) {
+	got, err := load(write(t, class+"verifier: {service: varco-verifier, port: 9443, certificateSecret: varco-verifier-tls, authoritySecret: varco-ca}\n"), outside(t))
+	if err != nil || got.Verifier != (Verifier{Service: "varco-verifier", Port: 9443, CertificateSecret: "varco-verifier-tls", AuthoritySecret: "varco-ca"}) { //nolint:gosec // names of Secrets
 		t.Fatalf("%+v, %v", got, err)
 	}
 	for name, test := range map[string]struct{ content, want string }{
 		"no verifier":      {class, "verifier.service"},
+		"no certificate":   {class + "verifier: {service: v, port: 9443}\n", "verifier.certificateSecret"},
+		"one Secret":       {class + "verifier: {service: v, port: 9443, certificateSecret: a, authoritySecret: a}\n", "verifier.authoritySecret"},
 		"no port":          {class + "verifier: {service: varco-verifier}\n", "verifier.port"},
 		"not a name":       {class + "verifier: {service: \"a b\", port: 9090}\n", "verifier.service"},
 		"no probe address": {strings.Replace(class, "        probeAddress: 10.0.0.10\n", "", 1) + "verifier: {service: v, port: 9090}\n", "probeAddress"},

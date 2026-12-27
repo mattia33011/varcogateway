@@ -34,11 +34,13 @@ var (
 
 func newEnvoyFixture(t *testing.T) *fixture {
 	f := newFixture(t)
-	d := envoygateway.New(envoygateway.Options{Service: verifierName, Port: 9090})
+	d := envoygateway.New(envoygateway.Options{Service: verifierName, Port: 9443})
 	f.options.Drivers[config.DriverEnvoyGateway] = d
 	f.gateways.list[0].Driver = config.DriverEnvoyGateway
 	f.gateways.list[0].Capabilities = d.Capabilities()
-	f.use(kube)
+	f.installVerifier()
+	f.secure(authoritySecret)
+	f.encrypt()
 	return f
 }
 

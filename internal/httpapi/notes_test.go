@@ -60,6 +60,35 @@ func TestBackendDown(t *testing.T) {
 	}
 }
 
+func TestKeyEncryption(t *testing.T) {
+	p := newPanel(t)
+	e := p.exposure("/orders", v1alpha1.ProtectionProtected)
+	p.api("orders", v1alpha1.ApiSpec{Draft: *e, Deployed: e})
+	see := func(reason string) *KeyEncryption {
+		p.observe("orders", v1alpha1.ApiStatus{State: v1alpha1.ApiStateReady, Conditions: []metav1.Condition{
+			condition(v1alpha1.ConditionKeysEncrypted, metav1.ConditionTrue, reason, time.Minute),
+		}})
+		return p.get("orders").KeyEncryption
+	}
+	if k := see(v1alpha1.ConditionReasonEncrypted); k != nil {
+		t.Errorf("nothing is wrong: %+v", k)
+	}
+	for reason, want := range map[string]KeyEncryptionProblem{
+		v1alpha1.ConditionReasonPolicyWasMissing: KeyEncryptionProblemPolicyWasMissing,
+		v1alpha1.ConditionReasonPolicyNotInPlace: KeyEncryptionProblemPolicyNotInPlace,
+		v1alpha1.ConditionReasonInvalid:          KeyEncryptionProblemCertificateInvalid,
+		v1alpha1.ConditionReasonExpiringSoon:     KeyEncryptionProblemCertificateExpiring,
+	} {
+		if k := see(reason); k == nil || k.Problem != want || k.Message != "Seen." {
+			t.Errorf("%s: %+v", reason, k)
+		}
+	}
+	p.controller.stopped.Store(true)
+	if k := p.get("orders").KeyEncryption; k != nil {
+		t.Errorf("what is not confirmed is told: %+v", k)
+	}
+}
+
 func TestCertificateExpiring(t *testing.T) {
 	p := newPanel(t)
 	e := p.exposure("/orders", v1alpha1.ProtectionPublic)

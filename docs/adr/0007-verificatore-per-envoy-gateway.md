@@ -19,7 +19,7 @@ Le API Protette di un Gateway hanno **una sola** `SecurityPolicy`, che sceglie l
 ## Consequences
 
 - Su Envoy Gateway il traffico delle API Protette dipende da un servizio di Varco. Il pannello può restare spento.
-- La Chiave viaggia in chiaro dentro il cluster, dal proxy al Verificatore, come già dal Gateway a un Backend in HTTP.
+- La Chiave passa dal proxy al Verificatore dentro il cluster: in chiaro nella `0.6.0-rc.1`, poi sempre cifrata ([ADR 0008](0008-chiamate-a-varco-cifrate.md)).
 - Il valore che apre il cancello è scritto nella `HTTPRoute`. Chi può leggerla può passare solo da una connessione rimasta sul listener vecchio; chi può scriverla può già aprire l'API.
 - Quando il listener cambia lo stesso (la prima API di un Gateway, l'ultima, il Verificatore senza repliche pronte, un host HTTPS nuovo) la prima richiesta di una connessione aperta prima può avere un 500 o 503, anche con una Chiave valida: è il prezzo di restare chiusi.
 - Il confine dei driver ha in più `Output.Gate`, che il nucleo traduce in due regole, `Common`, le risorse condivise da un Gateway, e l'etichetta e il CORS della rotta. agentgateway non li usa.

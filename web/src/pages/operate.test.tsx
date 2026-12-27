@@ -92,6 +92,20 @@ describe("what to look at although it works", () => {
     );
   });
 
+  it("tells that Keys may have travelled in clear, and what to do", async () => {
+    const state = mock("warnings");
+    find(state, "orders").keyEncryption = {
+      problem: "policyWasMissing",
+      message: "The BackendTLSPolicy varco-verifier was missing.",
+    };
+    open("/apis/orders");
+    expect(
+      await screen.findByLabelText("Some Keys may have travelled in clear"),
+    ).toHaveTextContent(
+      "The BackendTLSPolicy varco-verifier was missing. If others can read the traffic of the cluster, replace the Keys in use.",
+    );
+  });
+
   it("tells it before a deploy, without holding it back", async () => {
     const state = mock("warnings");
     const draft = find(state, "payments");

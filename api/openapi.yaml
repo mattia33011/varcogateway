@@ -1519,6 +1519,7 @@ components:
         accessCount: { type: integer, minimum: 0 }
         backendDown: { $ref: "#/components/schemas/BackendDown" }
         certificateExpiring: { $ref: "#/components/schemas/CertificateExpiring" }
+        keyEncryption: { $ref: "#/components/schemas/KeyEncryption" }
         warnings:
           type: array
           items: { $ref: "#/components/schemas/Reason" }
@@ -1558,6 +1559,22 @@ components:
           type: string
           format: date-time
           description: Present while the Gateway cannot be reached.
+
+    KeyEncryption:
+      type: object
+      description: |
+        What to look at in how the Gateway sends the Keys of a Protected API to the
+        verifier of Varco, over TLS. Absent when nothing is wrong, and for a Gateway
+        that checks the Keys itself.
+      required: [problem, message]
+      properties:
+        problem:
+          type: string
+          enum: [policyNotInPlace, policyWasMissing, certificateInvalid, certificateExpiring]
+          description: >-
+            `policyWasMissing` is told for 7 days after Varco made the policy again:
+            Keys sent meanwhile travelled in clear inside the cluster.
+        message: { type: string }
 
     DeployNotes:
       type: object

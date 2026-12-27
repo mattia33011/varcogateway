@@ -87,6 +87,9 @@ type Options struct {
 	// Certificates keeps what was found of the certificate of each HTTPS host.
 	// Without one a record with the default interval is used.
 	Certificates *CertificateChecks
+	// Encryption is what is known of the services of Varco that the Gateways
+	// call. A driver that needs one that is not there only waits.
+	Encryption *Encryption
 	// Live, when set, is told of every change of the resources of Varco.
 	Live *live.Hub
 }
@@ -281,7 +284,8 @@ func (r *reconciler) expose(ctx context.Context, api *v1alpha1.Api) (outcome, er
 
 // deploy writes what the deployed exposure needs, in order, and tells how far
 // the implementation of the Gateway got with it. The order keeps an API from
-// answering without the protection it asks for:
+// answering without the protection it asks for. Nothing is written before the
+// calls to Varco that it needs can be encrypted (see unencrypted). Then:
 //
 //  1. the ListenerSet of the host, accepted as it is now;
 //  2. the reservation of the host, which refuses whatever has no policy of its
@@ -394,6 +398,17 @@ func (r *reconciler) deploy(ctx context.Context, api *v1alpha1.Api) (outcome, er
 			}
 			return *foreign, nil
 		}
+	}
+
+	if w := r.unencrypted(want.driver.Capabilities()); w != nil {
+		// What there is of a version before goes on, with the Keys of now: one that
+		// was revoked must not wait.
+		if routeExists {
+			if _, err := r.refreshProtection(ctx, api, &route); err != nil {
+				return outcome{}, err
+			}
+		}
+		return *w, nil
 	}
 
 	if !routeExists {

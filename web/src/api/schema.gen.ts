@@ -1055,6 +1055,7 @@ export interface components {
             accessCount: number;
             backendDown?: components["schemas"]["BackendDown"];
             certificateExpiring?: components["schemas"]["CertificateExpiring"];
+            keyEncryption?: components["schemas"]["KeyEncryption"];
             warnings: components["schemas"]["Reason"][];
         };
         /**
@@ -1089,6 +1090,19 @@ export interface components {
              * @description Present while the Gateway cannot be reached.
              */
             lastCheckedAt?: string;
+        };
+        /**
+         * @description What to look at in how the Gateway sends the Keys of a Protected API to the
+         *     verifier of Varco, over TLS. Absent when nothing is wrong, and for a Gateway
+         *     that checks the Keys itself.
+         */
+        KeyEncryption: {
+            /**
+             * @description `policyWasMissing` is told for 7 days after Varco made the policy again: Keys sent meanwhile travelled in clear inside the cluster.
+             * @enum {string}
+             */
+            problem: "policyNotInPlace" | "policyWasMissing" | "certificateInvalid" | "certificateExpiring";
+            message: string;
         };
         DeployNotes: {
             backendDown?: components["schemas"]["BackendDown"];

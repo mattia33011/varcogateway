@@ -117,7 +117,15 @@ recording:
 # request to a Protected API, and refuse everything while no replica answers.
 verifier:
   replicas: 2
+  # The Gateways ask here, always over TLS.
+  tlsPort: 9443
+  # The health checks, and the policies that 0.6.0-rc.1 made until they are replaced.
   port: 9090
+  # Empty: Varco makes the certificate and renews it. Otherwise the name of a Secret
+  # of yours in this namespace, with tls.crt, tls.key and the authority in ca.crt, for
+  # the name <Service of the verifier>.<namespace>.svc (see README.md). It is never
+  # the certificate of a host of your APIs.
+  certificateSecret: ""
   resources:
     requests:
       cpu: 25m

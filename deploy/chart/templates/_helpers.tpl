@@ -56,6 +56,16 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- printf "%s-verifier" (include "varco.fullname" . | trunc 54 | trimSuffix "-") -}}
 {{- end -}}
 
+{{/* The Secret with the authority that Varco makes certificates with. */}}
+{{- define "varco.authority" -}}
+{{- printf "%s-authority" (include "varco.fullname" . | trunc 53 | trimSuffix "-") -}}
+{{- end -}}
+
+{{/* The Secret with the certificate of the verifier: the one given, or the one Varco fills. */}}
+{{- define "varco.verifierCertificate" -}}
+{{- default (printf "%s-tls" (include "varco.verifierName" .)) .Values.verifier.certificateSecret -}}
+{{- end -}}
+
 {{- define "varco.verifierSelectorLabels" -}}
 app.kubernetes.io/name: varco-verifier
 app.kubernetes.io/instance: {{ .Release.Name }}

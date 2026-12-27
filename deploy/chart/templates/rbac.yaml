@@ -83,6 +83,39 @@ rules:
   - apiGroups: [""]
     resources: [configmaps]
     verbs: [get, list, watch, create, update, patch, delete]
+{{- if include "varco.usesVerifier" $ }}
+  # What encrypts the calls of the Gateways to the verifier.
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [backendtlspolicies]
+    verbs: [get, list, watch, create, update]
+{{- if $.Values.verifier.certificateSecret }}
+  # The certificate you give for it: only read, to check it and to tell the
+  # Gateways its authority.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get]
+    resourceNames: [{{ include "varco.verifierCertificate" $ | quote }}]
+{{- else }}
+  # The authority of Varco and the certificate of the verifier, by name: the chart
+  # makes them empty. No other Secret can be read.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, update]
+    resourceNames: [{{ include "varco.authority" $ | quote }}, {{ include "varco.verifierCertificate" $ | quote }}]
+{{- end }}
+{{- if not (has $namespace $backends) }}
+  # Whether the verifier has a pod that answers over TLS.
+  - apiGroups: [""]
+    resources: [services]
+    verbs: [get]
+    resourceNames: [{{ include "varco.verifierName" $ | quote }}]
+{{- if not (has $namespace (keys $gateways)) }}
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [list]
+{{- end }}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- if has $namespace (keys $gateways) }}
   # The Gateway, to see that it is accepted and what it lets attach.

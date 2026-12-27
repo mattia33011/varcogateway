@@ -112,7 +112,9 @@ APIs that a Developer sees is kept for `config.permissions.listCacheSeconds`.
 | `recording.port` | `4318` | The port, and that of the Service `<name>-recording`. Not the port of the panel or of the metrics. |
 | `recording.clusterDomain` | `cluster.local` | Only for a cluster with another domain. |
 | `verifier.replicas` | `2` | Replicas of the [verifier](#verifier), which is there only with the driver `envoy-gateway`. |
-| `verifier.port` | `9090` | Its port, and that of the Service `<name>-verifier`. |
+| `verifier.tlsPort` | `9443` | The port the Gateways ask on, over TLS, and that of the Service `<name>-verifier`. |
+| `verifier.port` | `9090` | The port of its health checks. It also answers the policies made by `0.6.0-rc.1`, until they are replaced. |
+| `verifier.certificateSecret` | none | A Secret of yours with [its certificate](#the-certificate-of-the-verifier). Empty, Varco makes one and renews it. |
 | `verifier.resources` | requests 25m CPU, 32Mi | No limits by default. |
 | `grafana.dashboard.enabled` | `false` | The dashboard in a ConfigMap, for the sidecar of Grafana. |
 | `grafana.dashboard.labels` | `grafana_dashboard: "1"` | The labels that the sidecar looks for. |
@@ -164,6 +166,9 @@ Role `<name>` in the **release namespace**:
 | `agentgatewaypolicies`, `agentgatewaybackends` (agentgateway.dev): get, list, watch, create, update, patch, delete | Policies of the driver, and the backend of a route to an external host; they carry a finalizer. |
 | `securitypolicies`, `backendtrafficpolicies`, `backends` (gateway.envoyproxy.io): get, list, watch, create, update, patch, delete; `clienttrafficpolicies`, `envoypatchpolicies`: list, watch | The same for the driver `envoy-gateway`. The last two are only read, to tell whether they let requests through. |
 | `configmaps`: get, list, watch, create, update, patch, delete | The ConfigMap with the hashes of Keys of a route, with a finalizer. `resourceNames` cannot restrict `create`, so it covers every ConfigMap of the namespace. |
+| `backendtlspolicies` (gateway.networking.k8s.io): get, list, watch, create, update. Only with a verifier | The policy that makes the Gateways speak TLS to the verifier. |
+| `secrets`: get, update, only `<name>-authority` and `<name>-verifier-tls`. Only with a verifier | What Varco makes its certificate with. With `verifier.certificateSecret`: get, only that one. |
+| `services`: get, only the verifier; `endpointslices`: list. Only with a verifier | Whether a pod of the verifier answers over TLS, before the first API uses it. |
 | `services`: get, list | Check before a deploy and suggestions (#16, #17), when the release namespace is a backend namespace. |
 | `endpointslices` (`discovery.k8s.io`): list | Whether a backend has a ready endpoint, and how many replicas of the proxy are ready, when the release namespace is a backend or a Gateway namespace. |
 
@@ -202,9 +207,42 @@ key is valid.
 - **While none of its pods is ready, protected APIs refuse every request.** Hence two replicas, a rolling update that
   never goes below them, and a PodDisruptionBudget. Public APIs do not use it.
 - It is apart from the panel: an upgrade or a stop of the panel does not touch the APIs.
-- Its ServiceAccount can only read the ConfigMaps of the release namespace, where the hashes are. It logs no request.
-- Envoy sends it the keys in plain HTTP inside the cluster. If you have NetworkPolicies, let the pods of the proxies
-  reach its port, and nothing else.
+- Its ServiceAccount can only read the ConfigMaps of the release namespace, where the hashes are, and the Secret with its
+  certificate. It logs no request.
+- Envoy sends it the keys over TLS, always. If you have NetworkPolicies, let the pods of the proxies reach
+  `verifier.tlsPort`, and nothing else.
+
+### The certificate of the verifier
+
+**It is not the certificate of your hosts.** That one, for example from Let's Encrypt, stays yours: Varco does not make it,
+read it or change it. This one is only for the calls from the proxies to the verifier, inside the cluster.
+
+With nothing to set, Varco makes an authority (Secret `<name>-authority`, 10 years) and the certificate (Secret
+`<name>-verifier-tls`, 90 days, renewed after 30), and tells the Gateways to trust that authority with the `ConfigMap`
+`<name>-verifier-ca` and the `BackendTLSPolicy` `<name>-verifier`.
+
+- **A certificate that is expired or not valid closes the protected APIs**, and never opens them. With the one of Varco that
+  takes 60 days with Varco off.
+- **Do not delete the `BackendTLSPolicy`.** Without it Envoy speaks HTTP. Varco makes it again at once, and the panel
+  says for 7 days that keys may have travelled in clear.
+- **Do not delete the two Secrets**: the chart makes them empty, and Varco may fill them but not create them. `helm upgrade`
+  brings them back. To have another authority and certificate, empty the first: `kubectl -n <ns> patch secret <name>-authority
+  --type=json -p '[{"op":"remove","path":"/data"}]'`.
+
+To use your own, for example from cert-manager with an internal CA, set `verifier.certificateSecret` to a Secret of the
+release namespace with `tls.crt`, `tls.key` and the authority in `ca.crt`. It must be for the name
+`<name>-verifier.<namespace>.svc`, which no public authority signs. You renew it; Varco reads it every 30 seconds, tells the
+Gateways its authority, and warns in the panel when it is about to expire or not valid.
+
+```yaml
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: varco-verifier, namespace: varco}
+spec:
+  secretName: my-verifier-tls # verifier.certificateSecret
+  dnsNames: [varco-verifier.varco.svc]
+  issuerRef: {name: internal-ca, kind: ClusterIssuer}
+```
 
 [The limits in detail](../../docs/limits.md#envoy-gateway).
 
