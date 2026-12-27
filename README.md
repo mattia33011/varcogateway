@@ -128,6 +128,8 @@ What is different from agentgateway:
 - **The keys are checked by the verifier**, a small service of Varco that the chart installs in two replicas. Envoy asks
   it at every request to a protected API. While none of its pods is ready, protected APIs refuse everything; the panel
   can be down.
+- All the protected APIs of a Gateway share one `SecurityPolicy`, and each host has a route that never answers, named
+  `….hold`: they keep open connections, such as WebSockets, when other APIs come and go. Do not delete them.
 - Calls cannot be recorded, and the panel shows no traffic.
 - [The limits](docs/limits.md#envoy-gateway) are its own.
 

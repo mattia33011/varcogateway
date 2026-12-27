@@ -51,8 +51,17 @@ type Driver interface {
 	// Reservation returns the "deny all" resources of a host: whatever reaches
 	// its ListenerSet without a policy of its own is refused. The core applies
 	// them and sees them accepted before it creates any route on the host. A
-	// driver without Protected APIs returns none.
+	// driver without Protected APIs returns none. An HTTPRoute among them is one
+	// that never answers, and holds the host for nobody.
 	Reservation(host Host) ([]Resource, error)
+
+	// Common returns the resources that the Protected APIs of a Gateway share,
+	// nil for a driver that protects each route by itself. The core writes them
+	// with the first host of the Gateway, whatever the protection of its APIs,
+	// and removes them with the last, so that an API that comes or goes changes
+	// nothing for the others. They are seen accepted, as Status judges them for
+	// the host, before the route of a Protected API is written.
+	Common(host Host) ([]Resource, error)
 
 	// Generate returns what one route of an API needs beside the route itself:
 	// the protection with its Keys, or the opening of a Public API, the rate
@@ -65,14 +74,15 @@ type Driver interface {
 	// status is accepted.
 	Status(host Host, observed *unstructured.Unstructured) Status
 
-	// Enforced tells whether the resources found in the cluster make the route
-	// of an API refuse every request without a valid Key, as they are now: the
-	// resources of Varco as it generates them for a Protected API, accepted by
-	// the implementation as they are now, and no resource of others that
-	// prevails over them (see Conflicts). The core uses it to keep such a route
-	// while a new deploy is refused, and removes any other. existing is as for
-	// Conflicts. A driver without Protected APIs answers false.
-	Enforced(host Host, route string, existing []*unstructured.Unstructured) bool
+	// Enforced tells whether the route of an API, as it is in the cluster,
+	// refuses every request without a valid Key: because of the resources of
+	// Varco, as it generates them for a Protected API and accepted by the
+	// implementation as they are now, or because the route is closed by itself
+	// (see Gate); and no resource of others prevails (see Conflicts). The core
+	// uses it to keep such a route while a new deploy is refused, and removes any
+	// other. existing is as for Conflicts. A driver without Protected APIs
+	// answers false.
+	Enforced(host Host, route *gatewayv1.HTTPRoute, existing []*unstructured.Unstructured) bool
 
 	// Conflicts reports the resources of others that prevail over those of
 	// Varco on this API, or may do so, or open the route to requests Varco
@@ -127,6 +137,9 @@ type API struct {
 	// an API, the old and the new route exist together, each with its own
 	// resources: their names must derive from Route, not from Name.
 	Route string
+	// Hostname and PathPrefix are the address of the route.
+	Hostname   string
+	PathPrefix string
 	// Labels are those of the route and of the ListenerSet of the host, as the
 	// core writes them. A resource of others that selects by label can be
 	// recognised with them. Nil means they are not known, and a resource that
@@ -171,6 +184,11 @@ type Resource struct {
 	// it only when nothing cites it any more. Pointing a policy at its target
 	// is not citing it.
 	References []Reference
+	// Early is for a resource that is safe before the route is there or has
+	// changed, because it does not open the route as it was. It is written first,
+	// so that the route is never without it; what the implementation says of it
+	// is waited for only after the route.
+	Early bool
 }
 
 // Reference names a generated resource.
@@ -194,7 +212,18 @@ type Output struct {
 	// Gate closes the route of a Protected API by itself, nil when the
 	// resources are enough.
 	Gate *Gate
+	// RouteLabel is the value of the label RouteLabel of the route, for a
+	// resource of Common that selects the routes by it. The route has no such
+	// label when it is empty.
+	RouteLabel string
+	// CORS are the answers to browsers, for an implementation that reads them
+	// from the route: the core puts them on each of its rules. Nil when the API
+	// has none, or a resource says them.
+	CORS *gatewayv1.HTTPCORSFilter
 }
+
+// RouteLabel is the label by which the resources of Common select the routes.
+const RouteLabel = "varcogateway.dev/protected-by"
 
 // Gate makes a route closed by construction, for an implementation that applies
 // the policy of a route and the route itself at different times: a connection

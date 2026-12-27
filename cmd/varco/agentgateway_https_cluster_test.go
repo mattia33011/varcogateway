@@ -41,6 +41,8 @@ import (
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/certtest"
 	"github.com/mattia33011/varcogateway/internal/controller"
+	"github.com/mattia33011/varcogateway/internal/driver"
+	"github.com/mattia33011/varcogateway/internal/driver/envoygateway"
 	"github.com/mattia33011/varcogateway/internal/httpapi"
 )
 
@@ -269,6 +271,9 @@ func (e *e2e) stillThere(name string) {
 		e.t.Errorf("the route of %s: %v", name, err)
 	}
 	policies := []string{controller.ListenerSetName("apim", "varco", e2eSecureHost) + "-deny", controller.RouteName(name) + "-auth"}
+	if onEnvoy() {
+		policies[1] = envoygateway.CommonName(driver.Gateway{Namespace: "apim", Name: "varco"})
+	}
 	for _, policy := range policies {
 		p := &unstructured.Unstructured{}
 		p.SetGroupVersionKind(e.on.policy)

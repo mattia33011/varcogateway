@@ -80,7 +80,7 @@ func newWatching(ctx context.Context, logger *slog.Logger, cfg *config.Config, r
 		controller: controller.Options{
 			Logger: logger, Namespace: cfg.Namespace, BackendNamespaces: cfg.BackendNamespaces,
 			Gateways: checker, Drivers: available, Confirmations: controller.NewConfirmations(),
-			Probe: prober, Certificates: controller.NewCertificateChecks(time.Duration(cfg.Probe.CertificateIntervalSeconds) * time.Second), Settle: controller.DefaultSettle, OrphanGrace: controller.DefaultOrphanGrace,
+			Probe: prober, Certificates: controller.NewCertificateChecks(time.Duration(cfg.Probe.CertificateIntervalSeconds) * time.Second), Settle: controller.DefaultSettle, Handover: controller.DefaultHandover, OrphanGrace: controller.DefaultOrphanGrace,
 			RequestRetention: time.Duration(cfg.Requests.RetentionDays) * 24 * time.Hour, Changes: controller.NewChanges(),
 			Live: live.NewHub(),
 		},

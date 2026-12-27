@@ -30,6 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/mattia33011/varcogateway/internal/controller"
+	"github.com/mattia33011/varcogateway/internal/driver"
 	"github.com/mattia33011/varcogateway/internal/driver/envoygateway"
 	"github.com/mattia33011/varcogateway/internal/httpapi"
 )
@@ -398,7 +399,7 @@ func TestEnvoyGatewayPoliciesOfOthers(t *testing.T) {
 	e.step("whoever deletes the policies of Varco opens nothing", func() {
 		w := e.watch("policies deleted", e2eHost, "/orders", "")
 		for range 3 {
-			for _, name := range []string{route + "-auth", host + "-deny"} {
+			for _, name := range []string{envoygateway.CommonName(driver.Gateway{Namespace: "apim", Name: "varco"}), host + "-deny"} {
 				p := &unstructured.Unstructured{}
 				p.SetGroupVersionKind(envoygateway.SecurityPolicyGVK)
 				p.SetNamespace(e2eNamespace)
@@ -439,7 +440,22 @@ func TestEnvoyGatewayPoliciesOfOthers(t *testing.T) {
 		e.awaitReady("orders")
 	})
 
-	e.step("an older policy on the route of a new API: it is never written", func() {
+	e.step("a policy on the route of a new API, newer than the common one: it opens nothing", func() {
+		theirs := e.theirs(envoygateway.SecurityPolicyGVK, "e2e-theirs", map[string]any{
+			"targetRefs": []any{target("HTTPRoute", controller.RouteName("plain"))}, "authorization": allow,
+		})
+		w := e.watch("a policy already there", e2eHost, "/plain", "")
+		e.deploy("plain", "protected", "/plain")
+		e.awaitReady("plain")
+		time.Sleep(3 * time.Second)
+		runs := w.stop()
+		e.remove(theirs)
+		t.Logf("without a key: %s", summary(runs))
+		never(t, "a policy already there", runs, http.StatusOK)
+	})
+	e.leave(before, []string{"orders", "plain"}, []string{"web-shop"})
+
+	e.step("a policy on the route of a new API, older than all of Varco: it is never written", func() {
 		theirs := e.theirs(envoygateway.SecurityPolicyGVK, "e2e-theirs", map[string]any{
 			"targetRefs": []any{target("HTTPRoute", controller.RouteName("guarded"))}, "authorization": allow,
 		})
@@ -456,7 +472,7 @@ func TestEnvoyGatewayPoliciesOfOthers(t *testing.T) {
 		t.Logf("without a key: %s", summary(runs))
 		never(t, "an older policy", runs, http.StatusOK)
 	})
-	e.leave(before, []string{"orders", "guarded"}, []string{"web-shop"})
+	e.leave(before, []string{"guarded"}, nil)
 }
 
 // Each replica of the proxy counts on its own. Varco does not know how many
@@ -512,7 +528,7 @@ func TestEnvoyGatewayRateLimitWithSeveralReplicas(t *testing.T) {
 }
 
 // An API that nobody touches does not notice what happens to the others of its
-// Gateway, although each change makes the proxy replace the listener.
+// Gateway.
 func TestEnvoyGatewayOtherAPIsAreNotDisturbed(t *testing.T) {
 	e, before := newEnvoyE2E(t)
 	e.deploy("orders", "protected", "/orders")

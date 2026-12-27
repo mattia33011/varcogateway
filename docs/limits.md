@@ -249,12 +249,19 @@ k3d with Envoy Gateway 1.10.1 (`IMPLEMENTATION=envoy-gateway dev/cluster/e2e.sh`
   in another. With none ready every call gets a 500 or a 503, with a valid Key too, and the panel says so; a valid Key was
   let in 4 seconds after they came back, with nothing to do. The panel can be down meanwhile. Each request costs one more call inside the cluster: its latency was not measured.
 - **Keys travel in clear from the proxy to the verifier**, inside the cluster, over HTTP.
-- **A deploy can refuse one request with a 500 or 503 on a connection that was already open**, even with a valid Key.
-  Envoy replaces its listener at such a deploy. Measured: 1 or 2 requests out of 6,000 to 11,000 at each of 8 changes of
-  address, and never a request without a Key let through. It is what staying closed costs: before, a connection opened earlier
-  could reach a new Protected API without a Key, so the route now opens only for a request that the verifier has checked.
+- **Some changes close the open connections of a host**, WebSockets included, after about a minute (Envoy replaces its
+  listener, and drains the old one), and can refuse one request with a 500 or 503 on such a connection:
+  the first API of a Gateway, the last one that goes, and a verifier with no replica ready and its return. From the source of
+  Envoy Gateway, not tried: the oldest host of a port that goes, and over HTTPS a certificate that expires or that covers
+  another host too; a certificate that is renewed does not. An API that comes, changes or goes beside others does not: they share
+  one `SecurityPolicy`, and a route that never answers (`<ListenerSet>.hold`) keeps in the listener all that an API may
+  need. With a WebSocket open, over HTTP and over HTTPS, with 1 and with 3 proxies, up to 5 APIs with rate limit and CORS
+  came, changed protection and went: the proxy changed no listener, and the WebSocket was still open 70 seconds later.
+- **Updating from `0.6.0-rc.1`** needs no step by hand. Each Protected API keeps the policy it had for 2 minutes beside the
+  common one, until every verifier is the new one. Updated with Helm on k3d while requests went on: 7,752 of 7,753 with
+  a Key were answered, one got a 503 when the old policy went, and none without a Key was let in.
 - **The route holds the value that opens it.** Who can read the `HTTPRoute`s of the namespace of Varco can learn it. Envoy
-  asks for a Key all the same, except on a connection left from before a deploy.
+  asks for a Key all the same, except on a connection left from before one of the changes above.
 - **A certificate that is expired is not served at all**: a client that does not verify cannot connect either.
 - **Replicas of the proxy are not counted**: they live in another namespace, so the panel shows only that the rate limit is
   per replica.

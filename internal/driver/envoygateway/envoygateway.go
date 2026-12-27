@@ -10,23 +10,29 @@
 //
 //   - The ListenerSet of a host carries a SecurityPolicy that denies everything:
 //     a route without a policy of its own is refused with 403.
-//   - A Protected API has one SecurityPolicy on its route, which asks the verifier
-//     and refuses the request if the verifier does not answer, and a ConfigMap with
-//     the hashes of its Keys, which the verifier reads.
-//   - Its route also has a gate (driver.Gate): only a request that carries a header
-//     the verifier adds reaches the backend. A policy of Envoy Gateway becomes a
-//     filter of the listener of the proxy, and the route is sent apart: a
-//     connection opened before the filter was there meets the new route without
-//     the filter, for as long as the proxy drains (60 seconds by default). It was
-//     seen on a cluster, and it is why neither the policy nor the reservation
-//     is enough.
+//   - All the Protected APIs of a Gateway share one SecurityPolicy, which selects
+//     their routes by label, asks the verifier and refuses the request if the
+//     verifier does not answer. Envoy Gateway makes a filter of the listener of
+//     each policy, and a listener that changes is replaced, with the connections
+//     that are open on it: with one policy an API that comes or goes changes only
+//     the routes. For the same reason each host has a route that never answers
+//     (HoldName): it keeps in the listener every filter an API may need.
+//   - Each Protected API has a ConfigMap with the hashes of its Keys, its address
+//     and the value of its gate. The verifier knows the API from the host and the
+//     path of the request.
+//   - Its route has a gate (driver.Gate): only a request that carries a header
+//     the verifier adds, with a value that is of this route alone, reaches the
+//     backend. A verifier that takes one API for another opens neither. The gate
+//     is also what closes a connection opened before the filter was there, which
+//     meets the new route without the filter for as long as the proxy drains (60
+//     seconds by default). It was seen on a cluster.
 //   - A Public API has a SecurityPolicy that allows everything, to override the
 //     reservation.
 //
-// Envoy Gateway applies one SecurityPolicy per route, without merging, so the
-// answers to browsers (CORS) are in the same policy. The rate limit is a
-// BackendTrafficPolicy, local to each replica of the proxy. A host outside the
-// cluster is a Backend, which the administrator has to enable in Envoy Gateway.
+// The answers to browsers (CORS) are in the route, as the policy is not of one
+// API. The rate limit is a BackendTrafficPolicy, local to each replica of the
+// proxy. A host outside the cluster is a Backend, which the administrator has to
+// enable in Envoy Gateway.
 package envoygateway
 
 import (
@@ -36,7 +42,6 @@ import (
 	"slices"
 	"strings"
 
-	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
@@ -63,6 +68,9 @@ var (
 	BackendGVK              = gvk("Backend")
 	ClientTrafficPolicyGVK  = gvk("ClientTrafficPolicy")
 	EnvoyPatchPolicyGVK     = gvk("EnvoyPatchPolicy")
+
+	// RouteGVK is the kind of the route that holds the listener as it is.
+	RouteGVK = schema.GroupVersionKind{Group: gatewayAPI, Version: "v1", Kind: routeKind}
 )
 
 func gvk(kind string) schema.GroupVersionKind {
@@ -83,6 +91,8 @@ const (
 	// whether a Key is valid.
 	UndecidedStatus = 503
 
+	askPath = "/ask/"
+	// checkPath is where the policies of 0.6.0-rc.1, one for each route, ask.
 	checkPath = "/check/"
 )
 
@@ -90,7 +100,29 @@ const (
 // limit refuses.
 const ThrottleBody = "local_rate_limited"
 
-// CheckPath is where the proxy asks about a request to a route.
+// AskPath is what the proxy puts before the path of a request to ask about it.
+func AskPath(gateway string) string { return askPath + gateway }
+
+// ParseAskPath tells the Gateway and the path of the request asked about, as the
+// proxy sent it, from the target of the question. The query is dropped, as it is
+// when the proxy chooses a route.
+func ParseAskPath(target string) (gateway, path string, ok bool) {
+	rest, ok := strings.CutPrefix(target, askPath)
+	if !ok {
+		return "", "", false
+	}
+	if i := strings.IndexAny(rest, "?#"); i >= 0 {
+		rest = rest[:i]
+	}
+	i := strings.IndexByte(rest, '/')
+	if i <= 0 {
+		return "", "", false
+	}
+	return rest[:i], rest[i:], true
+}
+
+// CheckPath is where a policy of 0.6.0-rc.1 asks about a request to its route.
+// Nothing writes it any more: it is answered while an update replaces them.
 func CheckPath(route, pass string) string { return checkPath + route + "/" + pass }
 
 // ParseCheckPath is the reverse of CheckPath.
@@ -128,11 +160,26 @@ func (envoyGateway) Capabilities() driver.Capabilities {
 
 func (envoyGateway) Kinds() []schema.GroupVersionKind {
 	return []schema.GroupVersionKind{
-		SecurityPolicyGVK, BackendTrafficPolicyGVK, BackendGVK, keysmap.GVK, ClientTrafficPolicyGVK, EnvoyPatchPolicyGVK,
+		SecurityPolicyGVK, BackendTrafficPolicyGVK, BackendGVK, keysmap.GVK, ClientTrafficPolicyGVK, EnvoyPatchPolicyGVK, RouteGVK,
 	}
 }
 
-// PolicyName is the name of the SecurityPolicy of a route.
+// GatewayID names a Gateway where its own name may not fit: in a label, and in
+// the path of a question.
+func GatewayID(g driver.Gateway) string {
+	digest := sha256.Sum256([]byte(g.Namespace + "/" + g.Name))
+	return hex.EncodeToString(digest[:])[:20]
+}
+
+// CommonName is the name of the SecurityPolicy of the Protected APIs of a Gateway.
+func CommonName(g driver.Gateway) string { return "varco-" + GatewayID(g) + "-protected" }
+
+// HoldName is the name of the route that holds the listener of a ListenerSet as
+// it is. It has a dot, which the name of an Api cannot have.
+func HoldName(listenerSet string) string { return listenerSet + ".hold" }
+
+// PolicyName is the name of the SecurityPolicy of the route of a Public API. In
+// 0.6.0-rc.1 a Protected one had it too.
 func PolicyName(route string) string { return route + "-auth" }
 
 // LimitName is the name of the BackendTrafficPolicy with the rate limit of a route.
@@ -159,13 +206,71 @@ func validPass(pass string) bool {
 }
 
 // Reservation is a policy on the ListenerSet of the host that denies whatever
-// reaches it without a policy of its own.
-func (envoyGateway) Reservation(host driver.Host) ([]driver.Resource, error) {
+// reaches it without a policy of its own, and, with the verifier, the route that
+// holds the listener.
+func (e envoyGateway) Reservation(host driver.Host) ([]driver.Resource, error) {
 	if host.ListenerSet == "" {
 		return nil, fmt.Errorf("the host has no ListenerSet")
 	}
-	return []driver.Resource{{Object: object(SecurityPolicyGVK, host.Namespace, ReservationName(host.ListenerSet), map[string]any{
+	resources := []driver.Resource{{Object: object(SecurityPolicyGVK, host.Namespace, ReservationName(host.ListenerSet), map[string]any{
 		"targetRefs": targetRefs(listenerSetKind, host.ListenerSet), "authorization": map[string]any{"defaultAction": "Deny"},
+	})}}
+	if e.usesVerifier() {
+		resources = append(resources, e.hold(host)...)
+	}
+	return resources, nil
+}
+
+func (e envoyGateway) usesVerifier() bool { return e.verifier.Service != "" && e.verifier.Port > 0 }
+
+// hold is a route that no request finds, and its rate limit. A filter is in the
+// listener while a route needs it: this one needs all those the routes of the
+// APIs may (the verifier, authorization, CORS and the limit), so that the first
+// API that uses one, or the last, does not replace the listener. Every field is
+// stated, those the server would default included.
+func (e envoyGateway) hold(host driver.Host) []driver.Resource {
+	name := HoldName(host.ListenerSet)
+	parent := map[string]any{"group": gatewayAPI, "kind": listenerSetKind, "name": host.ListenerSet}
+	if host.Listener != "" {
+		parent["sectionName"] = host.Listener
+	}
+	route := object(RouteGVK, host.Namespace, name, map[string]any{
+		"parentRefs": []any{parent},
+		"rules": []any{map[string]any{
+			// Whoever writes the header finds the verifier, as at every Protected API.
+			"matches": []any{map[string]any{
+				"path":    map[string]any{"type": "Exact", "value": "/.varco/hold"},
+				"headers": []any{map[string]any{"type": "Exact", "name": PassHeader, "value": "hold"}},
+			}},
+			"filters": []any{
+				map[string]any{"type": "CORS", "cors": map[string]any{
+					"allowOrigins": []any{"https://hold.invalid"}, "allowMethods": []any{"GET"}, "maxAge": int64(preflightAge),
+				}},
+				map[string]any{"type": "URLRewrite", "urlRewrite": map[string]any{
+					"path": map[string]any{"type": "ReplaceFullPath", "replaceFullPath": UndecidedPath},
+				}},
+			},
+			"backendRefs": []any{e.backendRef()},
+		}},
+	})
+	route.SetLabels(map[string]string{driver.RouteLabel: GatewayID(host.Gateway)})
+	return []driver.Resource{{Object: route}, {Object: limitOf(host.Namespace, name, 1, "Second")}}
+}
+
+// Common is the policy of the Protected APIs of the Gateway, none without the
+// verifier.
+func (e envoyGateway) Common(host driver.Host) ([]driver.Resource, error) {
+	if !e.usesVerifier() {
+		return nil, nil
+	}
+	return []driver.Resource{{Object: object(SecurityPolicyGVK, host.Namespace, CommonName(host.Gateway), map[string]any{
+		"targetSelectors": []any{map[string]any{
+			"group": gatewayAPI, "kind": routeKind, "matchLabels": map[string]any{driver.RouteLabel: GatewayID(host.Gateway)},
+		}},
+		"extAuth": e.extAuth(GatewayID(host.Gateway)),
+		// It is asked after the verifier, and takes nothing from it: a Public API
+		// needs its filter, which is then always in the listener.
+		"authorization": map[string]any{"defaultAction": "Allow"},
 	})}}, nil
 }
 
@@ -183,35 +288,38 @@ func (e envoyGateway) Generate(api driver.API) (driver.Output, error) {
 		spec := map[string]any{
 			"targetRefs": targetRefs(routeKind, api.Route), "authorization": map[string]any{"defaultAction": "Allow"},
 		}
-		addCORS(spec, api)
+		// On a route that was Protected it opens nothing, because of the gate.
 		out.Resources = append(out.Resources, driver.Resource{
-			Object: object(SecurityPolicyGVK, api.Host.Namespace, PolicyName(api.Route), spec),
+			Object: object(SecurityPolicyGVK, api.Host.Namespace, PolicyName(api.Route), spec), Early: true,
 		})
 	} else if err := e.protect(&out, api); err != nil {
 		return driver.Output{}, err
 	}
+	out.CORS = corsOf(api)
 	if err := addLimit(&out, api); err != nil {
 		return driver.Output{}, err
 	}
 	return out, nil
 }
 
-// protect adds the Keys, the policy that asks the verifier and the gate.
+// protect adds the Keys, the label that the common policy selects and the gate.
 func (e envoyGateway) protect(out *driver.Output, api driver.API) error {
 	switch {
-	case e.verifier.Service == "" || e.verifier.Port < 1:
+	case !e.usesVerifier():
 		return fmt.Errorf("API %s: %w: Protected APIs without the verifier", api.Name, driver.ErrUnsupported)
 	case api.UID == "":
 		return fmt.Errorf("API %s has no UID", api.Name)
+	case api.Hostname == "" || !strings.HasPrefix(api.PathPrefix, "/"):
+		return fmt.Errorf("API %s has no address", api.Name)
 	}
 	pass := passOf(api.UID, api.Route)
-	keys := keysmap.Build(api.Host.Namespace, api.Route, api.Keys)
-	spec := map[string]any{"targetRefs": targetRefs(routeKind, api.Route), "extAuth": e.extAuth(api.Route, pass)}
-	addCORS(spec, api)
-	out.Resources = append(out.Resources, driver.Resource{Object: keys}, driver.Resource{
-		Object:     object(SecurityPolicyGVK, api.Host.Namespace, PolicyName(api.Route), spec),
-		References: []driver.Reference{{GroupKind: keysmap.GVK.GroupKind(), Name: keys.GetName()}},
+	id := GatewayID(api.Host.Gateway)
+	out.Resources = append(out.Resources, driver.Resource{
+		Object: keysmap.Build(api.Host.Namespace, api.Route, api.Keys, &keysmap.Place{
+			Gateway: id, Host: api.Hostname, PathPrefix: api.PathPrefix, Pass: pass,
+		}), Early: true,
 	})
+	out.RouteLabel = id
 	out.Gate = &driver.Gate{
 		Header: PassHeader, Value: pass, RefusalPath: UndecidedPath,
 		Refusal: gatewayv1.BackendObjectReference{
@@ -225,22 +333,26 @@ func (e envoyGateway) protect(out *driver.Output, api driver.API) error {
 	return nil
 }
 
-// extAuth asks the verifier. The proxy sends it no more than the Authorization
-// header and the method; the path says which route is asked about. A verifier
+// backendRef is the Service of the verifier, as a route names it.
+func (e envoyGateway) backendRef() map[string]any {
+	return map[string]any{
+		"group": "", "kind": "Service", "name": e.verifier.Service, "port": int64(e.verifier.Port), "weight": int64(1),
+	}
+}
+
+// extAuth asks the verifier. The proxy sends it no more than the method, the
+// host, the path and the Authorization header of the request. A verifier
 // that does not answer is asked again, another replica if there is one, and then
 // the request is refused. The route is looked for again after the answer, as the
 // header it adds is what selects the rule with the backend. Every field is
 // stated, those the server would default included, so that what is read back
 // compares equal.
-func (e envoyGateway) extAuth(route, pass string) map[string]any {
+func (e envoyGateway) extAuth(gateway string) map[string]any {
 	return map[string]any{
 		"failOpen": false, "statusOnError": int64(UndecidedStatus), "recomputeRoute": true, "timeout": "3s",
 		"http": map[string]any{
-			"backendRefs": []any{map[string]any{
-				"group": "", "kind": "Service", "name": e.verifier.Service, "port": int64(e.verifier.Port),
-				"weight": int64(1),
-			}},
-			"pathOverride":     CheckPath(route, pass),
+			"backendRefs":      []any{e.backendRef()},
+			"path":             AskPath(gateway),
 			"headersToBackend": []any{PassHeader},
 			"backendSettings": map[string]any{
 				"retry":   map[string]any{"numRetries": int64(3), "retryOn": map[string]any{"triggers": []any{"5xx"}}},
@@ -298,55 +410,59 @@ func addLimit(out *driver.Output, api driver.API) error {
 	if l.Requests < 1 {
 		return fmt.Errorf("API %s: a rate limit of %d requests", api.Name, l.Requests)
 	}
-	out.Resources = append(out.Resources, driver.Resource{
-		Object: object(BackendTrafficPolicyGVK, api.Host.Namespace, LimitName(api.Route), map[string]any{
-			"targetRefs": targetRefs(routeKind, api.Route),
-			"rateLimit": map[string]any{"local": map[string]any{"rules": []any{
-				map[string]any{"limit": map[string]any{"requests": int64(l.Requests), "unit": unit}},
-			}}},
-		}),
-	})
+	out.Resources = append(out.Resources, driver.Resource{Object: limitOf(api.Host.Namespace, api.Route, int64(l.Requests), unit)})
 	return nil
 }
 
-var (
-	everyMethod = []any{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
-	usualHeader = []any{"Authorization", "Content-Type"}
-)
-
-// preflightAge is how long a browser may remember the answer to a preflight.
-const preflightAge = "10m"
-
-// addCORS adds the answers to browsers, nothing when the API has no such
-// setting. Envoy answers a preflight before it asks the verifier, and only that.
-func addCORS(spec map[string]any, api driver.API) {
-	c := api.CORS
-	if c == nil {
-		return
-	}
-	methods, headers := texts(c.AllowedMethods), texts(c.AllowedHeaders)
-	if len(methods) == 0 {
-		methods = slices.Clone(everyMethod)
-	}
-	if len(headers) == 0 {
-		headers = slices.Clone(usualHeader)
-	}
-	// Without it no page could send the Key.
-	if api.Protection != v1alpha1.ProtectionPublic && !slices.ContainsFunc(headers, func(h any) bool {
-		name, _ := h.(string)
-		return name == "*" || strings.EqualFold(name, "Authorization")
-	}) {
-		headers = append(headers, "Authorization")
-	}
-	spec["cors"] = map[string]any{
-		"allowOrigins": texts(c.AllowedOrigins), "allowMethods": methods, "allowHeaders": headers, "maxAge": preflightAge,
-	}
+func limitOf(namespace, route string, requests int64, unit string) *unstructured.Unstructured {
+	return object(BackendTrafficPolicyGVK, namespace, LimitName(route), map[string]any{
+		"targetRefs": targetRefs(routeKind, route),
+		"rateLimit": map[string]any{"local": map[string]any{"rules": []any{
+			map[string]any{"limit": map[string]any{"requests": requests, "unit": unit}},
+		}}},
+	})
 }
 
-func texts[S ~string](values []S) []any {
-	out := make([]any, len(values))
+var (
+	everyMethod = []gatewayv1.HTTPMethodWithWildcard{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
+	usualHeader = []gatewayv1.HTTPHeaderName{"Authorization", "Content-Type"}
+)
+
+// preflightAge is how many seconds a browser may remember the answer to a
+// preflight.
+const preflightAge = 600
+
+// corsOf returns the answers to browsers, nil when the API has no such setting.
+// Envoy answers a preflight before it asks the verifier, and only that.
+func corsOf(api driver.API) *gatewayv1.HTTPCORSFilter {
+	c := api.CORS
+	if c == nil {
+		return nil
+	}
+	filter := &gatewayv1.HTTPCORSFilter{
+		AllowOrigins: texts[gatewayv1.CORSOrigin](c.AllowedOrigins), MaxAge: preflightAge,
+		AllowMethods: texts[gatewayv1.HTTPMethodWithWildcard](c.AllowedMethods),
+		AllowHeaders: texts[gatewayv1.HTTPHeaderName](c.AllowedHeaders),
+	}
+	if len(filter.AllowMethods) == 0 {
+		filter.AllowMethods = slices.Clone(everyMethod)
+	}
+	if len(filter.AllowHeaders) == 0 {
+		filter.AllowHeaders = slices.Clone(usualHeader)
+	}
+	// Without it no page could send the Key.
+	if api.Protection != v1alpha1.ProtectionPublic && !slices.ContainsFunc(filter.AllowHeaders, func(h gatewayv1.HTTPHeaderName) bool {
+		return h == "*" || strings.EqualFold(string(h), "Authorization")
+	}) {
+		filter.AllowHeaders = append(filter.AllowHeaders, "Authorization")
+	}
+	return filter
+}
+
+func texts[T, S ~string](values []S) []T {
+	out := make([]T, len(values))
 	for i, v := range values {
-		out[i] = string(v)
+		out[i] = T(v)
 	}
 	return out
 }
@@ -362,27 +478,32 @@ func object(kind schema.GroupVersionKind, namespace, name string, spec map[strin
 	}}
 }
 
-// Enforced tells whether the route has the policy of a Protected API in effect:
-// it asks the verifier as Varco wants it, it is accepted as it is now, and no
-// policy of others takes its place. A policy that waits for a replica of the
-// verifier refuses every request, so it counts. The value that opens the gate
-// is read, not known here: what matters is that the policy asks about this route.
-func (e envoyGateway) Enforced(host driver.Host, route string, existing []*unstructured.Unstructured) bool {
-	if len(e.Conflicts(driver.API{Host: host, Route: route}, existing)) > 0 {
+// Enforced tells whether the route is closed by its gate, which no policy opens:
+// each of its rules asks for what only the verifier adds, or goes to the verifier.
+// What a policy of others can still do is a conflict. The common policy is not
+// looked at: without it the route refuses everybody.
+func (e envoyGateway) Enforced(host driver.Host, route *gatewayv1.HTTPRoute, existing []*unstructured.Unstructured) bool {
+	if !e.usesVerifier() || len(route.Spec.Rules) == 0 {
 		return false
 	}
-	for _, found := range existing {
-		if found.GroupVersionKind() != SecurityPolicyGVK || found.GetNamespace() != host.Namespace || found.GetName() != PolicyName(route) {
-			continue
+	for _, rule := range route.Spec.Rules {
+		if !e.toVerifier(rule) && !gated(rule) {
+			return false
 		}
-		spec, _, _ := unstructured.NestedMap(found.Object, "spec")
-		path, _, _ := unstructured.NestedString(spec, "extAuth", "http", "pathOverride")
-		asked, pass, ok := ParseCheckPath(path)
-		want := map[string]any{"targetRefs": targetRefs(routeKind, route), "extAuth": e.extAuth(route, pass)}
-		// The answers to browsers let nobody in.
-		delete(spec, "cors")
-		return ok && asked == route && equality.Semantic.DeepEqual(spec, want) &&
-			(e.Status(host, found).Phase == driver.PhaseAccepted || verifierMissing(host, found))
 	}
-	return false
+	return len(e.Conflicts(driver.API{Host: host, Route: route.Name, Labels: route.Labels}, existing)) == 0
+}
+
+func (e envoyGateway) toVerifier(rule gatewayv1.HTTPRouteRule) bool {
+	return len(rule.BackendRefs) > 0 && !slices.ContainsFunc(rule.BackendRefs, func(b gatewayv1.HTTPBackendRef) bool {
+		return b.Kind != nil && *b.Kind != "Service" || string(b.Name) != e.verifier.Service || b.Port == nil || *b.Port != e.verifier.Port
+	})
+}
+
+func gated(rule gatewayv1.HTTPRouteRule) bool {
+	return len(rule.Matches) > 0 && !slices.ContainsFunc(rule.Matches, func(m gatewayv1.HTTPRouteMatch) bool {
+		return !slices.ContainsFunc(m.Headers, func(h gatewayv1.HTTPHeaderMatch) bool {
+			return string(h.Name) == PassHeader && (h.Type == nil || *h.Type == gatewayv1.HeaderMatchExact) && validPass(h.Value)
+		})
+	})
 }

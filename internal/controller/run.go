@@ -113,6 +113,9 @@ func runOnce(ctx context.Context, cluster *rest.Config, o Options) error {
 	// cluster without the definitions of a driver still runs the others, and
 	// the periodic round looks at what is not watched.
 	for _, kind := range driverKinds(o) {
+		if kind == routeGVK {
+			continue // watched already
+		}
 		if _, err := manager.GetRESTMapper().RESTMapping(kind.GroupKind(), kind.Version); err != nil {
 			o.Logger.InfoContext(ctx, "kind not watched: the cluster does not serve it", "kind", kind.String())
 			continue

@@ -59,6 +59,9 @@ const (
 	// alone before a request that is not refused is taken as proof against it,
 	// and before a change of Keys is taken as applied.
 	DefaultSettle = 10 * time.Second
+	// DefaultHandover is how long a policy that a version before wrote for one route
+	// stays beside the common one: longer than the pods of an update take.
+	DefaultHandover = 2 * time.Minute
 	// DefaultOrphanGrace is how long a Key whose Consumer does not exist is left
 	// before it is revoked: time for a Consumer applied after its Key.
 	DefaultOrphanGrace = 5 * time.Minute
@@ -191,9 +194,9 @@ func asObjects(route, listenerSet metav1.Object, generated []*unstructured.Unstr
 	return objects
 }
 
-// madeFor returns what the drivers generated for the route of an API and for
-// the ListenerSet it is on, as it is now.
-func (r *reconciler) madeFor(ctx context.Context, api *v1alpha1.Api, listenerSet, route string) ([]*unstructured.Unstructured, error) {
+// madeFor returns what the drivers generated for the route of an API, for the
+// ListenerSet it is on and for its Gateway, as it is now.
+func (r *reconciler) madeFor(ctx context.Context, api *v1alpha1.Api, gateway v1alpha1.GatewayRef, listenerSet, route string) ([]*unstructured.Unstructured, error) {
 	existing, err := r.listGenerated(ctx, r.generatedKinds())
 	if err != nil {
 		return nil, err
@@ -206,6 +209,8 @@ func (r *reconciler) madeFor(ctx context.Context, api *v1alpha1.Api, listenerSet
 				mine = append(mine, o)
 			}
 		case listenerSet != "" && o.GetAnnotations()[ListenerSetAnnotation] == listenerSet && ownsGenerated(api, o, ofHost):
+			mine = append(mine, o)
+		case o.GetAnnotations()[GatewayAnnotation] == gatewayOf(gateway) && ownsGenerated(api, o, ofGateway):
 			mine = append(mine, o)
 		}
 	}

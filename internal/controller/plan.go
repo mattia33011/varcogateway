@@ -182,6 +182,7 @@ func driverHost(namespace string, gateway gateways.Gateway, listenerSet string) 
 func (d *desired) driverAPI(api *v1alpha1.Api, keys []driver.Key) driver.API {
 	return driver.API{
 		Host: d.driverHost, Name: api.Name, UID: string(api.UID), Route: d.route.Name, Labels: managed(nil),
+		Hostname: d.host, PathPrefix: d.pathPrefix,
 		Protection: api.Spec.Deployed.Protection, Keys: keys, RateLimit: api.Spec.Deployed.RateLimit,
 		CORS: api.Spec.Deployed.CORS, External: d.external,
 	}

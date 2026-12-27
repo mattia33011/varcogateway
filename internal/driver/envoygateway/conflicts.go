@@ -6,12 +6,14 @@ package envoygateway
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/driver"
 )
 
@@ -25,7 +27,7 @@ import (
 //     of Varco do not: the policy of the route takes the place of those of its
 //     listener, of the ListenerSet and of the Gateway, which are therefore no
 //     conflict.
-//   - Two SecurityPolicies on the same target: the older one is applied and the
+//   - Two SecurityPolicies on the same target, by name or by label: the older one is applied and the
 //     other is not accepted. In the same second it is by name, which is not
 //     relied upon: the other is taken to prevail.
 //   - A policy on a rule of the route (sectionName) needs the name of the rule,
@@ -79,20 +81,37 @@ func securityPolicy(api driver.API, o *unstructured.Unstructured, existing []*un
 	// A policy acts on its namespace. A selector may reach another one, if a
 	// ReferenceGrant there allows it: the gate holds, and the policy of Varco says
 	// that it is not accepted.
-	if o.GetNamespace() != h.Namespace || o.GetName() == PolicyName(api.Route) ||
+	if o.GetNamespace() != h.Namespace || o.GetName() == PolicyName(api.Route) || o.GetName() == CommonName(h.Gateway) ||
 		h.ListenerSet != "" && o.GetName() == ReservationName(h.ListenerSet) {
 		return ""
+	}
+	mine, label := CommonName(h.Gateway), GatewayID(h.Gateway)
+	if api.Protection == v1alpha1.ProtectionPublic {
+		mine, label = PolicyName(api.Route), ""
 	}
 	for _, t := range targetsOf(o) {
 		switch {
 		case t.section != "":
-		case t.is(routeKind, api.Route, api.Labels) && !newer(o, h.Namespace, PolicyName(api.Route), existing):
-			return "is applied to the route of this API in place of the policy that checks its Keys"
+		case t.kind == routeKind && t.labels[driver.RouteLabel] != nil && t.labels[driver.RouteLabel] != label:
+			// The common policy of another Gateway: this route is not of it.
+		case t.is(routeKind, api.Route, labelled(api.Labels, label)) && !newer(o, h.Namespace, mine, existing):
+			return "is applied to the route of this API in place of the policy of Varco"
 		case t.is(listenerSetKind, h.ListenerSet, api.Labels) && !newer(o, h.Namespace, ReservationName(h.ListenerSet), existing):
 			return "is applied to the ListenerSet of the host of this API in place of the one that denies every request"
 		}
 	}
 	return ""
+}
+
+// labelled adds to the labels of a route the one that the common policy selects. Nil
+// stays nil: the labels are not known.
+func labelled(labels map[string]string, value string) map[string]string {
+	if labels == nil || value == "" {
+		return labels
+	}
+	all := maps.Clone(labels)
+	all[driver.RouteLabel] = value
+	return all
 }
 
 // newer tells whether a policy was created after one of Varco, which is there.

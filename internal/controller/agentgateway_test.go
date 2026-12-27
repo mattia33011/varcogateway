@@ -228,6 +228,9 @@ func hashesOf(t *testing.T, data map[string]string) []string {
 	t.Helper()
 	var hashes []string
 	for name, value := range data {
+		if name == "_route" {
+			continue // where the route answers
+		}
 		var entry struct {
 			KeyHash string `json:"keyHash"`
 		}

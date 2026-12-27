@@ -17,7 +17,7 @@ import (
 func TestRevertGeneratedOfAnEmptyConfigMap(t *testing.T) {
 	api := &v1alpha1.Api{}
 	api.Name, api.Namespace, api.UID = "orders", "apim", "11111111-2222-3333-4444-555555555555"
-	want := wanted(api, driver.Resource{Object: keysmap.Build("apim", "varco-orders", nil)}, ofRoute, "", "varco-orders")
+	want := wanted(api, driver.Resource{Object: keysmap.Build("apim", "varco-orders", nil, nil)}, ofRoute, "varco-orders")
 
 	live := want.DeepCopy()
 	// The first time it adds what is not of a driver, as the finalizer.

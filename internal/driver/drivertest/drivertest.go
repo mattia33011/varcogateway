@@ -16,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/driver"
@@ -46,7 +47,20 @@ func Keys() []driver.Key {
 func api(protection v1alpha1.Protection, keys []driver.Key) driver.API {
 	return driver.API{
 		Host: Host(), Name: "orders", UID: "0b6f1c1e-7f0a-4a52-9d4e-6f1f4c8f3a11", Route: "varco-orders", Protection: protection, Keys: keys,
+		Hostname: "api.example.com", PathPrefix: "/orders",
 	}
+}
+
+// routeFor is the route of an API as far as its gate goes.
+func routeFor(d driver.Driver, a driver.API) *gatewayv1.HTTPRoute {
+	route := &gatewayv1.HTTPRoute{}
+	route.Name, route.Namespace = a.Route, a.Host.Namespace
+	rule := gatewayv1.HTTPRouteRule{Matches: []gatewayv1.HTTPRouteMatch{{}}}
+	if out, err := d.Generate(a); err == nil && out.Gate != nil {
+		rule.Matches[0].Headers = []gatewayv1.HTTPHeaderMatch{{Name: gatewayv1.HTTPHeaderName(out.Gate.Header), Value: out.Gate.Value}}
+	}
+	route.Spec.Rules = []gatewayv1.HTTPRouteRule{rule}
+	return route
 }
 
 // Rival is a resource of others, built for a route, that a driver is shown to
@@ -78,7 +92,11 @@ func Run(t *testing.T, d driver.Driver, rivals ...Rival) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, r := range append(slices.Clone(reservation), out.Resources...) {
+			common, err := d.Common(a.Host)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range slices.Concat(reservation, common, out.Resources) {
 				o := r.Object
 				if !slices.Contains(kinds, o.GroupVersionKind()) {
 					t.Errorf("%s is not among the kinds %v", o.GroupVersionKind(), kinds)
@@ -264,6 +282,20 @@ func Run(t *testing.T, d driver.Driver, rivals ...Rival) {
 		}
 	})
 
+	t.Run("what the APIs of a Gateway share is the same for each of its hosts", func(t *testing.T) {
+		other := Host()
+		other.ListenerSet = "varco-another-example-com-0123456789"
+		a, errA := d.Common(Host())
+		b, errB := d.Common(other)
+		if errA != nil || errB != nil || !equality.Semantic.DeepEqual(a, b) {
+			t.Errorf("%+v, %v; %+v, %v", a, errA, b, errB)
+		}
+		other.Gateway.Name = "another"
+		if c, err := d.Common(other); err != nil || len(a) > 0 && c[0].Object.GetName() == a[0].Object.GetName() {
+			t.Errorf("two Gateways share %+v, %v", c, err)
+		}
+	})
+
 	t.Run("a gate is complete, closes only Protected APIs and does not follow the Keys", func(t *testing.T) {
 		for _, a := range apis() {
 			out, err := d.Generate(a)
@@ -337,7 +369,7 @@ func Run(t *testing.T, d driver.Driver, rivals ...Rival) {
 	})
 
 	t.Run("nothing is enforced by what is not there", func(t *testing.T) {
-		if d.Enforced(Host(), "varco-orders", nil) {
+		if d.Enforced(Host(), routeFor(d, api(v1alpha1.ProtectionPublic, nil)), nil) {
 			t.Error("an empty cluster enforces a route")
 		}
 	})
@@ -411,7 +443,11 @@ func own(t *testing.T, d driver.Driver, a driver.API) []*unstructured.Unstructur
 		t.Fatal(err)
 	}
 	var objects []*unstructured.Unstructured
-	for _, r := range append(slices.Clone(reservation), out.Resources...) {
+	common, err := d.Common(a.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range slices.Concat(reservation, common, out.Resources) {
 		objects = append(objects, r.Object.DeepCopy())
 	}
 	return objects
@@ -487,7 +523,7 @@ func runConflicts(t *testing.T, d driver.Driver, rivals []Rival) {
 				if !strings.Contains(got[0].Message, rival.GetName()) {
 					t.Errorf("the message does not name the resource: %q", got[0].Message)
 				}
-				if d.Enforced(a.Host, a.Route, existing) {
+				if d.Enforced(a.Host, routeFor(d, a), existing) {
 					t.Error("a route is enforced although a resource of others prevails")
 				}
 				// What came first in the cluster does not matter.

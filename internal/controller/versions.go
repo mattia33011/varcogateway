@@ -312,12 +312,12 @@ func (r *reconciler) holdPrevious(ctx context.Context, api *v1alpha1.Api, p prio
 	protected := p.route.Annotations[ProtectionAnnotation] != string(v1alpha1.ProtectionPublic)
 	if p.route.Annotations[ProtectionAnnotation] == "" {
 		// Written before the annotation: it is protected if the Gateway says it enforces it.
-		protected = d.Enforced(host, p.route.Name, existing)
+		protected = d.Enforced(host, p.route, existing)
 	}
 	if !protected {
 		return false, nil
 	}
-	if !d.Enforced(host, p.route.Name, existing) {
+	if !d.Enforced(host, p.route, existing) {
 		// It may answer without a key, as a policy of others or a change by hand
 		// can leave it: it goes, like any route that is not known to refuse.
 		gone, _, err := r.removeRoute(ctx, api, p.route.Name)
@@ -329,15 +329,13 @@ func (r *reconciler) holdPrevious(ctx context.Context, api *v1alpha1.Api, p prio
 	if err != nil {
 		return false, err
 	}
-	output, err := d.Generate(driver.API{
-		Host: host, Name: api.Name, UID: string(api.UID), Route: p.route.Name, Labels: managed(nil), Protection: v1alpha1.ProtectionProtected, Keys: keys,
-	})
+	output, err := d.Generate(protectedAt(api, host, p.route.Name, p.address, keys))
 	if err != nil {
 		return false, nil //nolint:nilerr // the driver does not generate what is there: nothing is brought up to date
 	}
 	for _, res := range output.Resources {
 		// Only what is there: a resource that was taken away stays away.
-		if _, _, err := r.apply(ctx, api, res, ofRoute, "", p.route.Name, false); err != nil {
+		if _, _, err := r.apply(ctx, api, res, ofRoute, p.route.Name, false); err != nil {
 			return false, err
 		}
 	}

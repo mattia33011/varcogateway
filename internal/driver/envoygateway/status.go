@@ -37,23 +37,57 @@ func (envoyGateway) Status(host driver.Host, observed *unstructured.Unstructured
 		// It reports nothing.
 		return driver.Status{Phase: driver.PhaseAccepted}
 	}
+	field := "ancestors"
+	if observed.GroupVersionKind() == RouteGVK {
+		field = "parents"
+	}
+	// The common policy is judged for the host that is asked about.
+	common := observed.GroupVersionKind() == SecurityPolicyGVK && observed.GetName() == CommonName(host.Gateway)
 	result, judged := driver.Status{Phase: driver.PhaseAccepted}, false
-	ancestors, _, _ := unstructured.NestedSlice(observed.Object, "status", "ancestors")
-	for _, entry := range ancestors {
+	listed, accepted := 0, false
+	entries, _, _ := unstructured.NestedSlice(observed.Object, "status", field)
+	for _, entry := range entries {
 		ancestor, ok := entry.(map[string]any)
 		if !ok || ancestor["controllerName"] != string(host.Gateway.ControllerName) {
 			continue
 		}
 		list, _ := ancestor["conditions"].([]any)
-		if s := judge(observed, list); !judged || worse(s.Phase, result.Phase) {
+		s := judge(observed, list)
+		listed++
+		accepted = accepted || s.Phase == driver.PhaseAccepted
+		if common {
+			ref, _ := ancestor["ancestorRef"].(map[string]any)
+			if ref["name"] != host.ListenerSet {
+				continue
+			}
+			if conflicted(s) {
+				// Of one route of the host, and it does not say which: Conflicts does.
+				s = driver.Status{Phase: driver.PhaseAccepted, Conditions: s.Conditions}
+			}
+		}
+		if !judged || worse(s.Phase, result.Phase) {
 			result = s
 		}
 		judged = true
 	}
+	if common && !judged && listed >= maxAncestors && accepted {
+		// A status has no room for more, and those that are not accepted are listed
+		// first: this host is not one of them. If it is not known yet, its APIs are
+		// not ready until a request without a Key is refused.
+		return driver.Status{Phase: driver.PhaseAccepted}
+	}
 	if !judged {
-		return driver.Status{Phase: driver.PhasePending, Message: "Waiting for Envoy Gateway to accept the policy."}
+		return driver.Status{Phase: driver.PhasePending, Message: "Waiting for Envoy Gateway to accept the resource."}
 	}
 	return result
+}
+
+// maxAncestors is how many entries the status of a policy can hold.
+const maxAncestors = 16
+
+// conflicted tells whether a policy was refused for another one on the same target.
+func conflicted(s driver.Status) bool {
+	return len(s.Conditions) == 1 && s.Conditions[0].Status == "False" && s.Conditions[0].Reason == "Conflicted"
 }
 
 // judge reads the condition Accepted.
@@ -81,6 +115,10 @@ func judge(observed *unstructured.Unstructured, conditions []any) driver.Status 
 			s.Message = "The verifier of Varco has no replica that is ready."
 			s.Hint = "The verifier of Varco has no replica that is ready, so the Gateway refuses every request, " +
 				"even with a valid Key. Look at the Pods of the verifier: it works again by itself."
+		case conflicted(s):
+			// Another policy is on the target. One of others is a conflict, which the
+			// core looks for; the one of Varco that this takes the place of is going.
+			s.Phase, s.Message = driver.PhasePending, "Another policy is still applied: "+text("message")
 		default:
 			s.Phase, s.Message = driver.PhaseRejected, "Envoy Gateway does not accept the resource: "+text("message")
 		}
@@ -102,11 +140,4 @@ func generationOf(condition map[string]any) int64 {
 func worse(a, b driver.Phase) bool {
 	rank := map[driver.Phase]int{driver.PhaseAccepted: 0, driver.PhasePending: 1, driver.PhaseRejected: 2}
 	return rank[a] > rank[b]
-}
-
-// verifierMissing tells whether a policy is not in effect only because no
-// replica of the verifier is ready.
-func verifierMissing(host driver.Host, observed *unstructured.Unstructured) bool {
-	s := envoyGateway{}.Status(host, observed)
-	return s.Phase == driver.PhasePending && len(s.Conditions) == 1 && strings.HasPrefix(s.Conditions[0].Message, noReplica)
 }

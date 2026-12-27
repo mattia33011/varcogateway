@@ -11,6 +11,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/driver"
@@ -30,6 +31,8 @@ func (coreDriver) Kinds() []schema.GroupVersionKind { return nil }
 func (coreDriver) Rivals() []schema.GroupVersionKind { return nil }
 
 func (coreDriver) Reservation(driver.Host) ([]driver.Resource, error) { return nil, nil }
+
+func (coreDriver) Common(driver.Host) ([]driver.Resource, error) { return nil, nil }
 
 func (d coreDriver) Generate(api driver.API) (driver.Output, error) {
 	var missing string
@@ -57,4 +60,6 @@ func (coreDriver) Status(driver.Host, *unstructured.Unstructured) driver.Status 
 func (coreDriver) Conflicts(driver.API, []*unstructured.Unstructured) []driver.Conflict { return nil }
 
 // Enforced is always false: no route of this driver refuses requests.
-func (coreDriver) Enforced(driver.Host, string, []*unstructured.Unstructured) bool { return false }
+func (coreDriver) Enforced(driver.Host, *gatewayv1.HTTPRoute, []*unstructured.Unstructured) bool {
+	return false
+}

@@ -64,9 +64,9 @@ jobs:
             echo "Nothing that needs the cluster test."
           fi
 
-  # The end to end test is five jobs that run side by side, each on a cluster of
-  # its own, so that none comes near the limit of its time: two with agentgateway
-  # and three with Envoy Gateway. Those of an implementation run together every
+  # The end to end test is seven jobs that run side by side, each on a cluster of
+  # its own, so that none comes near the limit of its time: three with agentgateway
+  # and four with Envoy Gateway. Those of an implementation run together every
   # test that dev/cluster/e2e.sh runs by default for it.
   e2e:
     name: End to end (${{ matrix.part }})
@@ -84,6 +84,9 @@ jobs:
           - part: others
             implementation: agentgateway
             run: TestChangingTheAddressOnAGateway|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers|TestHTTPSOnAGateway|TestThePathTheBackendReceivesOnAGateway|TestCORSOnAGateway|TestRecordingOnAgentgateway
+          - part: connections
+            implementation: agentgateway
+            run: TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS
           - part: envoy-keys
             implementation: envoy-gateway
             run: TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestCORSOnAGateway
@@ -93,6 +96,9 @@ jobs:
           - part: envoy-only
             implementation: envoy-gateway
             run: TestEnvoyGateway
+          - part: envoy-connections
+            implementation: envoy-gateway
+            run: TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

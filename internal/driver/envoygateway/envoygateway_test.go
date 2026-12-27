@@ -5,6 +5,7 @@ package envoygateway_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/driver"
@@ -31,7 +33,10 @@ func newDriver() driver.Driver {
 }
 
 func api(protection v1alpha1.Protection) driver.API {
-	return driver.API{Host: drivertest.Host(), Name: "orders", UID: uid, Route: route, Protection: protection, Keys: drivertest.Keys()}
+	return driver.API{
+		Host: drivertest.Host(), Name: "orders", UID: uid, Route: route, Protection: protection, Keys: drivertest.Keys(),
+		Hostname: "api.example.com", PathPrefix: "/orders",
+	}
 }
 
 func generate(t *testing.T, a driver.API) driver.Output {
@@ -150,9 +155,9 @@ func TestANewerPolicyDoesNotPrevail(t *testing.T) {
 		theirs   time.Time
 		conflict bool
 	}{
-		"route, newer":           {ref("HTTPRoute", route), envoygateway.PolicyName(route), now.Add(time.Minute), false},
-		"route, older":           {ref("HTTPRoute", route), envoygateway.PolicyName(route), now.Add(-time.Minute), true},
-		"route, same time":       {ref("HTTPRoute", route), envoygateway.PolicyName(route), now, true},
+		"route, newer":           {ref("HTTPRoute", route), envoygateway.CommonName(drivertest.Host().Gateway), now.Add(time.Minute), false},
+		"route, older":           {ref("HTTPRoute", route), envoygateway.CommonName(drivertest.Host().Gateway), now.Add(-time.Minute), true},
+		"route, same time":       {ref("HTTPRoute", route), envoygateway.CommonName(drivertest.Host().Gateway), now, true},
 		"ListenerSet, newer":     {ref("ListenerSet", drivertest.Host().ListenerSet), envoygateway.ReservationName(drivertest.Host().ListenerSet), now.Add(time.Minute), false},
 		"ListenerSet, same time": {ref("ListenerSet", drivertest.Host().ListenerSet), envoygateway.ReservationName(drivertest.Host().ListenerSet), now, true},
 	} {
@@ -189,7 +194,7 @@ func TestASelectorIsReadAgainstTheLabels(t *testing.T) {
 
 func TestReservationDeniesEverything(t *testing.T) {
 	r, err := newDriver().Reservation(drivertest.Host())
-	if err != nil || len(r) != 1 {
+	if err != nil || len(r) != 3 {
 		t.Fatalf("%v, %v", r, err)
 	}
 	if got := nested(t, r[0].Object, "spec", "authorization", "defaultAction"); got != "Deny" {
@@ -198,20 +203,57 @@ func TestReservationDeniesEverything(t *testing.T) {
 	if _, err := newDriver().Reservation(driver.Host{Namespace: "apim"}); err == nil {
 		t.Error("a reservation of nothing")
 	}
+	// The route that holds the listener asks for a header nobody is told, and
+	// needs every filter an API may need.
+	hold := r[1].Object
+	if hold.GetKind() != "HTTPRoute" || hold.GetLabels()[driver.RouteLabel] != envoygateway.GatewayID(drivertest.Host().Gateway) {
+		t.Errorf("hold = %+v", hold)
+	}
+	if text, _ := json.Marshal(hold.Object); !strings.Contains(string(text), `"type":"CORS"`) || !strings.Contains(string(text), `"varco-verifier"`) {
+		t.Errorf("hold = %s", text)
+	}
+	if limit := r[2].Object; limit.GetKind() != "BackendTrafficPolicy" || !strings.Contains(fmt.Sprint(limit.Object["spec"]), hold.GetName()) {
+		t.Errorf("limit = %+v", limit)
+	}
+	// Without the verifier there are no Protected APIs, and nothing to hold.
+	if r, err := envoygateway.New(envoygateway.Options{}).Reservation(drivertest.Host()); err != nil || len(r) != 1 {
+		t.Errorf("without the verifier: %v, %v", r, err)
+	}
+}
+
+// common is the policy of the Protected APIs of the Gateway.
+func common(t *testing.T) *unstructured.Unstructured {
+	t.Helper()
+	r, err := newDriver().Common(drivertest.Host())
+	if err != nil || len(r) != 1 {
+		t.Fatalf("%v, %v", r, err)
+	}
+	return r[0].Object
 }
 
 func TestProtected(t *testing.T) {
 	out := generate(t, api(v1alpha1.ProtectionProtected))
-	p := find(t, out, envoygateway.SecurityPolicyGVK)
+	p, id := common(t), envoygateway.GatewayID(drivertest.Host().Gateway)
 	for path, want := range map[string]any{"failOpen": false, "recomputeRoute": true, "statusOnError": int64(503)} {
 		if got := nested(t, p, "spec", "extAuth", path); got != want {
 			t.Errorf("%s = %v, want %v", path, got, want)
 		}
 	}
-	path, _ := nested(t, p, "spec", "extAuth", "http", "pathOverride").(string)
-	asked, pass, ok := envoygateway.ParseCheckPath(path)
-	if !ok || asked != route || out.Gate == nil || pass != out.Gate.Value {
-		t.Errorf("the policy asks at %q, the gate is %+v", path, out.Gate)
+	if got := nested(t, p, "spec", "extAuth", "http", "path"); got != envoygateway.AskPath(id) {
+		t.Errorf("the policy asks at %v", got)
+	}
+	selectors, _ := nested(t, p, "spec", "targetSelectors").([]any)
+	if len(selectors) != 1 || selectors[0].(map[string]any)["matchLabels"].(map[string]any)[driver.RouteLabel] != id || out.RouteLabel != id {
+		t.Errorf("the policy selects %v, the route has %q", selectors, out.RouteLabel)
+	}
+	place, ok := keysmap.PlaceOf(stringData(t, find(t, out, keysmap.GVK)))
+	if !ok || out.Gate == nil || place != (keysmap.Place{Gateway: id, Host: "api.example.com", PathPrefix: "/orders", Pass: out.Gate.Value}) {
+		t.Errorf("place = %+v, gate = %+v", place, out.Gate)
+	}
+	for _, res := range out.Resources {
+		if res.Object.GetKind() == "SecurityPolicy" {
+			t.Errorf("a policy of its own: %+v", res.Object)
+		}
 	}
 	if out.Gate.Header != envoygateway.PassHeader || string(out.Gate.Refusal.Name) != "varco-verifier" || *out.Gate.Refusal.Port != 9090 ||
 		string(*out.Gate.Refusal.Namespace) != "apim" {
@@ -257,9 +299,11 @@ func TestLimitCORSAndExternal(t *testing.T) {
 	if text, _ := json.Marshal(rules); string(text) != `[{"limit":{"requests":5,"unit":"Minute"}}]` {
 		t.Errorf("rules = %s", text)
 	}
-	cors := nested(t, find(t, out, envoygateway.SecurityPolicyGVK), "spec", "cors")
-	if text, _ := json.Marshal(cors); !strings.Contains(string(text), `"allowHeaders":["X-One","Authorization"]`) {
+	if text, _ := json.Marshal(out.CORS); !strings.Contains(string(text), `"allowHeaders":["X-One","Authorization"]`) {
 		t.Errorf("no page could send the Key: %s", text)
+	}
+	if out.CORS.MaxAge != 600 || len(out.CORS.AllowMethods) != 7 {
+		t.Errorf("cors = %+v", out.CORS)
 	}
 	b := find(t, out, envoygateway.BackendGVK)
 	if nested(t, b, "spec", "tls", "sni") != "partner.example.com" || nested(t, b, "spec", "tls", "wellKnownCACertificates") != "System" {
@@ -299,7 +343,7 @@ const outage = "ExtAuth: no ready endpoints for the related Service apim/varco-v
 
 func TestStatus(t *testing.T) {
 	policy := func(ancestors ...any) *unstructured.Unstructured {
-		p := find(t, generate(t, api(v1alpha1.ProtectionProtected)), envoygateway.SecurityPolicyGVK)
+		p := find(t, generate(t, api(v1alpha1.ProtectionPublic)), envoygateway.SecurityPolicyGVK)
 		p.SetGeneration(2)
 		_ = unstructured.SetNestedSlice(p.Object, ancestors, "status", "ancestors")
 		return p
@@ -336,47 +380,136 @@ func TestStatus(t *testing.T) {
 	}
 }
 
-func TestEnforced(t *testing.T) {
-	policy := func(protection v1alpha1.Protection, c any, change func(spec map[string]any)) []*unstructured.Unstructured {
-		a := api(protection)
-		a.CORS = &v1alpha1.CORS{AllowedOrigins: []v1alpha1.CORSOrigin{"*"}}
-		p := find(t, generate(t, a), envoygateway.SecurityPolicyGVK)
-		p.SetGeneration(1)
-		_ = unstructured.SetNestedSlice(p.Object, []any{ancestor(ours, c)}, "status", "ancestors")
-		if change != nil {
-			spec, _, _ := unstructured.NestedMap(p.Object, "spec")
-			change(spec)
-			_ = unstructured.SetNestedMap(p.Object, spec, "spec")
-		}
-		return []*unstructured.Unstructured{p}
+// The common policy has an entry for each host, and room for 16.
+func TestStatusOfTheCommonPolicy(t *testing.T) {
+	on := func(listenerSet, status, reason, message string, generation int64) any {
+		c := condition(status, message, generation).(map[string]any)
+		c["reason"] = reason
+		return map[string]any{"ancestorRef": map[string]any{"name": listenerSet}, "controllerName": ours, "conditions": []any{c}}
 	}
-	good := condition("True", "", 1)
-	extAuth := func(field string, value any) func(map[string]any) {
-		return func(spec map[string]any) { spec["extAuth"].(map[string]any)[field] = value }
+	mine := drivertest.Host().ListenerSet
+	good := func(name string) any { return on(name, "True", "Accepted", "", 2) }
+	bad := func(name string) any { return on(name, "False", "Invalid", "why", 2) }
+	many := func(n int, entry func(string) any, more ...any) []any {
+		for i := range n {
+			more = append(more, entry(fmt.Sprint("other-", i)))
+		}
+		return more
+	}
+	for name, test := range map[string]struct {
+		ancestors []any
+		want      driver.Phase
+	}{
+		"nothing said":                          {nil, driver.PhasePending},
+		"accepted here":                         {[]any{good(mine)}, driver.PhaseAccepted},
+		"accepted elsewhere only":               {[]any{good("other")}, driver.PhasePending},
+		"refused elsewhere only":                {[]any{bad("other"), good(mine)}, driver.PhaseAccepted},
+		"refused here":                          {[]any{good("other"), bad(mine)}, driver.PhaseRejected},
+		"accepted here before it changed":       {[]any{on(mine, "True", "Accepted", "", 1)}, driver.PhasePending},
+		"one route of the host has another one": {[]any{on(mine, "False", "Conflicted", "x", 2)}, driver.PhaseAccepted},
+		"the verifier is down":                  {[]any{on(mine, "False", "Invalid", outage, 2)}, driver.PhasePending},
+		"more hosts than fit":                   {many(16, good), driver.PhaseAccepted},
+		"more hosts than fit, one refused":      {many(15, good, bad("first")), driver.PhaseAccepted},
+		"more hosts than fit, all refused":      {many(16, bad), driver.PhasePending},
+		"more hosts than fit, of before":        {many(16, func(n string) any { return on(n, "True", "Accepted", "", 1) }), driver.PhasePending},
+		"fifteen hosts, not this one":           {many(15, good), driver.PhasePending},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := common(t).DeepCopy()
+			p.SetGeneration(2)
+			_ = unstructured.SetNestedSlice(p.Object, test.ancestors, "status", "ancestors")
+			if got := newDriver().Status(drivertest.Host(), p); got.Phase != test.want {
+				t.Errorf("status = %+v, want %s", got, test.want)
+			}
+		})
+	}
+}
+
+// The common policy of another Gateway is not a rival, nor is that of this one.
+func TestTheCommonPoliciesDoNotConflict(t *testing.T) {
+	other := drivertest.Host()
+	other.Gateway.Name = "another"
+	theirs, err := newDriver().Common(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	existing := []*unstructured.Unstructured{common(t), theirs[0].Object}
+	for _, protection := range []v1alpha1.Protection{v1alpha1.ProtectionProtected, v1alpha1.ProtectionPublic} {
+		for _, labels := range []map[string]string{nil, {}} {
+			a := api(protection)
+			a.Labels = labels
+			if got := newDriver().Conflicts(a, existing); len(got) != 0 {
+				t.Errorf("%s: %+v", protection, got)
+			}
+		}
+	}
+	// One of others that selects by the label of Varco does prevail.
+	copied := common(t).DeepCopy()
+	copied.SetName("theirs")
+	if got := newDriver().Conflicts(api(v1alpha1.ProtectionProtected), []*unstructured.Unstructured{copied}); len(got) != 1 {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestEnforced(t *testing.T) {
+	gate := generate(t, api(v1alpha1.ProtectionProtected)).Gate
+	build := func(change func(open, closed *gatewayv1.HTTPRouteRule)) *gatewayv1.HTTPRoute {
+		open := gatewayv1.HTTPRouteRule{
+			Matches:     []gatewayv1.HTTPRouteMatch{{Headers: []gatewayv1.HTTPHeaderMatch{{Name: gatewayv1.HTTPHeaderName(gate.Header), Value: gate.Value}}}},
+			BackendRefs: []gatewayv1.HTTPBackendRef{{BackendRef: gatewayv1.BackendRef{BackendObjectReference: gatewayv1.BackendObjectReference{Name: "orders"}}}},
+		}
+		closed := gatewayv1.HTTPRouteRule{
+			Matches:     []gatewayv1.HTTPRouteMatch{{}},
+			BackendRefs: []gatewayv1.HTTPBackendRef{{BackendRef: gatewayv1.BackendRef{BackendObjectReference: gate.Refusal}}},
+		}
+		if change != nil {
+			change(&open, &closed)
+		}
+		r := &gatewayv1.HTTPRoute{}
+		r.Name, r.Spec.Rules = route, []gatewayv1.HTTPRouteRule{open, closed}
+		return r
 	}
 	theirs := foreign(envoygateway.SecurityPolicyGVK, "apim", map[string]any{"targetRefs": []any{ref("HTTPRoute", route)}})
 	for name, test := range map[string]struct {
-		route    string
+		change   func(open, closed *gatewayv1.HTTPRouteRule)
 		existing []*unstructured.Unstructured
 		want     bool
 	}{
-		"accepted":             {route, policy(v1alpha1.ProtectionProtected, good, nil), true},
-		"the verifier is down": {route, policy(v1alpha1.ProtectionProtected, condition("False", outage, 1), nil), true},
-		"rejected":             {route, policy(v1alpha1.ProtectionProtected, condition("False", "bad", 1), nil), false},
-		"not accepted yet":     {route, policy(v1alpha1.ProtectionProtected, condition("True", "", 0), nil), false},
-		"public":               {route, policy(v1alpha1.ProtectionPublic, good, nil), false},
-		"another route":        {"varco-other", policy(v1alpha1.ProtectionProtected, good, nil), false},
-		"open when in doubt":   {route, policy(v1alpha1.ProtectionProtected, good, extAuth("failOpen", true)), false},
-		"asks about another API": {route, policy(v1alpha1.ProtectionProtected, good, func(spec map[string]any) {
-			spec["extAuth"].(map[string]any)["http"].(map[string]any)["pathOverride"] = envoygateway.CheckPath("varco-open", strings.Repeat("a", 40))
-		}), false},
-		"more than Varco wrote": {route, policy(v1alpha1.ProtectionProtected, good, func(spec map[string]any) { spec["authorization"] = map[string]any{"defaultAction": "Allow"} }), false},
-		"another policy wins":   {route, append(policy(v1alpha1.ProtectionProtected, good, nil), theirs), false},
+		"closed":                  {nil, nil, true},
+		"another policy wins":     {nil, []*unstructured.Unstructured{theirs}, false},
+		"without the header":      {func(open, _ *gatewayv1.HTTPRouteRule) { open.Matches[0].Headers = nil }, nil, false},
+		"a value that is not one": {func(open, _ *gatewayv1.HTTPRouteRule) { open.Matches[0].Headers[0].Value = "x" }, nil, false},
+		"an expression": {func(open, _ *gatewayv1.HTTPRouteRule) {
+			open.Matches[0].Headers[0].Type = new(gatewayv1.HeaderMatchRegularExpression)
+		}, nil, false},
+		"another way in": {func(open, _ *gatewayv1.HTTPRouteRule) {
+			open.Matches = append(open.Matches, gatewayv1.HTTPRouteMatch{})
+		}, nil, false},
+		"no match":                    {func(open, _ *gatewayv1.HTTPRouteRule) { open.Matches = nil }, nil, false},
+		"the refusal goes to the API": {func(_, closed *gatewayv1.HTTPRouteRule) { closed.BackendRefs[0].Name = "orders" }, nil, false},
+		"the refusal goes to both": {func(open, closed *gatewayv1.HTTPRouteRule) {
+			closed.BackendRefs = append(closed.BackendRefs, open.BackendRefs...)
+		}, nil, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := newDriver().Enforced(drivertest.Host(), test.route, test.existing); got != test.want {
+			if got := newDriver().Enforced(drivertest.Host(), build(test.change), test.existing); got != test.want {
 				t.Errorf("enforced = %v", got)
 			}
 		})
+	}
+	if newDriver().Enforced(drivertest.Host(), &gatewayv1.HTTPRoute{}, nil) {
+		t.Error("a route without rules")
+	}
+}
+
+func TestAskPath(t *testing.T) {
+	for target, want := range map[string][2]string{
+		"/ask/gw/orders": {"gw", "/orders"}, "/ask/gw/": {"gw", "/"}, "/ask/gw/a/%62?x=/c": {"gw", "/a/%62"}, "/ask/gw//a#b": {"gw", "//a"},
+		"/ask/": {}, "/ask/gw": {}, "/ask//a": {}, "/check/gw/a": {}, "/orders": {}, "": {}, "/ask/gw?/a": {},
+	} {
+		gateway, path, ok := envoygateway.ParseAskPath(target)
+		if gateway != want[0] || path != want[1] || ok != (want[0] != "") {
+			t.Errorf("%q = %q %q %v", target, gateway, path, ok)
+		}
 	}
 }

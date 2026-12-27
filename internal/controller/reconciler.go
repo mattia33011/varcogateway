@@ -69,6 +69,9 @@ type Options struct {
 	// before an answer other than 401 counts against it, and before a change of
 	// Keys counts as applied. Zero waits for nothing, as tests do.
 	Settle time.Duration
+	// Handover is how long a policy of one route, of a version before, stays beside
+	// the common one that takes its place. Zero is not at all.
+	Handover time.Duration
 	// OrphanGrace is how long a Key whose Consumer does not exist is left before
 	// the controller revokes it. Zero revokes none.
 	OrphanGrace time.Duration
@@ -283,9 +286,12 @@ func (r *reconciler) expose(ctx context.Context, api *v1alpha1.Api) (outcome, er
 //  1. the ListenerSet of the host, accepted as it is now;
 //  2. the reservation of the host, which refuses whatever has no policy of its
 //     own, accepted as it is now: until then no route is written;
-//  3. what the policy of the route cites, such as its Keys;
-//  4. the route;
-//  5. the policy of the route.
+//  3. what the policy of the route cites, such as its Keys, and what is safe
+//     before the route (driver.Resource.Early);
+//  4. what the Protected APIs of the Gateway share, accepted as it is now if
+//     this is one of them;
+//  5. the route;
+//  6. the policy of the route.
 //
 // A route that exists already, because only the protection or the backend
 // changed, goes the other way when it is made more open or more closed: towards
@@ -416,7 +422,13 @@ func (r *reconciler) deploy(ctx context.Context, api *v1alpha1.Api) (outcome, er
 	}
 	name := want.route.Name
 	// No route before the reservation of the host is in effect.
-	if o, err := r.applyAll(ctx, api, want.driver, want.driverHost, generated.reservation, ofHost, name); err != nil || o != nil {
+	if o, err := r.applyAll(ctx, api, want.driver, want.driverHost, generated.reservation, ofHost, ls.Name); err != nil || o != nil {
+		if err != nil {
+			return outcome{}, err
+		}
+		return *o, nil
+	}
+	if o, err := r.applyEarly(ctx, api, generated.resources, name); err != nil || o != nil {
 		if err != nil {
 			return outcome{}, err
 		}
@@ -430,6 +442,21 @@ func (r *reconciler) deploy(ctx context.Context, api *v1alpha1.Api) (outcome, er
 		return *o, nil
 	}
 	protected := protectionOf(*api.Spec.Deployed) == v1alpha1.ProtectionProtected
+	// What the Protected APIs share is there with a Public one too, so that the
+	// first Protected API changes nothing for it; but it does not depend on it.
+	shared, err := r.applyAll(ctx, api, want.driver, want.driverHost, generated.common, ofGateway, gatewayOf(want.gateway))
+	if err != nil {
+		return outcome{}, err
+	}
+	if shared != nil && protected {
+		return *shared, nil
+	}
+	// A route that was closed by a policy of its own keeps it until the common one
+	// can do its work. One that was Public does not: that policy opens it.
+	var replaces []driver.Resource
+	if routeExists && protected && route.Annotations[ProtectionAnnotation] != string(v1alpha1.ProtectionPublic) {
+		replaces = generated.common
+	}
 	var policies *outcome
 	var result outcome
 	switch {
@@ -475,7 +502,8 @@ func (r *reconciler) deploy(ctx context.Context, api *v1alpha1.Api) (outcome, er
 			return outcome{}, err
 		}
 	}
-	if err := r.pruneGenerated(ctx, api, name, generated.resources); err != nil {
+	held, err := r.pruneGenerated(ctx, api, name, generated.resources, replaces)
+	if err != nil {
 		return outcome{}, err
 	}
 	result = worst(result, policies)
@@ -501,7 +529,7 @@ func (r *reconciler) deploy(ctx context.Context, api *v1alpha1.Api) (outcome, er
 		if moving && result.state == v1alpha1.ApiStateReady {
 			// Nothing can be asked of a public route but that it has been left alone
 			// long enough: the old address goes only after that.
-			made, err := r.madeFor(ctx, api, ls.Name, name)
+			made, err := r.madeFor(ctx, api, want.gateway, ls.Name, name)
 			if err != nil {
 				return outcome{}, err
 			}
@@ -512,7 +540,7 @@ func (r *reconciler) deploy(ctx context.Context, api *v1alpha1.Api) (outcome, er
 		}
 		return result, nil
 	}
-	made, err := r.madeFor(ctx, api, ls.Name, name)
+	made, err := r.madeFor(ctx, api, want.gateway, ls.Name, name)
 	if err != nil {
 		return outcome{}, err
 	}
@@ -523,6 +551,9 @@ func (r *reconciler) deploy(ctx context.Context, api *v1alpha1.Api) (outcome, er
 		// not only every thirty seconds when the interval is longer, or never when
 		// the round has nothing else to do.
 		judged.after = min(r.nextCertificateLook(want), resync)
+	}
+	if held && judged.after == 0 {
+		judged.after = resync
 	}
 	return judged, err
 }
@@ -547,6 +578,7 @@ func worst(result outcome, other *outcome) outcome {
 // generation is what the driver generates for an API.
 type generation struct {
 	reservation []driver.Resource
+	common      []driver.Resource
 	resources   []driver.Resource
 	// backend is the generated resource the route reaches, nil for a Service.
 	backend *driver.Reference
@@ -572,11 +604,15 @@ func (r *reconciler) generate(ctx context.Context, api *v1alpha1.Api, want *desi
 	if err != nil {
 		return generation{}, refuse(err), nil
 	}
+	common, err := want.driver.Common(want.driverHost)
+	if err != nil {
+		return generation{}, refuse(err), nil
+	}
 	output, err := want.driver.Generate(want.driverAPI(api, keys))
 	if err != nil {
 		return generation{}, refuse(err), nil
 	}
-	made := generation{reservation: reservation, resources: output.Resources}
+	made := generation{reservation: reservation, common: common, resources: output.Resources}
 	switch {
 	case (output.BackendRef != nil) != (want.external != nil):
 		return generation{}, refuse(errors.New("the driver and the API disagree on the backend")), nil
@@ -621,7 +657,7 @@ func (r *reconciler) close(ctx context.Context, api *v1alpha1.Api, refused *v1al
 		return outcome{}, err
 	}
 	if exists && ownsRoute(api, &route) {
-		protected, err := r.refreshProtection(ctx, api, name)
+		protected, err := r.refreshProtection(ctx, api, &route)
 		if err != nil {
 			return outcome{}, err
 		}
@@ -644,7 +680,7 @@ func (r *reconciler) close(ctx context.Context, api *v1alpha1.Api, refused *v1al
 // refreshProtection tells whether the route of an API refuses requests without a
 // valid Key as it is, and if so brings the Keys it accepts up to date. It
 // writes nothing that is not there yet.
-func (r *reconciler) refreshProtection(ctx context.Context, api *v1alpha1.Api, route string) (bool, error) {
+func (r *reconciler) refreshProtection(ctx context.Context, api *v1alpha1.Api, route *gatewayv1.HTTPRoute) (bool, error) {
 	candidates, host, _, _ := r.locate(api)
 	for _, d := range candidates {
 		existing, err := r.listForConflicts(ctx, d, host.Gateway.Namespace)
@@ -658,14 +694,16 @@ func (r *reconciler) refreshProtection(ctx context.Context, api *v1alpha1.Api, r
 		if err != nil {
 			return false, err
 		}
-		output, err := d.Generate(driver.API{
-			Host: host, Name: api.Name, UID: string(api.UID), Route: route, Protection: v1alpha1.ProtectionProtected, Keys: keys,
-		})
+		address, err := r.addressOf(ctx, route)
+		if err != nil {
+			return false, err
+		}
+		output, err := d.Generate(protectedAt(api, host, route.Name, address, keys))
 		if err != nil {
 			return true, nil //nolint:nilerr // the route enforces what it did; nothing is brought up to date
 		}
 		for _, res := range output.Resources {
-			if _, _, err := r.apply(ctx, api, res, ofRoute, "", route, false); err != nil {
+			if _, _, err := r.apply(ctx, api, res, ofRoute, route.Name, false); err != nil {
 				return false, err
 			}
 		}
@@ -673,6 +711,19 @@ func (r *reconciler) refreshProtection(ctx context.Context, api *v1alpha1.Api, r
 	}
 	return false, nil
 }
+
+// protectedAt is what a driver is given for a Protected route that is there, to
+// generate again what follows the Consumers.
+func protectedAt(api *v1alpha1.Api, host driver.Host, route string, address v1alpha1.Address, keys []driver.Key) driver.API {
+	return driver.API{
+		Host: host, Name: api.Name, UID: string(api.UID), Route: route, Labels: managed(nil),
+		Hostname: string(address.Host), PathPrefix: string(address.PathPrefix),
+		Protection: v1alpha1.ProtectionProtected, Keys: keys,
+	}
+}
+
+// gatewayOf names a Gateway as GatewayAnnotation does.
+func gatewayOf(ref v1alpha1.GatewayRef) string { return string(ref.Namespace) + "/" + ref.Name }
 
 // preflight returns why nothing may be written for an API although its deploy is
 // acceptable in itself: the address or the host belong to someone else, or the
