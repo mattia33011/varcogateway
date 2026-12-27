@@ -3,8 +3,11 @@
 
 // Package verifier answers the Gateways that cannot check a Key by themselves
 // (docs/adr/0007-verificatore-per-envoy-gateway.md). The proxy asks it at every
-// request to a Protected API, over HTTP: a GET, or whatever the method was, to the
-// path of the route, with the Authorization header of the client.
+// request to a Protected API, over HTTP, with the method, the host, the path and
+// the Authorization header of the request. The path follows the name of the Gateway.
+// The verifier chooses the API as the Gateway chose the route: among those of the
+// host, the one with the longest path prefix. Were it wrong, the value it answers
+// with would be that of another route, and open nothing.
 //
 //   - 200, with the header that opens the gate of the route: the Key is valid;
 //   - 401: it is not, or there is none;
@@ -24,6 +27,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -46,31 +50,73 @@ const DefaultDrain = 10 * time.Second
 // Verifier holds the hashes of the Keys of every route.
 type Verifier struct {
 	mu     sync.RWMutex
-	routes map[string]map[string]bool
+	routes map[string]*record
+	// hosts are the routes of each host of each Gateway, the longest path first.
+	hosts map[hostKey][]*record
 	// synced is set once every ConfigMap was read, and draining when it stops.
 	synced, draining atomic.Bool
 }
 
-// New returns a Verifier that knows nothing yet, and says so.
-func New() *Verifier { return &Verifier{routes: map[string]map[string]bool{}} }
+// record is what a ConfigMap says of a route. It does not change.
+type record struct {
+	hashes map[string]bool
+	at     hostKey
+	// prefix has no trailing slash: it is empty for the whole host.
+	prefix string
+	pass   string
+}
 
-// set replaces the Keys of the route of a ConfigMap.
+type hostKey struct{ gateway, host string }
+
+// New returns a Verifier that knows nothing yet, and says so.
+func New() *Verifier {
+	return &Verifier{routes: map[string]*record{}, hosts: map[hostKey][]*record{}}
+}
+
+// set replaces what is known of the route of a ConfigMap.
 func (v *Verifier) set(m *corev1.ConfigMap) {
 	route, ok := routeOf(m)
 	if !ok {
 		return
 	}
-	hashes := keysmap.Hashes(m.Data)
+	now := &record{hashes: keysmap.Hashes(m.Data)}
+	// One written before 0.6.0 has no place: only its own policy asks about it.
+	place, placed := keysmap.PlaceOf(m.Data)
+	if placed {
+		now.at = hostKey{place.Gateway, strings.ToLower(place.Host)}
+		now.prefix, now.pass = strings.TrimSuffix(place.PathPrefix, "/"), place.Pass
+	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.routes[route] = hashes
+	v.drop(route)
+	v.routes[route] = now
+	if placed {
+		list := append(slices.Clone(v.hosts[now.at]), now)
+		slices.SortStableFunc(list, func(a, b *record) int { return len(b.prefix) - len(a.prefix) })
+		v.hosts[now.at] = list
+	}
 }
 
 func (v *Verifier) forget(m *corev1.ConfigMap) {
 	if route, ok := routeOf(m); ok {
 		v.mu.Lock()
 		defer v.mu.Unlock()
-		delete(v.routes, route)
+		v.drop(route)
+	}
+}
+
+// drop takes a route out. The caller holds the lock.
+func (v *Verifier) drop(route string) {
+	old, ok := v.routes[route]
+	if !ok {
+		return
+	}
+	delete(v.routes, route)
+	list := slices.DeleteFunc(slices.Clone(v.hosts[old.at]), func(r *record) bool { return r == old })
+	if len(list) == 0 {
+		delete(v.hosts, old.at)
+	} else {
+		v.hosts[old.at] = list
 	}
 }
 
@@ -90,18 +136,59 @@ const (
 	valid
 )
 
+// check judges a request to a route that is known by name.
 func (v *Verifier) check(route string, authorization []string) verdict {
 	v.mu.RLock()
 	defer v.mu.RUnlock()
-	hashes, ok := v.routes[route]
+	known, ok := v.routes[route]
 	if !ok {
 		// Not read yet, or gone: the proxy knows of the route before this does.
 		return unknown
 	}
-	if key, ok := bearer(authorization); ok && hashes[keysmap.Hash(key)] {
+	return known.judge(authorization)
+}
+
+func (r *record) judge(authorization []string) verdict {
+	if key, ok := bearer(authorization); ok && r.hashes[keysmap.Hash(key)] {
 		return valid
 	}
 	return refused
+}
+
+// ask judges a request by its address, and returns what opens its route. While an
+// API takes the address of one that goes there may be two routes for a moment: a
+// Key opens only one it is of.
+func (v *Verifier) ask(gateway, host, path string, authorization []string) (verdict, string) {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	result, prefix := unknown, ""
+	for _, r := range v.hosts[hostKey{gateway, hostname(host)}] {
+		if result != unknown && r.prefix != prefix {
+			break
+		}
+		if !under(path, r.prefix) {
+			continue
+		}
+		if result, prefix = r.judge(authorization), r.prefix; result == valid {
+			return valid, r.pass
+		}
+	}
+	return result, ""
+}
+
+// under tells whether a path is under a prefix as the Gateway API matches it: by
+// whole elements, as they are written.
+func under(path, prefix string) bool {
+	rest, ok := strings.CutPrefix(path, prefix)
+	return ok && (rest == "" || rest[0] == '/')
+}
+
+// hostname is the name in a Host header. The proxy ignores its case and the port.
+func hostname(host string) string {
+	if i := strings.LastIndexByte(host, ':'); i >= 0 {
+		host = host[:i]
+	}
+	return strings.ToLower(host)
 }
 
 // bearer returns the only Key of a request. Two headers, or two values in one,
@@ -130,13 +217,20 @@ func (v *Verifier) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	route, pass, ok := envoygateway.ParseCheckPath(r.URL.Path)
-	if !ok || !v.synced.Load() {
-		// A request that nobody checked, on its way to a backend it does not reach.
+	if !v.synced.Load() {
 		w.WriteHeader(envoygateway.UndecidedStatus)
 		return
 	}
-	switch v.check(route, r.Header.Values("Authorization")) {
+	// What is not a question is a request that nobody checked, on its way to a
+	// backend it does not reach: it is unknown.
+	answer, pass := unknown, ""
+	authorization := r.Header.Values("Authorization")
+	if gateway, path, ok := envoygateway.ParseAskPath(r.RequestURI); ok {
+		answer, pass = v.ask(gateway, r.Host, path, authorization)
+	} else if route, value, ok := envoygateway.ParseCheckPath(r.URL.Path); ok {
+		answer, pass = v.check(route, authorization), value
+	}
+	switch answer {
 	case valid:
 		w.Header().Set(envoygateway.PassHeader, pass)
 		w.WriteHeader(http.StatusOK)

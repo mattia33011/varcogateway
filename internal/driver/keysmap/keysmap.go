@@ -24,7 +24,10 @@ const (
 	// value is never the same for two routes.
 	Label = "varcogateway.dev/keys"
 
-	suffix     = "-keys"
+	suffix = "-keys"
+	// placeEntry is the entry with the Place of the route. No Key has its name:
+	// that of a resource has no underscore.
+	placeEntry = "_route"
 	hashPrefix = "sha256:"
 )
 
@@ -51,10 +54,30 @@ type entry struct {
 	Metadata map[string]string `json:"metadata"`
 }
 
-// Build returns the ConfigMap of a route, with an entry per Key. A hash given
+// Place is where a route answers and what opens it, for what checks the Keys of
+// several routes and has to tell which one a request is for.
+type Place struct {
+	// Gateway is a name for the Gateway, as the driver writes it.
+	Gateway string `json:"gateway"`
+	Host    string `json:"host"`
+	// PathPrefix is matched as the Gateway API does (PathPrefix).
+	PathPrefix string `json:"pathPrefix"`
+	// Pass is the value of the gate of the route (driver.Gate).
+	Pass string `json:"pass"`
+}
+
+// PlaceOf reads the Place from a ConfigMap, false if it has none.
+func PlaceOf(data map[string]string) (Place, bool) {
+	var p Place
+	err := json.Unmarshal([]byte(data[placeEntry]), &p)
+	return p, err == nil && p.Gateway != "" && p.Host != "" && strings.HasPrefix(p.PathPrefix, "/") && p.Pass != ""
+}
+
+// Build returns the ConfigMap of a route, with an entry per Key, and one for the
+// place unless it is nil: agentgateway reads every entry as a Key, and needs none. A hash given
 // twice makes agentgateway behave in an undefined way, so only the first Key
 // with it, in name order, is kept.
-func Build(namespace, route string, keys []driver.Key) *unstructured.Unstructured {
+func Build(namespace, route string, keys []driver.Key, place *Place) *unstructured.Unstructured {
 	sorted := slices.SortedFunc(slices.Values(keys), func(a, b driver.Key) int {
 		return strings.Compare(a.Name, b.Name)
 	})
@@ -71,6 +94,11 @@ func Build(namespace, route string, keys []driver.Key) *unstructured.Unstructure
 			continue // a struct of strings always marshals
 		}
 		data[key.Name] = string(value)
+	}
+	if place != nil {
+		if value, err := json.Marshal(place); err == nil { //nolint:gosec // whoever reads the route reads the value too, and it opens nothing (driver.Gate)
+			data[placeEntry] = string(value)
+		}
 	}
 	return &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "v1", "kind": "ConfigMap",

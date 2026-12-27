@@ -215,7 +215,7 @@ func protect(api driver.API, namespace, name string, others []driver.Resource) (
 			[]driver.Resource{{Object: policy(namespace, name, "HTTPRoute", api.Route, "Permissive", NoKeys)}}, others...,
 		)}, nil
 	}
-	keys := keysmap.Build(namespace, api.Route, api.Keys)
+	keys := keysmap.Build(namespace, api.Route, api.Keys, nil)
 	return driver.Output{Resources: append([]driver.Resource{
 		{Object: keys},
 		{
@@ -326,11 +326,15 @@ func policy(namespace, name, targetKind, target, mode, selector string) *unstruc
 	}}
 }
 
+// Common is nothing: each route has a policy of its own.
+func (agentgateway) Common(driver.Host) ([]driver.Resource, error) { return nil, nil }
+
 // Enforced tells whether the route has the policy of a Protected API in effect:
 // exactly as Varco writes it, in Strict mode and accepted as it is now, and no
 // policy of others prevails over it. Anyone can edit a policy, so what it says
 // is read, not assumed.
-func (a agentgateway) Enforced(host driver.Host, route string, existing []*unstructured.Unstructured) bool {
+func (a agentgateway) Enforced(host driver.Host, of *gatewayv1.HTTPRoute, existing []*unstructured.Unstructured) bool {
+	route := of.Name
 	// Policies of others that prevail leave nothing in force, however accepted
 	// the ones of Varco are. The labels are not known: a selector may select it.
 	if len(a.Conflicts(driver.API{Host: host, Route: route}, existing)) > 0 {

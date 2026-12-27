@@ -238,7 +238,7 @@ func TestConflicts(t *testing.T) {
 		enforced.SetCreationTimestamp(mine.GetCreationTimestamp())
 		newer := foreign(h.Namespace, "p", []any{ref("HTTPRoute", "varco-orders")}, permissive)
 		newer.SetCreationTimestamp(metav1.NewTime(mine.GetCreationTimestamp().Add(time.Second)))
-		if !agentgateway.New().Enforced(h, "varco-orders", []*unstructured.Unstructured{enforced, newer}) {
+		if !agentgateway.New().Enforced(h, routeNamed("varco-orders"), []*unstructured.Unstructured{enforced, newer}) {
 			t.Error("a newer policy of others, which loses, takes the protection away")
 		}
 	})
@@ -265,10 +265,10 @@ func TestConflicts(t *testing.T) {
 		mine := policyWith(1, good)
 		theirs := foreign(h.Namespace, "p", []any{ref("HTTPRoute", "varco-orders")}, permissive)
 		d := agentgateway.New()
-		if !d.Enforced(h, "varco-orders", []*unstructured.Unstructured{mine}) {
+		if !d.Enforced(h, routeNamed("varco-orders"), []*unstructured.Unstructured{mine}) {
 			t.Fatal("the policy alone enforces")
 		}
-		if d.Enforced(h, "varco-orders", []*unstructured.Unstructured{mine, theirs}) {
+		if d.Enforced(h, routeNamed("varco-orders"), []*unstructured.Unstructured{mine, theirs}) {
 			t.Error("enforced beside a permissive policy of others")
 		}
 	})

@@ -209,7 +209,7 @@ func (r *reconciler) releaseHosts(ctx context.Context, api *v1alpha1.Api) (bool,
 	}
 	// The host of the API itself is needed: leaving it out spares further reads.
 	current, _ := listenerSetOf(api)
-	reservations, err := r.reservationsOf(ctx, api)
+	reservations, common, err := r.sharedOf(ctx, api)
 	if err != nil {
 		return false, err
 	}
@@ -226,7 +226,7 @@ func (r *reconciler) releaseHosts(ctx context.Context, api *v1alpha1.Api) (bool,
 		}
 	}
 	if len(candidates) == 0 {
-		return false, nil
+		return r.releaseGateways(ctx, api, common)
 	}
 	apis, err := r.apis(ctx)
 	if err != nil {
@@ -244,7 +244,8 @@ func (r *reconciler) releaseHosts(ctx context.Context, api *v1alpha1.Api) (bool,
 			return ok && other == name
 		})
 		attached := slices.ContainsFunc(routes.Items, func(route gatewayv1.HTTPRoute) bool {
-			return slices.ContainsFunc(route.Spec.ParentRefs, func(ref gatewayv1.ParentReference) bool {
+			// The route that holds the host goes with it.
+			return !holdsHost(&route) && slices.ContainsFunc(route.Spec.ParentRefs, func(ref gatewayv1.ParentReference) bool {
 				return refersTo(ref, route.Namespace, name)
 			})
 		})
@@ -279,24 +280,88 @@ func (r *reconciler) releaseHosts(ctx context.Context, api *v1alpha1.Api) (bool,
 			pending = pending || !gone
 		}
 	}
+	if pending {
+		return true, nil
+	}
+	return r.releaseGateways(ctx, api, common)
+}
+
+// releaseGateways deletes what the Protected APIs of a Gateway share, once no host
+// of Varco is left there and no deployed Api names the Gateway. common is what this
+// Api owns of it. It tells whether a deletion is still going on.
+func (r *reconciler) releaseGateways(ctx context.Context, api *v1alpha1.Api, common []*unstructured.Unstructured) (bool, error) {
+	// The Gateway of the API itself is needed: leaving it out spares further reads.
+	current := ""
+	if _, deployed := listenerSetOf(api); deployed {
+		current = gatewayOf(*api.Spec.Deployed.Address.Gateway)
+	}
+	common = slices.DeleteFunc(common, func(o *unstructured.Unstructured) bool {
+		return o.GetAnnotations()[GatewayAnnotation] == current
+	})
+	if len(common) == 0 {
+		return false, nil
+	}
+	needed := map[string]bool{}
+	apis, err := r.apis(ctx)
+	if err != nil {
+		return false, err
+	}
+	for i := range apis {
+		if _, deployed := listenerSetOf(&apis[i]); deployed {
+			needed[gatewayOf(*apis[i].Spec.Deployed.Address.Gateway)] = true
+		}
+	}
+	var sets gatewayv1.ListenerSetList
+	if err := r.cluster.List(ctx, &sets, client.InNamespace(r.options.Namespace)); err != nil {
+		return false, fmt.Errorf("list the ListenerSets: %w", err)
+	}
+	for _, ls := range sets.Items {
+		if ls.Labels[ManagedByLabel] != ManagedBy {
+			continue
+		}
+		namespace := ls.Namespace
+		if ls.Spec.ParentRef.Namespace != nil {
+			namespace = string(*ls.Spec.ParentRef.Namespace)
+		}
+		needed[namespace+"/"+string(ls.Spec.ParentRef.Name)] = true
+	}
+	pending := false
+	for _, o := range common {
+		if needed[o.GetAnnotations()[GatewayAnnotation]] {
+			continue
+		}
+		if err := r.deleteGenerated(ctx, api, o); err != nil {
+			return false, err
+		}
+		gone, err := r.gone(ctx, o)
+		if err != nil {
+			return false, err
+		}
+		pending = pending || !gone
+	}
 	return pending, nil
 }
 
-// reservationsOf returns what drivers generated for the ListenerSets of a host
-// this API owns, by ListenerSet.
-func (r *reconciler) reservationsOf(ctx context.Context, api *v1alpha1.Api) (map[string][]*unstructured.Unstructured, error) {
+// sharedOf returns what drivers generated for the ListenerSets of a host this API
+// owns, by ListenerSet, and for its Gateways.
+func (r *reconciler) sharedOf(ctx context.Context, api *v1alpha1.Api) (reservations map[string][]*unstructured.Unstructured,
+	common []*unstructured.Unstructured, err error) {
 	existing, err := r.listGenerated(ctx, r.generatedKinds())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	found := map[string][]*unstructured.Unstructured{}
+	reservations = map[string][]*unstructured.Unstructured{}
 	for _, o := range existing {
-		if name := o.GetAnnotations()[ListenerSetAnnotation]; name != "" && ownsGenerated(api, o, ofHost) &&
-			slices.ContainsFunc(o.GetOwnerReferences(), func(ref metav1.OwnerReference) bool { return ref.UID == api.UID }) {
-			found[name] = append(found[name], o)
+		if !slices.ContainsFunc(o.GetOwnerReferences(), func(ref metav1.OwnerReference) bool { return ref.UID == api.UID }) {
+			continue
+		}
+		if name := o.GetAnnotations()[ListenerSetAnnotation]; name != "" && ownsGenerated(api, o, ofHost) {
+			reservations[name] = append(reservations[name], o)
+		} else if o.GetAnnotations()[GatewayAnnotation] != "" && ownsGenerated(api, o, ofGateway) {
+			common = append(common, o)
 		}
 	}
-	return found, nil
+	return reservations, common, nil
 }
 
 func (r *reconciler) apis(ctx context.Context) ([]v1alpha1.Api, error) {

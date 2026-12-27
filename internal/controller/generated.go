@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"time"
 
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -17,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/driver"
@@ -31,7 +33,7 @@ import (
 //     of an Api in parallel, cannot take a policy away while the route it
 //     protects is still there. The controller removes it once the route is gone;
 //   - for a reservation, the ListenerSet it is for, so that it is released with
-//     it;
+//     it, and for what the Protected APIs of a Gateway share, the Gateway;
 //   - the resources it cites, so that they are created before it (the core
 //     writes them first) and deleted after it (see inDeletionOrder).
 
@@ -41,6 +43,9 @@ const (
 	ProtectionFinalizer = "varcogateway.dev/protection"
 	// ListenerSetAnnotation names the ListenerSet a reservation is for.
 	ListenerSetAnnotation = "varcogateway.dev/listener-set"
+	// GatewayAnnotation names the Gateway a common resource is for, as
+	// namespace/name.
+	GatewayAnnotation = "varcogateway.dev/gateway"
 	// RouteAnnotation names the route a generated resource is for. While a deploy
 	// moves an API, two routes exist, each with its own resources: this tells
 	// them apart. A resource without it is for the first route, RouteName.
@@ -60,6 +65,8 @@ const (
 	ofRoute scope = iota
 	// ofHost is for a ListenerSet, shared by the Apis of the host.
 	ofHost
+	// ofGateway is for a Gateway, shared by the Apis of all its hosts.
+	ofGateway
 )
 
 // generatedKinds are the kinds the configured drivers may generate.
@@ -76,9 +83,21 @@ func (r *reconciler) generatedKinds() []schema.GroupVersionKind {
 }
 
 // listGenerated returns the resources of the kinds in the namespace of Varco. A
-// kind the cluster does not serve has none.
+// kind the cluster does not serve has none. The routes of the APIs, which a
+// driver does not generate, are left out.
 func (r *reconciler) listGenerated(ctx context.Context, kinds []schema.GroupVersionKind) ([]*unstructured.Unstructured, error) {
-	return r.listKinds(ctx, kinds, r.options.Namespace)
+	found, err := r.listKinds(ctx, kinds, r.options.Namespace)
+	return slices.DeleteFunc(found, func(o *unstructured.Unstructured) bool {
+		return o.GroupVersionKind() == routeGVK && !holdsHost(o)
+	}), err
+}
+
+var routeGVK = schema.GroupVersionKind{Group: gatewayv1.GroupName, Version: "v1", Kind: "HTTPRoute"}
+
+// holdsHost tells whether a route is one that a driver generated for a host, and
+// not that of an API.
+func holdsHost(o metav1.Object) bool {
+	return o.GetAnnotations()[ListenerSetAnnotation] != "" && o.GetLabels()[ManagedByLabel] == ManagedBy
 }
 
 func (r *reconciler) listKinds(ctx context.Context, kinds []schema.GroupVersionKind, namespace string) ([]*unstructured.Unstructured, error) {
@@ -132,7 +151,7 @@ func (r *reconciler) foreignPolicy(ctx context.Context, api *v1alpha1.Api, want 
 }
 
 // ownsGenerated tells whether Varco created the resource: for this Api alone if
-// it is of a route, for any Api if it is shared by a host. Names and labels can
+// it is of a route, for any Api if it is shared. Names and labels can
 // be copied: only an owner proves it.
 func ownsGenerated(api *v1alpha1.Api, o *unstructured.Unstructured, kind scope) bool {
 	if kind == ofRoute {
@@ -146,15 +165,19 @@ func ownsGenerated(api *v1alpha1.Api, o *unstructured.Unstructured, kind scope) 
 }
 
 // wanted returns the resource as it must be written for an Api: the content of
-// the driver with what the core adds.
-func wanted(api *v1alpha1.Api, res driver.Resource, kind scope, listenerSet, route string) *unstructured.Unstructured {
+// the driver with what the core adds. of is the name of what the scope is about:
+// a route, a ListenerSet or a Gateway.
+func wanted(api *v1alpha1.Api, res driver.Resource, kind scope, of string) *unstructured.Unstructured {
 	o := res.Object.DeepCopy()
 	o.SetLabels(managed(o.GetLabels()))
 	annotations := map[string]string{}
-	if kind == ofHost {
-		annotations[ListenerSetAnnotation] = listenerSet
-	} else {
-		annotations[RouteAnnotation] = route
+	switch kind {
+	case ofHost:
+		annotations[ListenerSetAnnotation] = of
+	case ofGateway:
+		annotations[GatewayAnnotation] = of
+	default:
+		annotations[RouteAnnotation] = of
 	}
 	if len(res.References) > 0 {
 		annotations[ReferencesAnnotation] = referencesOf(res.References)
@@ -163,7 +186,11 @@ func wanted(api *v1alpha1.Api, res driver.Resource, kind scope, listenerSet, rou
 		o.SetAnnotations(annotations)
 	}
 	o.SetOwnerReferences([]metav1.OwnerReference{ownerOf(api, kind == ofRoute)})
-	o.SetFinalizers([]string{ProtectionFinalizer})
+	if o.GroupVersionKind() != routeGVK {
+		// A route that holds a host protects nothing: it may go at any time, and so
+		// Varco needs no permission to patch routes.
+		o.SetFinalizers([]string{ProtectionFinalizer})
+	}
 	return o
 }
 
@@ -307,7 +334,7 @@ func revertGenerated(api *v1alpha1.Api, live, want *unstructured.Unstructured, k
 		changed = true
 	}
 
-	if controllerutil.AddFinalizer(live, ProtectionFinalizer) {
+	if len(want.GetFinalizers()) > 0 && controllerutil.AddFinalizer(live, ProtectionFinalizer) {
 		changed = true
 	}
 	return changed
@@ -318,8 +345,8 @@ func revertGenerated(api *v1alpha1.Api, live, want *unstructured.Unstructured, k
 // is and refused. One being deleted is released and waited for: it is written
 // again once it is gone.
 func (r *reconciler) apply(ctx context.Context, api *v1alpha1.Api, res driver.Resource, kind scope,
-	listenerSet, route string, createIfMissing bool) (live *unstructured.Unstructured, refusal *outcome, err error) {
-	want := wanted(api, res, kind, listenerSet, route)
+	of string, createIfMissing bool) (live *unstructured.Unstructured, refusal *outcome, err error) {
+	want := wanted(api, res, kind, of)
 	live = &unstructured.Unstructured{}
 	live.SetGroupVersionKind(want.GroupVersionKind())
 	key := client.ObjectKeyFromObject(want)
@@ -454,13 +481,27 @@ func ordered(resources []driver.Resource, backend *driver.Reference) (cited, cit
 	return cited, citing
 }
 
+// applyEarly writes the resources that are to be there before the route, and does
+// not wait for a verdict: they are written again, and judged, after it.
+func (r *reconciler) applyEarly(ctx context.Context, api *v1alpha1.Api, resources []driver.Resource, route string) (*outcome, error) {
+	for _, res := range resources {
+		if !res.Early {
+			continue
+		}
+		if _, refusal, err := r.apply(ctx, api, res, ofRoute, route, true); err != nil || refusal != nil {
+			return refusal, err
+		}
+	}
+	return nil, nil
+}
+
 // applyAll writes generated resources in order and tells how far the
 // implementation got: nil if all are accepted as they are now.
 func (r *reconciler) applyAll(ctx context.Context, api *v1alpha1.Api, d driver.Driver, host driver.Host,
-	resources []driver.Resource, kind scope, route string) (*outcome, error) {
+	resources []driver.Resource, kind scope, of string) (*outcome, error) {
 	var result *outcome
 	for _, res := range resources {
-		live, refusal, err := r.apply(ctx, api, res, kind, host.ListenerSet, route, true)
+		live, refusal, err := r.apply(ctx, api, res, kind, of, true)
 		if err != nil {
 			return nil, err
 		}
@@ -512,10 +553,23 @@ func firstNonEmpty(values ...string) string {
 // no longer generates, such as the Keys of an API that became public. What
 // another resource still cites is left for a later round. The other route of
 // the Api, if there is one, is not touched.
-func (r *reconciler) pruneGenerated(ctx context.Context, api *v1alpha1.Api, route string, keep []driver.Resource) error {
+//
+// common is what takes the place of a policy that a version before wrote for
+// this route alone, nil if nothing does. Such a policy stays until the common one
+// has been there for Handover, and it is told: the older one is in effect
+// meanwhile, and what checks the Keys may be updated after this process.
+func (r *reconciler) pruneGenerated(ctx context.Context, api *v1alpha1.Api, route string, keep, common []driver.Resource) (held bool, err error) {
 	existing, err := r.listGenerated(ctx, r.generatedKinds())
 	if err != nil {
-		return err
+		return false, err
+	}
+	young := func(kind schema.GroupVersionKind) bool {
+		return slices.ContainsFunc(common, func(res driver.Resource) bool {
+			return res.Object.GroupVersionKind() == kind && slices.ContainsFunc(existing, func(o *unstructured.Unstructured) bool {
+				return o.GroupVersionKind() == kind && o.GetName() == res.Object.GetName() &&
+					time.Since(o.GetCreationTimestamp().Time) < r.options.Handover
+			})
+		})
 	}
 	var owned, stale []*unstructured.Unstructured
 	for _, o := range existing {
@@ -526,6 +580,10 @@ func (r *reconciler) pruneGenerated(ctx context.Context, api *v1alpha1.Api, rout
 		if !slices.ContainsFunc(keep, func(res driver.Resource) bool {
 			return res.Object.GroupVersionKind() == o.GroupVersionKind() && res.Object.GetName() == o.GetName()
 		}) {
+			if o.GetDeletionTimestamp().IsZero() && young(o.GroupVersionKind()) {
+				held = true
+				continue
+			}
 			stale = append(stale, o)
 		}
 	}
@@ -537,17 +595,17 @@ func (r *reconciler) pruneGenerated(ctx context.Context, api *v1alpha1.Api, rout
 				continue
 			}
 			if err := r.deleteGenerated(ctx, api, o); err != nil {
-				return err
+				return held, err
 			}
 		}
 		// The next layer is cited by this one: it waits until this one is gone.
 		for _, o := range layer {
 			if gone, err := r.gone(ctx, o); err != nil || !gone {
-				return err
+				return held, err
 			}
 		}
 	}
-	return nil
+	return held, nil
 }
 
 // releaseLeftovers lets the resources generated for a route that are being

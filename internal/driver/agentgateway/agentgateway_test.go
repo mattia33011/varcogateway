@@ -10,13 +10,19 @@ import (
 	"testing"
 
 	"k8s.io/apimachinery/pkg/api/equality"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/driver"
 	"github.com/mattia33011/varcogateway/internal/driver/agentgateway"
 	"github.com/mattia33011/varcogateway/internal/driver/drivertest"
 )
+
+func routeNamed(name string) *gatewayv1.HTTPRoute {
+	return &gatewayv1.HTTPRoute{ObjectMeta: metav1.ObjectMeta{Name: name}}
+}
 
 func TestContract(t *testing.T) { drivertest.Run(t, agentgateway.New(), rivals()...) }
 
@@ -307,7 +313,7 @@ func TestEnforced(t *testing.T) {
 	good := ancestor(ours, "public", cond("Accepted", "True", "Valid", 1), cond("Attached", "True", "Attached", 1))
 	d := agentgateway.New()
 	enforced := func(o *unstructured.Unstructured) bool {
-		return d.Enforced(host(), "varco-orders", []*unstructured.Unstructured{o})
+		return d.Enforced(host(), routeNamed("varco-orders"), []*unstructured.Unstructured{o})
 	}
 	if !enforced(policyWith(1, good)) {
 		t.Error("the policy of a Protected API in effect does not enforce")
@@ -331,7 +337,7 @@ func TestEnforced(t *testing.T) {
 	if enforced(public) {
 		t.Error("the policy of a Public API enforces")
 	}
-	if d.Enforced(host(), "varco-other", []*unstructured.Unstructured{policyWith(1, good)}) {
+	if d.Enforced(host(), routeNamed("varco-other"), []*unstructured.Unstructured{policyWith(1, good)}) {
 		t.Error("the policy of another route enforces")
 	}
 }
@@ -515,7 +521,7 @@ func TestEnforcedWithARateLimit(t *testing.T) {
 		t.Fatalf("no limit policy among %d resources", len(out.Resources))
 	}
 	d := agentgateway.New()
-	if !d.Enforced(host(), "varco-orders", existing) {
+	if !d.Enforced(host(), routeNamed("varco-orders"), existing) {
 		t.Error("a route with a limit policy beside its own is not enforced")
 	}
 	if got := d.Conflicts(driver.API{Host: host(), Route: "varco-orders"}, existing); len(got) != 0 {

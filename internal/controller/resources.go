@@ -151,9 +151,10 @@ func serviceRef(e v1alpha1.Exposure, b backendRef) gatewayv1.BackendObjectRefere
 }
 
 // shape gives the route what a driver says of it: the backend it reaches, the
-// host name that backend receives, and the gate that closes it. It starts every
-// time from the rule of the exposure, so that it can be called again when the
-// name of the route, and with it the output of the driver, changes.
+// host name that backend receives, its label, the answers to browsers and the gate
+// that closes it. It starts every time from the rule of the exposure, so that it
+// can be called again when the name of the route, and with it the output of the
+// driver, changes.
 func (d *desired) shape(o driver.Output) {
 	rule := d.rule.DeepCopy()
 	if o.BackendRef != nil {
@@ -169,6 +170,19 @@ func (d *desired) shape(o driver.Output) {
 		}
 		rule.Filters[i].URLRewrite.Hostname = new(gatewayv1.PreciseHostname(o.BackendHost))
 	}
+	delete(d.route.Labels, driver.RouteLabel)
+	if o.RouteLabel != "" {
+		if d.route.Labels == nil {
+			d.route.Labels = map[string]string{}
+		}
+		d.route.Labels[driver.RouteLabel] = o.RouteLabel
+	}
+	var browsers []gatewayv1.HTTPRouteFilter
+	if o.CORS != nil {
+		// On both rules of a gate: a preflight carries nothing that opens it.
+		browsers = []gatewayv1.HTTPRouteFilter{{Type: gatewayv1.HTTPRouteFilterCORS, CORS: o.CORS}}
+	}
+	rule.Filters = append(slices.Clone(browsers), rule.Filters...)
 	d.route.Spec.Rules = []gatewayv1.HTTPRouteRule{*rule}
 	if o.Gate == nil {
 		return
@@ -177,12 +191,12 @@ func (d *desired) shape(o driver.Output) {
 	// and only what checked the Key adds the header.
 	refusal := gatewayv1.HTTPRouteRule{
 		Matches: []gatewayv1.HTTPRouteMatch{*rule.Matches[0].DeepCopy()},
-		Filters: []gatewayv1.HTTPRouteFilter{{
+		Filters: append(slices.Clone(browsers), gatewayv1.HTTPRouteFilter{
 			Type: gatewayv1.HTTPRouteFilterURLRewrite,
 			URLRewrite: &gatewayv1.HTTPURLRewriteFilter{Path: &gatewayv1.HTTPPathModifier{
 				Type: gatewayv1.FullPathHTTPPathModifier, ReplaceFullPath: new(o.Gate.RefusalPath),
 			}},
-		}},
+		}),
 		BackendRefs: []gatewayv1.HTTPBackendRef{{BackendRef: gatewayv1.BackendRef{
 			BackendObjectReference: o.Gate.Refusal, Weight: new(int32(1)),
 		}}},
@@ -285,12 +299,17 @@ func managed(labels map[string]string) map[string]string {
 // whether anything differed. Labels and annotations of others are kept.
 func revertRoute(api *v1alpha1.Api, route, want *gatewayv1.HTTPRoute) bool {
 	owners := []metav1.OwnerReference{ownerOf(api, true)}
-	protection := want.Annotations[ProtectionAnnotation]
+	protection, label := want.Annotations[ProtectionAnnotation], want.Labels[driver.RouteLabel]
 	if route.Labels[ManagedByLabel] == ManagedBy && equality.Semantic.DeepEqual(route.OwnerReferences, owners) &&
-		equality.Semantic.DeepEqual(route.Spec, want.Spec) && route.Annotations[ProtectionAnnotation] == protection {
+		equality.Semantic.DeepEqual(route.Spec, want.Spec) && route.Annotations[ProtectionAnnotation] == protection &&
+		route.Labels[driver.RouteLabel] == label {
 		return false
 	}
 	route.Labels, route.OwnerReferences, route.Spec = managed(route.Labels), owners, want.Spec
+	delete(route.Labels, driver.RouteLabel)
+	if label != "" {
+		route.Labels[driver.RouteLabel] = label
+	}
 	if route.Annotations == nil {
 		route.Annotations = map[string]string{}
 	}

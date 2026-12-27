@@ -4,9 +4,11 @@
 package controller_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -16,11 +18,19 @@ import (
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/config"
 	"github.com/mattia33011/varcogateway/internal/controller"
+	"github.com/mattia33011/varcogateway/internal/driver"
 	"github.com/mattia33011/varcogateway/internal/driver/envoygateway"
+	"github.com/mattia33011/varcogateway/internal/driver/keysmap"
 	"github.com/mattia33011/varcogateway/internal/probe"
 )
 
 const verifierName = "varco-verifier"
+
+var (
+	envoyGatewayRef = driver.Gateway{Namespace: gatewayNamespace, Name: gatewayName}
+	envoyGatewayID  = envoygateway.GatewayID(envoyGatewayRef)
+	commonPolicy    = envoygateway.CommonName(envoyGatewayRef)
+)
 
 func newEnvoyFixture(t *testing.T) *fixture {
 	f := newFixture(t)
@@ -58,9 +68,13 @@ func (f *fixture) envoySays(status, message string) {
 			if kind == "Backend" {
 				o.Object["status"] = map[string]any{"conditions": conditions}
 			} else {
-				o.Object["status"] = map[string]any{"ancestors": []any{map[string]any{
-					"ancestorRef": map[string]any{"name": gatewayName}, "controllerName": string(controllerName), "conditions": conditions,
-				}}}
+				var ancestors []any
+				for _, ls := range f.listenerSets() {
+					ancestors = append(ancestors, map[string]any{
+						"ancestorRef": map[string]any{"name": ls.Name}, "controllerName": string(controllerName), "conditions": conditions,
+					})
+				}
+				o.Object["status"] = map[string]any{"ancestors": ancestors}
 			}
 			if err := kube.Status().Update(f.t.Context(), &o); err != nil {
 				f.t.Fatal(err)
@@ -137,10 +151,16 @@ func TestEnvoyGatewayProtected(t *testing.T) {
 	expectState(t, f.settle("orders"), v1alpha1.ApiStateReady, "")
 
 	pass := expectGate(t, f.route("orders"), "/orders")
-	policy := f.mustObject(envoygateway.SecurityPolicyGVK, policyOf("orders"))
-	path, _, _ := unstructured.NestedString(policy.Object, "spec", "extAuth", "http", "pathOverride")
-	if path != envoygateway.CheckPath(controller.RouteName("orders"), pass) {
-		t.Errorf("the verifier is asked at %q", path)
+	f.mustObject(envoygateway.SecurityPolicyGVK, commonPolicy)
+	if _, own := f.object(envoygateway.SecurityPolicyGVK, policyOf("orders")); own {
+		t.Error("a Protected API has a policy of its own")
+	}
+	if got := f.route("orders").Labels[driver.RouteLabel]; got != envoyGatewayID {
+		t.Errorf("the route is labelled %q", got)
+	}
+	want := keysmap.Place{Gateway: envoyGatewayID, Host: apiHost, PathPrefix: "/orders", Pass: pass}
+	if got, ok := keysmap.PlaceOf(f.keysData("orders")); !ok || got != want {
+		t.Errorf("the verifier is told %+v, want %+v", got, want)
 	}
 	if hashes := hashesOf(t, f.keysData("orders")); !slices.Equal(hashes, []string{hash("a")}) {
 		t.Errorf("hashes = %v", hashes)
@@ -314,5 +334,138 @@ func TestEnvoyGatewayRevocation(t *testing.T) {
 	f.keyRound("old")
 	if _, there := f.keyExists("old"); there {
 		t.Error("the revoked Key is never let go")
+	}
+}
+
+// An API that comes or goes changes nothing that others need: what they share is
+// there from the first, even a Public one, to the last.
+func TestEnvoyGatewaySharesOnePolicy(t *testing.T) {
+	f := newEnvoyFixture(t)
+	hold := envoygateway.HoldName(controller.ListenerSetName(gatewayNamespace, gatewayName, apiHost))
+	shared := func() string {
+		var r gatewayv1.HTTPRoute
+		f.get(hold, &r)
+		if len(r.Finalizers) != 0 {
+			t.Errorf("finalizers %v: Varco may not patch a route", r.Finalizers)
+		}
+		p := f.mustObject(envoygateway.SecurityPolicyGVK, commonPolicy)
+		return fmt.Sprint(r.UID, r.Generation, p.GetUID(), p.GetGeneration())
+	}
+	f.api("shop", publicExposure("/shop"))
+	expectState(t, f.settle("shop"), v1alpha1.ApiStateReady, "")
+	before := shared()
+	f.api("orders", protectedExposure("/orders"))
+	expectState(t, f.settle("orders"), v1alpha1.ApiStateReady, "")
+	elsewhere := protectedExposure("/orders")
+	elsewhere.Address.Host = otherHost
+	f.api("lab", elsewhere)
+	expectState(t, f.settle("lab"), v1alpha1.ApiStateReady, "")
+	remove := func(name string) {
+		if err := kube.Delete(t.Context(), f.getAPI(name)); err != nil {
+			t.Fatal(err)
+		}
+		for range 6 {
+			if _, err := f.reconcile(name); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	remove("lab")
+	remove("orders")
+	expectState(t, f.settle("shop"), v1alpha1.ApiStateReady, "")
+	if after := shared(); after != before {
+		t.Errorf("what is shared changed: %s, before %s", after, before)
+	}
+	remove("shop")
+	if left := len(f.routes()) + len(f.listenerSets()); left != 0 {
+		t.Errorf("%d routes and ListenerSets are left", left)
+	}
+	if _, there := f.object(envoygateway.SecurityPolicyGVK, commonPolicy); there {
+		t.Error("the common policy is left")
+	}
+}
+
+// The answers to browsers are on both rules: a preflight has no Key.
+func TestEnvoyGatewayCORSIsInTheRoute(t *testing.T) {
+	f := newEnvoyFixture(t)
+	e := protectedExposure("/orders")
+	e.CORS = &v1alpha1.CORS{AllowedOrigins: []v1alpha1.CORSOrigin{"https://app.example.com"}}
+	f.api("orders", e)
+	expectState(t, f.settle("orders"), v1alpha1.ApiStateReady, "")
+	for i, rule := range f.route("orders").Spec.Rules {
+		if !slices.ContainsFunc(rule.Filters, func(x gatewayv1.HTTPRouteFilter) bool { return x.CORS != nil && len(x.CORS.AllowOrigins) == 1 }) {
+			t.Errorf("rule %d: %+v", i, rule.Filters)
+		}
+	}
+	version := f.route("orders").Generation
+	f.settle("orders")
+	if f.route("orders").Generation != version {
+		t.Error("the route is written again and again")
+	}
+}
+
+// What 0.6.0-rc.1 left, a policy for each route, is replaced with no moment in which
+// the route is gone or open.
+func TestEnvoyGatewayUpdateFromAPolicyForEachRoute(t *testing.T) {
+	f := newEnvoyFixture(t)
+	f.api("orders", protectedExposure("/orders"))
+	f.settle("orders")
+	pass := expectGate(t, f.route("orders"), "/orders")
+
+	r := f.route("orders")
+	delete(r.Labels, driver.RouteLabel)
+	f.update(r)
+	config := f.mustObject(configMapGVK, keysOf("orders"))
+	unstructured.RemoveNestedField(config.Object, "data", "_route")
+	f.update(config)
+	old := f.mustObject(envoygateway.SecurityPolicyGVK, commonPolicy).DeepCopy()
+	old.SetUID("")
+	old.SetResourceVersion("")
+	old.SetName(policyOf("orders"))
+	old.SetOwnerReferences(r.OwnerReferences)
+	old.SetAnnotations(map[string]string{controller.RouteAnnotation: r.Name})
+	old.Object["spec"] = map[string]any{
+		"targetRefs": []any{map[string]any{"group": "gateway.networking.k8s.io", "kind": "HTTPRoute", "name": r.Name}},
+		"extAuth":    map[string]any{"http": map[string]any{"pathOverride": envoygateway.CheckPath(r.Name, pass)}},
+	}
+	if err := kube.Create(t.Context(), old); err != nil {
+		t.Fatal(err)
+	}
+	// The verifiers may still be the old ones, which know only what the old policy asks.
+	f.options.Handover = time.Hour
+	f.use(kube)
+	for range 3 {
+		if res, err := f.reconcile("orders"); err != nil || res.RequeueAfter <= 0 {
+			t.Errorf("nobody looks at the old policy again: %+v, %v", res, err)
+		}
+		expectGate(t, f.route("orders"), "/orders")
+		f.envoySays("True", "")
+	}
+	f.mustObject(envoygateway.SecurityPolicyGVK, policyOf("orders"))
+	// One that was Public goes at once: it opens the route.
+	f.api("shop", publicExposure("/shop"))
+	f.settle("shop")
+	shop := f.getAPI("shop")
+	shop.Spec.Deployed = protectedExposure("/shop")
+	f.update(shop)
+	expectState(t, f.settle("shop"), v1alpha1.ApiStateReady, "")
+	if _, there := f.object(envoygateway.SecurityPolicyGVK, policyOf("shop")); there {
+		t.Error("the policy that opened the route is left")
+	}
+	f.options.Handover = 0
+	f.use(kube)
+	for range 5 {
+		f.mustReconcile("orders")
+		if got := expectGate(t, f.route("orders"), "/orders"); got != pass {
+			t.Fatalf("the gate opens with %q, before with %q", got, pass)
+		}
+		f.envoySays("True", "")
+	}
+	expectState(t, f.getAPI("orders"), v1alpha1.ApiStateReady, "")
+	if _, there := f.object(envoygateway.SecurityPolicyGVK, policyOf("orders")); there {
+		t.Error("the policy of the route is left")
+	}
+	if f.route("orders").Labels[driver.RouteLabel] == "" {
+		t.Error("the common policy does not select the route")
 	}
 }

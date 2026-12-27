@@ -31,12 +31,14 @@ const (
 
 var pass = strings.Repeat("ab", 20)
 
-func keys(route string, values ...string) *corev1.ConfigMap {
+func keys(route string, values ...string) *corev1.ConfigMap { return placed(route, nil, values...) }
+
+func placed(route string, place *keysmap.Place, values ...string) *corev1.ConfigMap {
 	var list []driver.Key
 	for i, v := range values {
 		list = append(list, driver.Key{Name: string(rune('a' + i)), Consumer: "shop", Hash: keysmap.Hash(v)})
 	}
-	o := keysmap.Build(namespace, route, list)
+	o := keysmap.Build(namespace, route, list, place)
 	data := map[string]string{}
 	for name, value := range o.Object["data"].(map[string]any) {
 		data[name] = value.(string)
@@ -115,6 +117,88 @@ func TestAnswers(t *testing.T) {
 				t.Errorf("body = %q", w.Body)
 			}
 		})
+	}
+}
+
+// at is a route of the host api.example.test of the Gateway gw.
+func at(route, prefix, value string, values ...string) *corev1.ConfigMap {
+	return placed(route, &keysmap.Place{Gateway: "gw", Host: "api.example.test", PathPrefix: prefix, Pass: value}, values...)
+}
+
+// The API is chosen as the Gateway chooses the route, and only its value is told.
+func TestKnowsTheAPIFromTheAddress(t *testing.T) {
+	lab := placed("varco-lab", &keysmap.Place{Gateway: "gw", Host: "lab.example.test", PathPrefix: "/", Pass: "lab"}, "vk_lab")
+	other := placed("varco-other", &keysmap.Place{Gateway: "gw2", Host: "api.example.test", PathPrefix: "/orders", Pass: "other"}, "vk_other")
+	v, _ := started(t, at("varco-a", "/a", "a", "vk_a"), at("varco-ab", "/a/b", "ab", "vk_ab"), at("varco-slash", "/s/", "s", "vk_s"),
+		at("varco-orders", "/orders", "orders", key), at("varco-orders.2", "/orders", "second", "vk_next"), lab, other)
+	for _, test := range []struct {
+		gateway, host, path, key string
+		want                     int
+		pass                     string
+	}{
+		{"gw", "api.example.test", "/a", "vk_a", 200, "a"},
+		{"gw", "api.example.test", "/a/", "vk_a", 200, "a"},
+		{"gw", "api.example.test", "/a/x?y=/a/b", "vk_a", 200, "a"},
+		{"gw", "API.example.test:8080", "/a", "vk_a", 200, "a"},
+		{"gw", "api.example.test", "/a/bc", "vk_a", 200, "a"},
+		{"gw", "api.example.test", "/a/b", "vk_a", 401, ""},
+		{"gw", "api.example.test", "/a/b/c", "vk_ab", 200, "ab"},
+		{"gw", "api.example.test", "/a", "vk_ab", 401, ""},
+		{"gw", "api.example.test", "/a", "", 401, ""},
+		{"gw", "api.example.test", "/ab", "vk_a", 503, ""},
+		{"gw", "api.example.test", "/A", "vk_a", 503, ""},
+		{"gw", "api.example.test", "/%61", "vk_a", 503, ""},
+		{"gw", "api.example.test", "//a", "vk_a", 503, ""},
+		{"gw", "api.example.test", "/a/%2e%2e/b", "vk_a", 200, "a"},
+		{"gw", "api.example.test", "/s", "vk_s", 200, "s"},
+		{"gw", "api.example.test", "/s/x", "vk_s", 200, "s"},
+		{"gw", "api.example.test", "/orders", key, 200, "orders"},
+		{"gw", "api.example.test", "/orders", "vk_next", 200, "second"},
+		{"gw", "api.example.test", "/orders", "vk_other", 401, ""},
+		{"gw2", "api.example.test", "/orders", "vk_other", 200, "other"},
+		{"gw3", "api.example.test", "/orders", key, 503, ""},
+		{"gw", "lab.example.test", "/anything", "vk_lab", 200, "lab"},
+		{"gw", "lab.example.test", "/", "vk_a", 401, ""},
+		{"gw", "nobody.example.test", "/a", "vk_a", 503, ""},
+	} {
+		w := askAt(v, test.gateway, test.host, test.path, test.key)
+		if got := w.Header().Get(envoygateway.PassHeader); w.Code != test.want || got != test.pass {
+			t.Errorf("%s %s%s with %q = %d %q, want %d %q", test.gateway, test.host, test.path, test.key, w.Code, got, test.want, test.pass)
+		}
+	}
+}
+
+func askAt(v *Verifier, gateway, host, path, value string) *httptest.ResponseRecorder {
+	r := httptest.NewRequestWithContext(context.Background(), "GET", envoygateway.AskPath(gateway)+path, nil)
+	r.Host = host
+	if value != "" {
+		r.Header.Set("Authorization", "Bearer "+value)
+	}
+	w := httptest.NewRecorder()
+	v.ServeHTTP(w, r)
+	return w
+}
+
+// A route that moves is no longer known where it was, and one that goes leaves
+// nothing behind.
+func TestFollowsTheAddress(t *testing.T) {
+	v := New()
+	v.synced.Store(true)
+	code := func(path string) int { return askAt(v, "gw", "api.example.test", path, key).Code }
+	v.set(at("varco-orders", "/v1", pass, key))
+	v.set(at("varco-orders", "/v2", pass, key))
+	if code("/v1") != 503 || code("/v2") != 200 {
+		t.Errorf("/v1 = %d, /v2 = %d", code("/v1"), code("/v2"))
+	}
+	// Without a place, as 0.6.0-rc.1 wrote it, only its own policy asks.
+	v.set(keys("varco-orders", key))
+	if code("/v2") != 503 || ask(v, "GET", envoygateway.CheckPath("varco-orders", pass), "Bearer "+key).Code != 200 {
+		t.Error("a ConfigMap of the version before")
+	}
+	v.set(at("varco-orders", "/v2", pass, key))
+	v.forget(at("varco-orders", "/v2", pass))
+	if len(v.routes) != 0 || len(v.hosts) != 0 {
+		t.Errorf("left: %v %v", v.routes, v.hosts)
 	}
 }
 
