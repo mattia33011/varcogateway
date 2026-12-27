@@ -108,7 +108,10 @@ func runOnce(ctx context.Context, cluster *rest.Config, o Options) error {
 		// A Key or a Consumer changes who may call the APIs of an Access.
 		Watches(&v1alpha1.Key{}, handler.EnqueueRequestsFromMapFunc(protectedAPIs(manager.GetCache()))).
 		Watches(&v1alpha1.Consumer{}, handler.EnqueueRequestsFromMapFunc(protectedAPIs(manager.GetCache()))).
-		WatchesRawSource(gatewayChanges(uncached, o))
+		WatchesRawSource(everyAPI(uncached, o, o.Gateways.Changed))
+	if o.Encryption != nil {
+		builder = builder.WatchesRawSource(everyAPI(uncached, o, o.Encryption.Changed))
+	}
 	// What the drivers generate is watched where the cluster serves it. A
 	// cluster without the definitions of a driver still runs the others, and
 	// the periodic round looks at what is not watched.
@@ -142,6 +145,9 @@ func runOnce(ctx context.Context, cluster *rest.Config, o Options) error {
 		return err
 	}
 	if err := setUpGuard(manager, uncached, o, watchableRivals(manager, o)); err != nil {
+		return err
+	}
+	if err := setUpEncryption(manager, uncached, o); err != nil {
 		return err
 	}
 	if err := setUpAccess(manager, uncached, o); err != nil {
@@ -276,11 +282,12 @@ func owningAPIs(_ context.Context, o client.Object) []reconcile.Request {
 	return requests
 }
 
-// gatewayChanges looks at every API again when the availability of a Gateway
-// changes.
-func gatewayChanges(cluster client.Reader, o Options) source.Source {
+// everyAPI looks at every API again when something they all depend on changes:
+// the availability of a Gateway, or the encryption of the calls to Varco. next
+// gives a channel that is closed at the next change.
+func everyAPI(cluster client.Reader, o Options, next func() <-chan struct{}) source.Source {
 	return source.Func(func(ctx context.Context, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
-		changed := o.Gateways.Changed()
+		changed := next()
 		go func() {
 			for {
 				select {
@@ -289,11 +296,11 @@ func gatewayChanges(cluster client.Reader, o Options) source.Source {
 				case <-changed:
 				}
 				// Asked before listing, so that no change goes unnoticed.
-				changed = o.Gateways.Changed()
+				changed = next()
 				var apis v1alpha1.ApiList
 				if err := cluster.List(ctx, &apis, client.InNamespace(o.Namespace)); err != nil {
 					// Each API is looked at again anyway.
-					o.Logger.WarnContext(ctx, "APIs not listed after a change of the Gateways", "error", err)
+					o.Logger.WarnContext(ctx, "APIs not listed after a change", "error", err)
 					continue
 				}
 				for _, api := range apis.Items {

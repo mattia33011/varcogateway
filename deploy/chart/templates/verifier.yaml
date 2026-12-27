@@ -4,8 +4,11 @@
 The verifier (varco verifier): the Gateways of the driver envoy-gateway ask it, at
 every request to a Protected API, whether the Key is valid. Without it they refuse
 everything, so it is apart from the panel, in more than one replica, and it can
-only read ConfigMaps.
+only read ConfigMaps and its own certificate.
 */ -}}
+{{- if eq (int .Values.verifier.port) (int .Values.verifier.tlsPort) }}
+{{- fail "verifier.port and verifier.tlsPort are the same port: choose another" }}
+{{- end }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -25,6 +28,11 @@ rules:
   - apiGroups: [""]
     resources: [configmaps]
     verbs: [get, list, watch]
+  # Its certificate, and no other Secret.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list, watch]
+    resourceNames: [{{ include "varco.verifierCertificate" . | quote }}]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -53,6 +61,11 @@ spec:
   selector:
     {{- include "varco.verifierSelectorLabels" . | nindent 4 }}
   ports:
+    # The Gateways ask here, over TLS. Varco knows the port by this name.
+    - name: https
+      port: {{ .Values.verifier.tlsPort }}
+      targetPort: https
+    # Only for the policies that 0.6.0-rc.1 made, until Varco has replaced them.
     - name: http
       port: {{ .Values.verifier.port }}
       targetPort: http
@@ -115,15 +128,21 @@ spec:
         - name: verifier
           image: "{{ .Values.image.repository }}:{{ default .Chart.AppVersion .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          args: [verifier, "-listen=:{{ .Values.verifier.port }}"]
+          args:
+            - verifier
+            - "-listen-tls=:{{ .Values.verifier.tlsPort }}"
+            - "-listen=:{{ .Values.verifier.port }}"
+            - "-certificate={{ include "varco.verifierCertificate" . }}"
           ports:
+            - name: https
+              containerPort: {{ .Values.verifier.tlsPort }}
             - name: http
               containerPort: {{ .Values.verifier.port }}
           livenessProbe:
             httpGet: {path: /healthz, port: http}
             periodSeconds: 20
             failureThreshold: 3
-          # Ready only once it has read the Keys.
+          # Ready only once it has read the Keys and its certificate.
           readinessProbe:
             httpGet: {path: /readyz, port: http}
             periodSeconds: 2

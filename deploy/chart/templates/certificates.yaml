@@ -1,0 +1,25 @@
+{{- if and (include "varco.usesVerifier" .) (not .Values.verifier.certificateSecret) }}
+{{- /*
+The Secrets of the certificates that Varco makes for its own services. They are
+empty here on purpose, and Helm leaves alone what Varco writes in them: Varco can
+only fill these two, because a permission to create Secrets cannot be limited to a
+name. Neither is ever the certificate of a host of an API.
+*/ -}}
+# The authority: only Varco reads it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "varco.authority" . }}
+  labels:
+    {{- include "varco.labels" . | nindent 4 }}
+type: Opaque
+---
+# The certificate of the verifier, which reads it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "varco.verifierCertificate" . }}
+  labels:
+    {{- include "varco.verifierLabels" . | nindent 4 }}
+type: Opaque
+{{- end }}

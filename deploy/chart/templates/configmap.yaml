@@ -27,5 +27,9 @@ data:
     {{- if include "varco.usesVerifier" . }}
     verifier:
       service: {{ include "varco.verifierName" . }}
-      port: {{ .Values.verifier.port }}
+      port: {{ .Values.verifier.tlsPort }}
+      certificateSecret: {{ include "varco.verifierCertificate" . }}
+      {{- if not .Values.verifier.certificateSecret }}
+      authoritySecret: {{ include "varco.authority" . }}
+      {{- end }}
     {{- end }}

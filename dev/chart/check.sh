@@ -100,10 +100,24 @@ done
 v=$OUT/envoy-gateway.yaml
 render -f "$CI/envoy-gateway.yaml" --show-only templates/verifier.yaml >"$OUT/verifier.txt"
 [[ $(grep -c '^kind: ' "$OUT/verifier.txt") -eq 6 ]] || fail "envoy-gateway: not the six resources of the verifier"
-grep -q '^      service: varco-verifier$' "$v" && grep -q '^      port: 9090$' "$v" || fail "envoy-gateway: Varco does not know the verifier"
+grep -q '^      service: varco-verifier$' "$v" && grep -q '^      port: 9443$' "$v" || fail "envoy-gateway: Varco does not know the verifier"
 grep -q '^  replicas: 2$' "$OUT/verifier.txt" && grep -q 'maxUnavailable: 0' "$OUT/verifier.txt" || fail "envoy-gateway: the verifier can be without replicas"
-[[ $(grep -Ec 'verbs:' "$OUT/verifier.txt") -eq 1 ]] && grep -q 'verbs: \[get, list, watch\]' "$OUT/verifier.txt" || fail "envoy-gateway: the verifier may do more than read"
+[[ $(grep -Ec 'verbs: \[get, list, watch\]' "$OUT/verifier.txt") -eq 2 && $(grep -c 'verbs:' "$OUT/verifier.txt") -eq 2 ]] &&
+  grep -q 'resourceNames: \["varco-verifier-tls"\]' "$OUT/verifier.txt" || fail "envoy-gateway: the verifier may do more than read"
 grep -q 'readOnlyRootFilesystem: true' "$OUT/verifier.txt" || fail "envoy-gateway: the verifier can write its file system"
+# The certificate of the verifier: Varco fills two Secrets that are empty, by name,
+# or reads the one that is given, and makes none.
+secrets() { awk -v RS='  - apiGroups' '/resources: \[secrets\]/' "$1" | grep -Eo '(verbs|resourceNames): \[.*\]' | sort | tr '\n' ' '; }
+render -f "$CI/envoy-gateway.yaml" --show-only templates/rbac.yaml >"$OUT/rbac.txt"
+[[ $(secrets "$OUT/rbac.txt") == 'resourceNames: ["varco-authority", "varco-verifier-tls"] verbs: [get, update] ' ]] || fail "envoy-gateway: other permissions on Secrets: $(secrets "$OUT/rbac.txt")"
+render -f "$CI/envoy-gateway.yaml" --show-only templates/certificates.yaml >"$OUT/certificates.txt"
+[[ $(grep -c '^kind: Secret$' "$OUT/certificates.txt") -eq 2 ]] && ! grep -Eq '^(data|stringData):' "$OUT/certificates.txt" || fail "envoy-gateway: not two empty Secrets"
+render -f "$CI/envoy-gateway.yaml" --set verifier.certificateSecret=theirs >"$OUT/theirs.txt"
+[[ $(secrets "$OUT/theirs.txt") == 'resourceNames: ["theirs"] resourceNames: ["theirs"] verbs: [get, list, watch] verbs: [get] ' ]] || fail "a certificate that is given: other permissions on Secrets: $(secrets "$OUT/theirs.txt")"
+! grep -Eq '^kind: Secret$|authoritySecret' "$OUT/theirs.txt" && grep -q 'certificateSecret: theirs$' "$OUT/theirs.txt" || fail "a certificate that is given: Varco makes one"
+for r in minimal storage full recording environments; do
+  ! grep -Eq 'resources: \[(secrets|backendtlspolicies)\]' "$OUT/$r.yaml" || fail "$r: permissions that only the verifier needs"
+done
 # The Service of the panel must not send anybody to the verifier.
 grep -q 'app.kubernetes.io/name: varco$' <(render -f "$CI/envoy-gateway.yaml" --show-only templates/service.yaml) &&
   ! grep -q 'app.kubernetes.io/name: varco$' "$OUT/verifier.txt" || fail "envoy-gateway: the Service of the panel selects the verifier"

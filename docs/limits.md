@@ -248,7 +248,15 @@ k3d with Envoy Gateway 1.10.1 (`IMPLEMENTATION=envoy-gateway dev/cluster/e2e.sh`
   5,952 requests. With one of its two replicas killed, calls got 503 for about 2 seconds in one trial, and nothing was seen
   in another. With none ready every call gets a 500 or a 503, with a valid Key too, and the panel says so; a valid Key was
   let in 4 seconds after they came back, with nothing to do. The panel can be down meanwhile. Each request costs one more call inside the cluster: its latency was not measured.
-- **Keys travel in clear from the proxy to the verifier**, inside the cluster, over HTTP.
+- **Keys travel to the verifier over TLS, as long as its `BackendTLSPolicy` is there**
+  ([why](adr/0008-chiamate-a-varco-cifrate.md), in Italian). Without one Envoy speaks HTTP and says nothing. Deleted while an API was
+  called all the time, it was made again after 0.3 seconds: 3 of 1,105 requests with a Key had been sent in clear and got a 400, and
+  the panel said so. While Varco is off nobody makes it again: until it is back the Keys that callers send travel in clear, and
+  every Protected API refuses them.
+- **A certificate of the verifier that is expired, of another authority or for another name closes the Protected APIs**:
+  every request got a 503 within 3 seconds, with a valid Key too, and none was let in. The one Varco makes is renewed 60 days before its end, so that takes Varco off for
+  that long. A connection that is open stays so past the expiry. Another authority and another certificate, with new
+  verifiers, were not seen by 20,588 requests with a Key.
 - **Some changes close the open connections of a host**, WebSockets included, after about a minute (Envoy replaces its
   listener, and drains the old one), and can refuse one request with a 500 or 503 on such a connection:
   the first API of a Gateway, the last one that goes, and a verifier with no replica ready and its return. From the source of
@@ -257,9 +265,10 @@ k3d with Envoy Gateway 1.10.1 (`IMPLEMENTATION=envoy-gateway dev/cluster/e2e.sh`
   one `SecurityPolicy`, and a route that never answers (`<ListenerSet>.hold`) keeps in the listener all that an API may
   need. With a WebSocket open, over HTTP and over HTTPS, with 1 and with 3 proxies, up to 5 APIs with rate limit and CORS
   came, changed protection and went: the proxy changed no listener, and the WebSocket was still open 70 seconds later.
-- **Updating from `0.6.0-rc.1`** needs no step by hand. Each Protected API keeps the policy it had for 2 minutes beside the
-  common one, until every verifier is the new one. Updated with Helm on k3d while requests went on: 7,752 of 7,753 with
-  a Key were answered, one got a 503 when the old policy went, and none without a Key was let in.
+- **Updating from `0.6.0-rc.1`** needs no step by hand. The APIs keep what they had until a new verifier answers over TLS,
+  and show Waiting for about 15 seconds while they go on answering. Then each Protected API keeps the policy it had for 2 minutes beside
+  the common one, until every verifier is the new one. Updated with Helm on k3d while requests went on: all 5,797 with a Key were
+  answered, and none of 5,895 without one was let in.
 - **The route holds the value that opens it.** Who can read the `HTTPRoute`s of the namespace of Varco can learn it. Envoy
   asks for a Key all the same, except on a connection left from before one of the changes above.
 - **A certificate that is expired is not served at all**: a client that does not verify cannot connect either.

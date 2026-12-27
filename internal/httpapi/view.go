@@ -102,7 +102,7 @@ func (o operations) summary(api *v1alpha1.Api, all []v1alpha1.Api) ApiSummary {
 	if state.state != "" {
 		out.Status = new(ApiStatus(state.state))
 	}
-	out.BackendDown, out.CertificateExpiring = o.backendDown(api), o.certificateExpiring(api)
+	out.BackendDown, out.CertificateExpiring, out.KeyEncryption = o.backendDown(api), o.certificateExpiring(api), o.keyEncryption(api)
 	exposure := toSpec(shown)
 	out.Backend, out.RateLimit = exposure.Backend, exposure.RateLimit
 	return out
@@ -116,7 +116,7 @@ func (o operations) detail(api *v1alpha1.Api, all []v1alpha1.Api, keys []v1alpha
 		PendingChanges: s.PendingChanges, Address: s.Address, Protection: s.Protection,
 		PreviousAddress: s.PreviousAddress, Backend: s.Backend, RateLimit: s.RateLimit, AccessCount: s.AccessCount, Warnings: s.Warnings,
 		Environment: s.Environment, PromotedFrom: s.PromotedFrom, Promotion: o.promotion(api, all),
-		BackendDown: s.BackendDown, CertificateExpiring: s.CertificateExpiring,
+		BackendDown: s.BackendDown, CertificateExpiring: s.CertificateExpiring, KeyEncryption: s.KeyEncryption,
 		Draft:          toSpec(api.Spec.Draft),
 		DraftRevision:  fingerprint(api.Spec.Draft),
 		Access:         o.accesses(api, keys),

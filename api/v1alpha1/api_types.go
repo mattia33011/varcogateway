@@ -295,6 +295,12 @@ const (
 	// is good. It stays true, with the reason ExpiringSoon, for one that is about
 	// to expire.
 	ConditionCertificateValid = "CertificateValid"
+	// ConditionKeysEncrypted tells whether the Gateway sends the Keys of a
+	// Protected API encrypted to the service of Varco that checks them. It is
+	// absent where the Gateway checks them itself. It stays true, with the reason
+	// PolicyWasMissing, for some days after they travelled in clear, and with
+	// ExpiringSoon for a certificate of the Operator that is about to expire.
+	ConditionKeysEncrypted = "KeysEncrypted"
 )
 
 // The reasons of the conditions of an Api.
@@ -308,6 +314,9 @@ const (
 	ConditionReasonExpiringSoon      = "ExpiringSoon"
 	ConditionReasonInvalid           = "Invalid"
 	ConditionReasonUnreachable       = "GatewayUnreachable"
+	ConditionReasonEncrypted         = "Encrypted"
+	ConditionReasonPolicyNotInPlace  = "PolicyNotInPlace"
+	ConditionReasonPolicyWasMissing  = "PolicyWasMissing"
 )
 
 // CertificateDates are those of the certificate that ends first in the chain the

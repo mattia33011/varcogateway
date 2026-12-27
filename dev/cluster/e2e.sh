@@ -61,7 +61,7 @@ collect() {
   kubectl -n agentgateway-system logs deployment/agentgateway --tail=500 >"$LOGS/controller.log" 2>&1
   kubectl -n apim logs deployment/varco --tail=500 >"$LOGS/proxy.log" 2>&1
   if [[ $IMPLEMENTATION == envoy-gateway ]]; then
-    kubectl get securitypolicies,backendtrafficpolicies,backends -A -o yaml >"$LOGS/policies.yaml.txt" 2>&1
+    kubectl get securitypolicies,backendtrafficpolicies,backends,backendtlspolicies -A -o yaml >"$LOGS/policies.yaml.txt" 2>&1
     kubectl -n envoy-gateway-system logs deployment/envoy-gateway --tail=500 >"$LOGS/controller.log" 2>&1
     kubectl -n envoy-gateway-system logs -l app.kubernetes.io/component=proxy -c envoy --tail=500 >"$LOGS/proxy.log" 2>&1
     kubectl -n apim logs -l app.kubernetes.io/name=varco-verifier --tail=200 --prefix >"$LOGS/verifier.log" 2>&1
@@ -160,8 +160,8 @@ if [[ $IMPLEMENTATION == envoy-gateway ]]; then
   k3d image import "varco:$tag" -c "$CLUSTER"
   docker image rm "varco:$tag" >/dev/null
   helm template varco "$ROOT/deploy/chart" -n apim -f "$VALUES" --set image.repository=varco --set image.tag="$tag" \
-    --show-only templates/verifier.yaml | kubectl apply -n apim -f -
-  kubectl -n apim rollout status deployment/varco-verifier --timeout=120s
+    --show-only templates/verifier.yaml --show-only templates/certificates.yaml | kubectl apply -n apim -f -
+  # It is ready once Varco, which the test starts, has made its certificate.
 fi
 
 # Where the pods reach Varco, which runs on this machine: the Gateway sends the
@@ -181,8 +181,8 @@ export VARCO_E2E_DRIVER=$IMPLEMENTATION
 # The scenarios of both, and those of each.
 tests='TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestHTTPSOnAGateway|TestExternalBackendsOnAGateway|TestChangingTheAddressOnAGateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAGateway|TestThePathTheBackendReceivesOnAGateway|TestCORSOnAGateway|TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS'
 if [[ $IMPLEMENTATION == envoy-gateway ]]; then
-  tests+='|TestEnvoyGateway.*'
+  tests+='|TestEnvoyGateway.*|TestTheKeysAreEncryptedOnEnvoyGateway|TestABadCertificateOnEnvoyGateway'
 else
   tests+='|TestRateLimitWithSeveralReplicas|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers|TestRecordingOnAgentgateway'
 fi
-go test -tags cluster -count=1 -timeout 40m -v -run "${E2E_RUN:-^($tests)\$}" ./cmd/varco 2>&1 | tee "$LOGS/go-test.log"
+go test -tags cluster -count=1 -timeout 60m -v -run "${E2E_RUN:-^($tests)\$}" ./cmd/varco 2>&1 | tee "$LOGS/go-test.log"

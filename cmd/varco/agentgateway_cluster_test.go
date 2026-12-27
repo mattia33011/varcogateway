@@ -385,7 +385,10 @@ func (e *e2e) inventory() []string {
 			if err != nil {
 				e.t.Fatal(err)
 			}
-			found = append(found, kind+"/"+o.GetName())
+			// The authority to trust stays with the verifier, whatever APIs there are.
+			if name := o.GetName(); name != "varco-verifier-ca" {
+				found = append(found, kind+"/"+name)
+			}
 		}
 	}
 	collect(&v1alpha1.ApiList{}, "Api")

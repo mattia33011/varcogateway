@@ -237,20 +237,7 @@ func TestEnvoyGatewayWhenTheVerifierGoesAway(t *testing.T) {
 	}
 
 	e.step("a rolling restart is not seen by who has a key", func() {
-		_, with := during("rolling restart", func() {
-			old := e.readyVerifiers()
-			e.patch(schema.GroupVersionKind{Group: "apps", Version: "v1", Kind: "Deployment"}, "varco-verifier",
-				fmt.Sprintf(`{"spec":{"template":{"metadata":{"annotations":{"e2e":"%d"}}}}}`, time.Now().UnixNano()))
-			e.eventually("two new verifiers", func() (bool, string) {
-				now := e.readyVerifiers()
-				kept := slices.ContainsFunc(now, func(p corev1.Pod) bool {
-					return slices.ContainsFunc(old, func(o corev1.Pod) bool { return o.Name == p.Name })
-				})
-				return len(now) == 2 && !kept, fmt.Sprintf("%d ready, old ones among them: %v", len(now), kept)
-			})
-			// Those that stop go on for 10 seconds.
-			time.Sleep(12 * time.Second)
-		})
+		_, with := during("rolling restart", e.replaceVerifiers)
 		if got := countOf(with, http.StatusOK); got != total(with) {
 			t.Errorf("%d of %d requests with a key were not answered: %s", total(with)-got, total(with), summary(with))
 		}

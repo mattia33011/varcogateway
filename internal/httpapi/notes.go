@@ -55,6 +55,24 @@ func (o operations) backendDown(api *v1alpha1.Api) *BackendDown {
 	}
 }
 
+// keyEncryption tells what the controller found, unless nothing is wrong.
+func (o operations) keyEncryption(api *v1alpha1.Api) *KeyEncryption {
+	c := meta.FindStatusCondition(api.Status.Conditions, v1alpha1.ConditionKeysEncrypted)
+	if c == nil || api.Spec.Deployed == nil || !o.controller.Confirmed(api.Namespace, api.Name) {
+		return nil
+	}
+	problem, ok := map[string]KeyEncryptionProblem{
+		v1alpha1.ConditionReasonPolicyNotInPlace: KeyEncryptionProblemPolicyNotInPlace,
+		v1alpha1.ConditionReasonPolicyWasMissing: KeyEncryptionProblemPolicyWasMissing,
+		v1alpha1.ConditionReasonInvalid:          KeyEncryptionProblemCertificateInvalid,
+		v1alpha1.ConditionReasonExpiringSoon:     KeyEncryptionProblemCertificateExpiring,
+	}[c.Reason]
+	if !ok {
+		return nil
+	}
+	return &KeyEncryption{Problem: problem, Message: c.Message}
+}
+
 // certificateExpiring works the warning out from the dates last seen, so that it
 // stays while the Gateway cannot be reached. An expired certificate is not told
 // here: its APIs are in error.

@@ -319,6 +319,13 @@ func (c *Config) validateGatewayClasses(p *problems) {
 		if c.Verifier.Port < 1 || c.Verifier.Port > 65535 {
 			p.add("verifier.port", "%d is not a port", c.Verifier.Port)
 		}
+		p.resourceName("verifier.certificateSecret", c.Verifier.CertificateSecret)
+		if c.Verifier.AuthoritySecret != "" {
+			p.resourceName("verifier.authoritySecret", c.Verifier.AuthoritySecret)
+		}
+		if c.Verifier.AuthoritySecret != "" && c.Verifier.AuthoritySecret == c.Verifier.CertificateSecret {
+			p.add("verifier.authoritySecret", "is the Secret of the certificate: the verifier must not read the authority")
+		}
 	}
 	for i, name := range c.Environments {
 		if name != "" && !environments[name] {

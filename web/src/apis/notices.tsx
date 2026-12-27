@@ -90,6 +90,29 @@ function CertificateNotice({ certificate }: { certificate: Certificate }) {
   );
 }
 
+const encryptionTitles: Record<Schemas["KeyEncryption"]["problem"], string> = {
+  policyNotInPlace: "The Keys may not travel encrypted",
+  policyWasMissing: "Some Keys may have travelled in clear",
+  certificateInvalid: "The certificate of the verifier is not valid",
+  certificateExpiring: "The certificate of the verifier expires soon",
+};
+
+function EncryptionNotice({
+  encryption: { problem, message },
+}: {
+  encryption: Schemas["KeyEncryption"];
+}) {
+  return (
+    <Notice tone="warning" role="status" title={encryptionTitles[problem]}>
+      <p className="text-pretty wrap-anywhere">
+        {message}
+        {problem === "policyWasMissing" &&
+          " If others can read the traffic of the cluster, replace the Keys in use."}
+      </p>
+    </Notice>
+  );
+}
+
 /** What to look at although nothing is wrong with the API itself. */
 export function ApiNotices({ api }: { api: Api }) {
   return (
@@ -98,6 +121,7 @@ export function ApiNotices({ api }: { api: Api }) {
       {api.certificateExpiring && (
         <CertificateNotice certificate={api.certificateExpiring} />
       )}
+      {api.keyEncryption && <EncryptionNotice encryption={api.keyEncryption} />}
     </>
   );
 }

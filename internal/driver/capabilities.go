@@ -46,6 +46,10 @@ type Capabilities struct {
 	// answers a request without a Key there, so such an answer never comes from
 	// the backend of a route that is open, and the route is left in place.
 	UndecidedStatus int
+	// Service is the Service of Varco that the Gateway sends the Keys to, to ask
+	// whether they are valid; empty for one that checks them itself. Nothing is
+	// written that calls it before the call can be encrypted.
+	Service string
 	// Traffic names the metrics that tell the traffic of a route, nil when the
 	// implementation has none that Varco can read.
 	Traffic *TrafficMetrics

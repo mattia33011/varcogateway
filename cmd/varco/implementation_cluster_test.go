@@ -76,7 +76,7 @@ func (i gatewayImplementation) configure(gateways string) string {
 		return gateways
 	}
 	return strings.NewReplacer("name: agentgateway", "name: envoy", "driver: agentgateway", "driver: "+i.driver).Replace(gateways) +
-		"verifier: {service: varco-verifier, port: 9090}\n"
+		"verifier: {service: varco-verifier, port: 9443, certificateSecret: varco-verifier-tls, authoritySecret: varco-authority}\n"
 }
 
 // proxy is the namespace of the proxy of the Gateway, and what to forward a port to.

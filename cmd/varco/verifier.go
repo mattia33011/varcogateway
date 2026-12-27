@@ -21,14 +21,17 @@ import (
 
 // runVerifier is the command "varco verifier": the service that the Gateways of
 // the driver envoy-gateway ask whether a Key is valid. It is a process of its own,
-// with a ServiceAccount that only reads ConfigMaps, so that the APIs do not depend
+// with a ServiceAccount that only reads ConfigMaps and its certificate, so that the APIs do not depend
 // on the panel.
 func runVerifier(ctx context.Context, logger *slog.Logger, args []string, output io.Writer) int {
 	flags := flag.NewFlagSet("varco verifier", flag.ContinueOnError)
 	flags.SetOutput(output)
-	address := flags.String("listen", ":9090", "address to answer the Gateways on")
-	namespace := flags.String("namespace", "", "namespace of Varco (default: that of the pod)")
-	drain := flags.Duration("drain", verifier.DefaultDrain, "how long to go on answering after it is told to stop")
+	var o verifierOptions
+	flags.StringVar(&o.encrypted, "listen-tls", ":9443", "address to answer the Gateways on")
+	flags.StringVar(&o.plain, "listen", ":9090", "address of the health checks; it also answers the policies that 0.6.0-rc.1 made")
+	flags.StringVar(&o.secret, "certificate", "", "name of the Secret with the certificate (tls.crt and tls.key)")
+	flags.StringVar(&o.namespace, "namespace", "", "namespace of Varco (default: that of the pod)")
+	flags.DurationVar(&o.drain, "drain", verifier.DefaultDrain, "how long to go on answering after it is told to stop")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -39,17 +42,27 @@ func runVerifier(ctx context.Context, logger *slog.Logger, args []string, output
 		logger.ErrorContext(ctx, "unexpected arguments", "arguments", flags.Args())
 		return 2
 	}
-	if err := verify(ctx, logger, *address, *namespace, *drain); err != nil {
+	if o.secret == "" {
+		logger.ErrorContext(ctx, "-certificate is missing: the verifier answers only over TLS")
+		return 2
+	}
+	if err := verify(ctx, logger, o); err != nil {
 		logger.ErrorContext(ctx, "verifier stopped", "error", err)
 		return 1
 	}
 	return 0
 }
 
-func verify(ctx context.Context, logger *slog.Logger, address, namespace string, drain time.Duration) error {
-	if namespace == "" {
+type verifierOptions struct {
+	encrypted, plain  string
+	secret, namespace string
+	drain             time.Duration
+}
+
+func verify(ctx context.Context, logger *slog.Logger, o verifierOptions) error {
+	if o.namespace == "" {
 		var err error
-		if namespace, err = config.InClusterNamespace(); err != nil {
+		if o.namespace, err = config.InClusterNamespace(); err != nil {
 			return err
 		}
 	}
@@ -62,25 +75,32 @@ func verify(ctx context.Context, logger *slog.Logger, address, namespace string,
 		return fmt.Errorf("prepare the client of the cluster: %w", err)
 	}
 	var listen net.ListenConfig
-	listener, err := listen.Listen(ctx, "tcp", address)
-	if err != nil {
+	var on verifier.Listeners
+	if on.Plain, err = listen.Listen(ctx, "tcp", o.plain); err != nil {
 		return fmt.Errorf("listen: %w", err)
+	}
+	if on.Encrypted, err = listen.Listen(ctx, "tcp", o.encrypted); err != nil {
+		return errors.Join(fmt.Errorf("listen: %w", err), on.Plain.Close())
+	}
+	certificate := verifier.NewCertificate(logger)
+	if err := certificate.Watch(ctx, client, o.namespace, o.secret); err != nil {
+		return errors.Join(err, on.Plain.Close(), on.Encrypted.Close())
 	}
 	v := verifier.New()
 	// It answers from the start, that it cannot tell: it is ready only once it has
-	// read the Keys, which it does as soon as the cluster lets it.
+	// read the Keys and its certificate, which it does as soon as the cluster lets it.
 	watching := make(chan struct{})
 	go func() {
-		err := v.Watch(ctx, client, namespace)
+		err := v.Watch(ctx, client, o.namespace)
 		if err == nil {
-			logger.InfoContext(ctx, "keys read: answering the Gateways", "namespace", namespace)
+			logger.InfoContext(ctx, "keys read: answering the Gateways", "namespace", o.namespace)
 		} else if ctx.Err() == nil {
 			logger.ErrorContext(ctx, "keys not read", "error", err)
 		}
 		close(watching)
 	}()
-	logger.InfoContext(ctx, "verifier started", "version", version, "address", listener.Addr().String(), "namespace", namespace)
-	err = v.Serve(ctx, logger, listener, drain)
+	logger.InfoContext(ctx, "verifier started", "version", version, "address", on.Encrypted.Addr().String(), "namespace", o.namespace)
+	err = v.Serve(ctx, logger, on, certificate, o.drain)
 	if ctx.Err() != nil {
 		<-watching
 	}

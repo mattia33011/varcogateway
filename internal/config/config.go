@@ -151,7 +151,14 @@ func (r Recording) Enabled() bool { return r.ListenAddress != "" }
 type Verifier struct {
 	// Service is the name of its Service, in the namespace of Varco.
 	Service string `json:"service"`
-	Port    int    `json:"port"`
+	// Port is the one that is encrypted.
+	Port int `json:"port"`
+	// CertificateSecret is the Secret, there too, that the verifier takes its
+	// certificate from.
+	CertificateSecret string `json:"certificateSecret"`
+	// AuthoritySecret is the Secret with the authority of Varco, which then makes
+	// and renews that certificate. Empty, the certificate is the Operator's.
+	AuthoritySecret string `json:"authoritySecret"`
 }
 
 // Prometheus locates the Prometheus that scrapes the Gateways, for the traffic of

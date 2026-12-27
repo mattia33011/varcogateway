@@ -44,6 +44,11 @@ func (r *reconciler) healthOf(ctx context.Context, api *v1alpha1.Api) health {
 	} else {
 		meta.RemoveStatusCondition(&out.conditions, v1alpha1.ConditionCertificateValid)
 	}
+	if c := r.encryptionCondition(api); c != nil {
+		out.set(api, *c)
+	} else {
+		meta.RemoveStatusCondition(&out.conditions, v1alpha1.ConditionKeysEncrypted)
+	}
 	return out
 }
 
