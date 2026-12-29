@@ -13,6 +13,14 @@ const dayMs = 86_400_000;
 /** "Jan 4, 2027", in the time zone of the person. */
 export const onDay = (time: string) => day.format(new Date(time));
 
+const utcDay = new Intl.DateTimeFormat("en", {
+  dateStyle: "medium",
+  timeZone: "UTC",
+});
+
+/** A day without an hour ("2027-01-04"), the same wherever the person is. */
+export const plainDay = (date: string) => utcDay.format(new Date(date));
+
 /** "Jan 4, 2027 at 23:59". */
 export const atMoment = (time: string) =>
   `${onDay(time)} at ${hour.format(new Date(time))}`;

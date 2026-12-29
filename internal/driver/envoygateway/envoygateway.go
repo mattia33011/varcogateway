@@ -152,6 +152,7 @@ func New(o Options) driver.Driver { return envoyGateway{verifier: o} }
 func (e envoyGateway) Capabilities() driver.Capabilities {
 	return driver.Capabilities{
 		Service:       e.verifier.Service,
+		LastUse:       e.usesVerifier(),
 		ProtectedAPIs: true, ExternalBackends: true, CORS: true,
 		RefusalBody: RefusalBody, ThrottleBody: ThrottleBody, UndecidedStatus: UndecidedStatus,
 		// A local limit: one counter per proxy replica, never shared.
@@ -265,7 +266,7 @@ func (e envoyGateway) Common(host driver.Host) ([]driver.Resource, error) {
 	if !e.usesVerifier() {
 		return nil, nil
 	}
-	return []driver.Resource{{Object: object(SecurityPolicyGVK, host.Namespace, CommonName(host.Gateway), map[string]any{
+	return []driver.Resource{{TakesOver: true, Object: object(SecurityPolicyGVK, host.Namespace, CommonName(host.Gateway), map[string]any{
 		"targetSelectors": []any{map[string]any{
 			"group": gatewayAPI, "kind": routeKind, "matchLabels": map[string]any{driver.RouteLabel: GatewayID(host.Gateway)},
 		}},

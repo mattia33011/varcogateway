@@ -185,7 +185,7 @@ func TestConflicts(t *testing.T) {
 		"the reservation itself":              {foreign(h.Namespace, h.ListenerSet+"-deny", []any{ref("ListenerSet", h.ListenerSet)}, permissive), false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := agentgateway.New().Conflicts(api, []*unstructured.Unstructured{test.policy})
+			got := agentgateway.New(agentgateway.Options{}).Conflicts(api, []*unstructured.Unstructured{test.policy})
 			if (len(got) == 1) != test.want || len(got) > 1 {
 				t.Fatalf("conflicts = %+v, want one: %v", got, test.want)
 			}
@@ -216,12 +216,12 @@ func TestConflicts(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				theirs := foreign(h.Namespace, "p", []any{ref("HTTPRoute", "varco-orders")}, test.traffic)
 				theirs.SetCreationTimestamp(metav1.NewTime(test.created))
-				got := agentgateway.New().Conflicts(api, []*unstructured.Unstructured{mine, theirs})
+				got := agentgateway.New(agentgateway.Options{}).Conflicts(api, []*unstructured.Unstructured{mine, theirs})
 				if (len(got) == 1) != test.want {
 					t.Errorf("conflicts = %+v, want one: %v", got, test.want)
 				}
 				// Without the policy of Varco, which would then be the newer, it prevails.
-				if got := agentgateway.New().Conflicts(api, []*unstructured.Unstructured{theirs}); len(got) != 1 {
+				if got := agentgateway.New(agentgateway.Options{}).Conflicts(api, []*unstructured.Unstructured{theirs}); len(got) != 1 {
 					t.Errorf("against a policy that is not there: %+v", got)
 				}
 			})
@@ -229,7 +229,7 @@ func TestConflicts(t *testing.T) {
 		// A policy that overrides prevails whatever its age.
 		theirs := foreign(h.Gateway.Namespace, "p", []any{ref("Gateway", h.Gateway.Name)}, permissive, override)
 		theirs.SetCreationTimestamp(metav1.NewTime(mine.GetCreationTimestamp().Add(time.Hour)))
-		if got := agentgateway.New().Conflicts(api, []*unstructured.Unstructured{mine, theirs}); len(got) != 1 {
+		if got := agentgateway.New(agentgateway.Options{}).Conflicts(api, []*unstructured.Unstructured{mine, theirs}); len(got) != 1 {
 			t.Errorf("a newer override: %+v", got)
 		}
 		// An enforced route stays enforced beside a newer policy of others.
@@ -238,7 +238,7 @@ func TestConflicts(t *testing.T) {
 		enforced.SetCreationTimestamp(mine.GetCreationTimestamp())
 		newer := foreign(h.Namespace, "p", []any{ref("HTTPRoute", "varco-orders")}, permissive)
 		newer.SetCreationTimestamp(metav1.NewTime(mine.GetCreationTimestamp().Add(time.Second)))
-		if !agentgateway.New().Enforced(h, routeNamed("varco-orders"), []*unstructured.Unstructured{enforced, newer}) {
+		if !agentgateway.New(agentgateway.Options{}).Enforced(h, routeNamed("varco-orders"), []*unstructured.Unstructured{enforced, newer}) {
 			t.Error("a newer policy of others, which loses, takes the protection away")
 		}
 	})
@@ -246,7 +246,7 @@ func TestConflicts(t *testing.T) {
 	t.Run("a status does not matter", func(t *testing.T) {
 		p := foreign(h.Namespace, "p", []any{ref("HTTPRoute", "varco-orders")}, permissive)
 		_ = unstructured.SetNestedField(p.Object, "False", "status", "x")
-		if got := agentgateway.New().Conflicts(api, []*unstructured.Unstructured{p}); len(got) != 1 {
+		if got := agentgateway.New(agentgateway.Options{}).Conflicts(api, []*unstructured.Unstructured{p}); len(got) != 1 {
 			t.Errorf("a policy that is not accepted does not conflict: %+v", got)
 		}
 	})
@@ -254,7 +254,7 @@ func TestConflicts(t *testing.T) {
 	t.Run("they come in order of namespace and name", func(t *testing.T) {
 		b := foreign(h.Namespace, "b", []any{ref("HTTPRoute", "varco-orders")}, permissive)
 		a := foreign(h.Gateway.Namespace, "a", []any{ref("Gateway", h.Gateway.Name)}, permissive, override)
-		got := agentgateway.New().Conflicts(api, []*unstructured.Unstructured{b, a})
+		got := agentgateway.New(agentgateway.Options{}).Conflicts(api, []*unstructured.Unstructured{b, a})
 		if len(got) != 2 || got[0].Name != "b" || got[1].Name != "a" {
 			t.Errorf("conflicts = %+v", got)
 		}
@@ -264,7 +264,7 @@ func TestConflicts(t *testing.T) {
 		good := ancestor(ours, "public", cond("Accepted", "True", "Valid", 1), cond("Attached", "True", "Attached", 1))
 		mine := policyWith(1, good)
 		theirs := foreign(h.Namespace, "p", []any{ref("HTTPRoute", "varco-orders")}, permissive)
-		d := agentgateway.New()
+		d := agentgateway.New(agentgateway.Options{})
 		if !d.Enforced(h, routeNamed("varco-orders"), []*unstructured.Unstructured{mine}) {
 			t.Fatal("the policy alone enforces")
 		}

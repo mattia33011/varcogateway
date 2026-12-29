@@ -53,7 +53,7 @@ La parte di Varco che conosce una specifica implementazione della Gateway API.
 _Avoid_: plugin, adattatore
 
 **Verificatore**:
-Il servizio di Varco che dice a un Gateway se una Chiave è valida, per le implementazioni che non sanno farlo da sole. È separato dal pannello, e se non risponde le API Protette rifiutano tutto. Nell'interfaccia: verifier.
+Il servizio di Varco che dice a un Gateway se una Chiave è valida, per le implementazioni che non sanno farlo da sole. È separato dal pannello, e se non risponde le API Protette di quei Gateway rifiutano tutto. Tiene anche l'Ultimo uso delle Chiavi: solo per questo può stare accanto a un Gateway che le controlla da sé, le cui API non ne dipendono. Nell'interfaccia: verifier.
 _Avoid_: autenticatore, proxy (il traffico non lo attraversa)
 
 **Policy altrui**:
@@ -117,6 +117,10 @@ _Avoid_: token, password
 **Scadenza**:
 Il momento, facoltativo, da cui una Chiave non è più accettata. Si può aggiungere o anticipare, mai rimandare o togliere. Una Chiave Scaduta resta nell'elenco finché qualcuno non la rimuove, e non torna mai valida.
 _Avoid_: revoca (è l'azione di una persona)
+
+**Ultimo uso**:
+L'ultimo giorno in cui un Gateway ha fatto passare una richiesta con una Chiave. È solo un giorno: senza ora, senza elenco degli usi. Si dice "nessun uso visto da" un giorno, mai "mai usata"; se un Gateway non lo racconta, l'ultimo uso non è disponibile.
+_Avoid_: ultimo accesso (l'Accesso è un'altra cosa), attività
 
 **Sostituzione**:
 L'azione con cui si crea una nuova Chiave al posto di un'altra dello stesso Consumatore. Funzionano entrambe finché la vecchia non è revocata o non scade. Nell'interfaccia: Replace.

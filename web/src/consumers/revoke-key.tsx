@@ -3,6 +3,7 @@
 
 import type { Schemas } from "@/api/client";
 import { Confirm } from "@/apis/confirm";
+import { lastUse } from "@/consumers/last-use";
 import type { Gate } from "@/session/permissions";
 
 /**
@@ -26,6 +27,7 @@ export function RevokeKey({
 }) {
   // An expired one works nowhere: only its row goes.
   const expired = item.status === "expired";
+  const used = lastUse(item);
   const [verb, doing] = expired
     ? ["Remove", "Removing"]
     : ["Revoke", "Revoking"];
@@ -47,7 +49,7 @@ export function RevokeKey({
             {consumerName} stops being accepted by every API, for good. A
             revoked key cannot be used again: whoever uses it needs a new one.
             The revocation shows as pending until the Gateway refuses the key,
-            about 12 seconds.
+            about 12 seconds.{used && ` ${used}.`}
           </>
         )
       }

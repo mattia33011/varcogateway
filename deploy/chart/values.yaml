@@ -112,10 +112,13 @@ recording:
   # The domain of the cluster, for the address the Gateways send to.
   clusterDomain: cluster.local
 
-# The verifier, installed only when a class of config.gatewayClasses uses the
-# driver envoy-gateway: those Gateways ask it whether a Key is valid at every
+# The verifier. It is always installed when a class of config.gatewayClasses uses
+# the driver envoy-gateway: those Gateways ask it whether a Key is valid at every
 # request to a Protected API, and refuse everything while no replica answers.
+# With agentgateway alone it is optional: enabled, the panel tells the last day each
+# Key was used. The APIs do not depend on it there.
 verifier:
+  enabled: false
   replicas: 2
   # The Gateways ask here, always over TLS.
   tlsPort: 9443

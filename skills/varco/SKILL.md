@@ -37,7 +37,7 @@ context that can read the namespace of Varco.
 |---|---|
 | `apis` | `spec.draft` is what gets edited. `spec.deployed` is what is live; without it the API is a draft. `spec.access` lists the Consumers that may call it, and takes effect without a deploy. `status` is what Varco verified. |
 | `consumers` | An application that calls APIs. `spec.owner` is set when it came from an access request. |
-| `keys` | `spec.consumerName`, `hash` and `prefix`, with an optional `expiresAt` and `environment`, the only one whose APIs it opens. `status.state` is `expired` once it has passed. Only the expiry can change, and only to an earlier moment: that is done in the panel. |
+| `keys` | `spec.consumerName`, `hash` and `prefix`, with an optional `expiresAt` and `environment`, the only one whose APIs it opens. `status.state` is `expired` once it has passed. `status.lastUsedOn` is the last day it was used; without `status.useKnownSince` not every Gateway tells, and it may be in use anyway. Only the expiry can change, and only to an earlier moment: that is done in the panel. |
 | `accessrequests` | A Developer asking for access. `status.state` is `pending`, `approved`, `rejected` or `withdrawn`. |
 
 ```sh

@@ -194,6 +194,10 @@ type Resource struct {
 	// so that the route is never without it; what the implementation says of it
 	// is waited for only after the route.
 	Early bool
+	// TakesOver is for a common resource that does the work of those of its kind
+	// that a version before wrote for each route: they stay for a while beside it.
+	// Without it, what a route no longer needs goes at once.
+	TakesOver bool
 }
 
 // Reference names a generated resource.

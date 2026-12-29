@@ -44,8 +44,9 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- default (include "varco.fullname" .) .Values.persistence.existingClaim -}}
 {{- end -}}
 
-{{/* Not empty when a GatewayClass uses the driver that needs the verifier. */}}
+{{/* Not empty when there is a verifier: a GatewayClass uses the driver that needs it, or it was asked for. */}}
 {{- define "varco.usesVerifier" -}}
+{{- if .Values.verifier.enabled -}}yes{{- end -}}
 {{- range .Values.config.gatewayClasses -}}
 {{- if eq .driver "envoy-gateway" -}}yes{{- end -}}
 {{- end -}}

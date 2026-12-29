@@ -238,6 +238,7 @@ func (o operations) keyItem(k v1alpha1.Key, own []v1alpha1.Key) Key {
 		Id: k.Name, Prefix: k.Spec.Prefix, CreatedAt: k.CreationTimestamp.UTC(),
 		Note: optional(k.Spec.Note), CreatedBy: optional(k.Spec.CreatedBy),
 		Status: KeyStatusWaiting, Environment: optional(string(k.Spec.Environment)),
+		LastUsedOn: optional(k.Status.LastUsedOn), UseKnownSince: optional(k.Status.UseKnownSince),
 	}
 	if by := replacementOf(k, own); by != nil {
 		out.ReplacedBy = &KeyReplacement{Id: by.Name, Prefix: by.Spec.Prefix, CreatedAt: by.CreationTimestamp.UTC()}

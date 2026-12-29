@@ -42,7 +42,7 @@ func TestTheDashboardAsksForMetricsThatExist(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	traffic := agentgateway.New().Capabilities().Traffic
+	traffic := agentgateway.New(agentgateway.Options{}).Capabilities().Traffic
 	exposed := map[string]bool{
 		traffic.Requests: true, traffic.Duration + "_bucket": true,
 		// Of the library, exposed since the manager is built.

@@ -72,10 +72,10 @@ func implementationOf(t *testing.T) gatewayImplementation {
 // implementation: the class of the Gateway of the cluster is named as in
 // dev/cluster/up.sh, and the verifier is what dev/cluster/e2e.sh installs.
 func (i gatewayImplementation) configure(gateways string) string {
-	if i.driver == config.DriverAgentgateway {
-		return gateways
+	if i.driver != config.DriverAgentgateway {
+		gateways = strings.NewReplacer("name: agentgateway", "name: envoy", "driver: agentgateway", "driver: "+i.driver).Replace(gateways)
 	}
-	return strings.NewReplacer("name: agentgateway", "name: envoy", "driver: agentgateway", "driver: "+i.driver).Replace(gateways) +
+	return gateways +
 		"verifier: {service: varco-verifier, port: 9443, certificateSecret: varco-verifier-tls, authoritySecret: varco-authority}\n"
 }
 

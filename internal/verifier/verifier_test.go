@@ -154,10 +154,10 @@ func TestAKeyExpiresByItself(t *testing.T) {
 		}
 		header := []string{"Bearer " + test.key}
 		// By the name of the route, as the policies of 0.6.0-rc.1 ask, and by address.
-		if got := v.check("varco-orders", header); got != want {
+		if got, _ := v.check("varco-orders", header); got != want {
 			t.Errorf("%s at %s, by name: %v, want %v", test.key, test.at, got, want)
 		}
-		if got, _ := v.ask("gw", "api.example.test", "/orders/1", header); got != want {
+		if got, _, _ := v.ask("gw", "api.example.test", "/orders/1", header); got != want {
 			t.Errorf("%s at %s, by address: %v, want %v", test.key, test.at, got, want)
 		}
 	}

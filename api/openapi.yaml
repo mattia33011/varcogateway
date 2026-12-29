@@ -1898,6 +1898,19 @@ components:
             Never for a key that was replaced: its end is expected.
         replacedBy: { $ref: "#/components/schemas/KeyReplacement" }
         environment: { $ref: "#/components/schemas/KeyEnvironment" }
+        lastUsedOn:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          description: |
+            The last day, in UTC, on which a Gateway let a request with the key in.
+            Absent when none was seen.
+        useKnownSince:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          description: |
+            The day, in UTC, from which every Gateway that accepts the key tells
+            its use. Absent when one does not: the key may then be in use whatever
+            `lastUsedOn` says.
 
     Environment:
       type: string
@@ -2069,6 +2082,19 @@ components:
         expiringSoon: { type: boolean }
         replacedBy: { $ref: "#/components/schemas/KeyReplacement" }
         environment: { $ref: "#/components/schemas/KeyEnvironment" }
+        lastUsedOn:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          description: |
+            The last day, in UTC, on which a Gateway let a request with the key in.
+            Absent when none was seen.
+        useKnownSince:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          description: |
+            The day, in UTC, from which every Gateway that accepts the key tells
+            its use. Absent when one does not: the key may then be in use whatever
+            `lastUsedOn` says.
 
     RequestState:
       type: string

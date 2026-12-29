@@ -4,7 +4,7 @@
 The verifier (varco verifier): the Gateways of the driver envoy-gateway ask it, at
 every request to a Protected API, whether the Key is valid. Without it they refuse
 everything, so it is apart from the panel, in more than one replica, and it can
-only read ConfigMaps and its own certificate.
+only read ConfigMaps and its own certificate, and write the status of the Keys.
 */ -}}
 {{- if eq (int .Values.verifier.port) (int .Values.verifier.tlsPort) }}
 {{- fail "verifier.port and verifier.tlsPort are the same port: choose another" }}
@@ -33,6 +33,11 @@ rules:
     resources: [secrets]
     verbs: [get, list, watch]
     resourceNames: [{{ include "varco.verifierCertificate" . | quote }}]
+  # The last day each Key was used. The status opens nothing: what a Gateway
+  # accepts comes from the rest of the Key, which it can neither read nor write.
+  - apiGroups: [varcogateway.dev]
+    resources: [keys/status]
+    verbs: [patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

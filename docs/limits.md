@@ -41,7 +41,18 @@ production refuses a Key of staging. A Key made with `kubectl` without `spec.env
 environment: only the panel asks for one. The Kubernetes API refuses to change it later. An API moved to a
 Gateway of another environment is opened by the Keys of the new one.
 
-Varco does not know which Key a request used, so it cannot say whether an old Key is still in use.
+The panel tells the **last day** a Key was used, to help decide whether an old one can go. The verifier writes it in the
+status of the Key: the day alone, in UTC, with no history and no address. On Envoy Gateway it is always there. On
+agentgateway it needs `verifier.enabled`, and nothing else depends on it: with the verifier gone every request went on
+(`TestTheLastUseOfAKey`). What to know:
+
+- A use is a request that the Gateway let in, a test request included, even if the rate limit or the Backend then refused it.
+- "No use seen since" a day counts from when every Gateway of the Key tells its use. When one does not, the panel says so,
+  and the Key may be in use.
+- A use is lost if the verifier does not answer, or is killed before it has written it. On agentgateway a proxy tells the
+  same Key again only after 10 minutes, so one used only in the first minutes of a day may show the day before.
+- On agentgateway a pod of the cluster that knows the name of a Key, and not its value, can make it look used.
+- Whoever can read the Keys with `kubectl` sees the day.
 
 ## Test requests
 

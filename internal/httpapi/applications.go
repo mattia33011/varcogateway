@@ -62,7 +62,7 @@ func (o operations) ListMyApplications(ctx context.Context, _ ListMyApplications
 			item.Keys = append(item.Keys, DeveloperKey{
 				Id: k.Id, Prefix: k.Prefix, Note: k.Note, CreatedAt: k.CreatedAt, Status: k.Status,
 				ExpiresAt: k.ExpiresAt, ExpiringSoon: k.ExpiringSoon, ReplacedBy: k.ReplacedBy,
-				Environment: k.Environment,
+				Environment: k.Environment, LastUsedOn: k.LastUsedOn, UseKnownSince: k.UseKnownSince,
 			})
 		}
 		item.KeyCount = keyCount(v1alpha1.ConsumerName(c.Name), rest.keys)

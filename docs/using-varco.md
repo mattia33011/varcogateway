@@ -223,7 +223,8 @@ applies to Keys made in the panel, not to those that exist already or that are m
 2. Move the application to it.
 3. Revoke the old one, or let it end on the day you chose when you replaced it.
 
-Varco cannot see which Key an application uses, so check that it has moved before you revoke the old one. A revoked Key
+Under each Key the panel says the last day it was used, if [the Gateway tells it](limits.md#keys). Check that the
+application has moved before you revoke the old one. A revoked Key
 cannot be restored.
 
 **Remove access** stops a Consumer from calling one API and leaves its Keys working on the others. Deleting a

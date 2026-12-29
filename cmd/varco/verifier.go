@@ -13,6 +13,7 @@ import (
 	"net"
 	"time"
 
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/mattia33011/varcogateway/internal/config"
@@ -21,8 +22,8 @@ import (
 
 // runVerifier is the command "varco verifier": the service that the Gateways of
 // the driver envoy-gateway ask whether a Key is valid. It is a process of its own,
-// with a ServiceAccount that only reads ConfigMaps and its certificate, so that the APIs do not depend
-// on the panel.
+// with a ServiceAccount that reads ConfigMaps and its certificate and writes the
+// status of the Keys, so that the APIs do not depend on the panel.
 func runVerifier(ctx context.Context, logger *slog.Logger, args []string, output io.Writer) int {
 	flags := flag.NewFlagSet("varco verifier", flag.ContinueOnError)
 	flags.SetOutput(output)
@@ -87,6 +88,23 @@ func verify(ctx context.Context, logger *slog.Logger, o verifierOptions) error {
 		return errors.Join(err, on.Plain.Close(), on.Encrypted.Close())
 	}
 	v := verifier.New()
+	writer, err := dynamic.NewForConfig(cluster)
+	if err != nil {
+		return errors.Join(fmt.Errorf("prepare the client of the Keys: %w", err), on.Plain.Close(), on.Encrypted.Close())
+	}
+	uses := verifier.NewUses(logger, writer, o.namespace)
+	v.Record(uses)
+	// It outlives ctx: requests are answered for a while after it.
+	recording, stop := context.WithCancel(context.WithoutCancel(ctx))
+	recorded := make(chan struct{})
+	go func() {
+		uses.Run(recording)
+		close(recorded)
+	}()
+	defer func() {
+		stop()
+		<-recorded
+	}()
 	// It answers from the start, that it cannot tell: it is ready only once it has
 	// read the Keys and its certificate, which it does as soon as the cluster lets it.
 	watching := make(chan struct{})

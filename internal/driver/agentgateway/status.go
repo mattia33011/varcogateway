@@ -24,6 +24,11 @@ func (agentgateway) Status(host driver.Host, observed *unstructured.Unstructured
 	case BackendGVK.GroupKind():
 		return backendStatus(observed)
 	case PolicyGVK.GroupKind():
+		if observed.GetNamespace() == host.Namespace && observed.GetName() == PatienceName(host.Gateway) {
+			// It is attached only once a route reaches the verifier, and such a route
+			// must not wait for it. Nothing depends on it either.
+			return driver.Status{Phase: driver.PhaseAccepted}
+		}
 	default:
 		// A ConfigMap reports nothing.
 		return driver.Status{Phase: driver.PhaseAccepted}

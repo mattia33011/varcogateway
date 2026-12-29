@@ -23,7 +23,7 @@ var now = time.Unix(1_800_000_000, 0)
 
 func target() Target {
 	return Target{
-		Metrics: agentgateway.New().Capabilities().Traffic, Namespace: "apim", Routes: []string{"varco-orders", "varco-orders.2"},
+		Metrics: agentgateway.New(agentgateway.Options{}).Capabilities().Traffic, Namespace: "apim", Routes: []string{"varco-orders", "varco-orders.2"},
 		GatewayNamespace: "infra", GatewayName: "public",
 	}
 }

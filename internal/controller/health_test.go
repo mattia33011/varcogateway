@@ -14,6 +14,7 @@ import (
 	discoveryv1 "k8s.io/api/discovery/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -174,6 +175,49 @@ func (f *fixture) expiringKey(name, consumer, digit string, end time.Time) {
 	}
 	if err := kube.Create(f.t.Context(), k); err != nil {
 		f.t.Fatal(err)
+	}
+}
+
+// The controller says from when the use of a Key is known, and never touches the day
+// that the verifier wrote.
+func TestTheUseOfAKeyIsKnownOnlyIfEveryGatewayTellsIt(t *testing.T) {
+	f := newAgentgatewayFixture(t)
+	c := &clock{at: time.Date(2026, 12, 29, 23, 30, 0, 0, time.FixedZone("CET", 3600))}
+	f.options.Now = c.now
+	f.use(kube)
+	f.consumer("shop")
+	f.key("web", "shop", "a")
+	f.deployProtected("orders", protectedExposure("/orders"))
+	f.grant("orders", "shop")
+	f.mustReconcile("orders")
+	round := func() v1alpha1.KeyStatus {
+		f.keyRound("web")
+		var k v1alpha1.Key
+		if err := kube.Get(t.Context(), client.ObjectKey{Namespace: f.namespace, Name: "web"}, &k); err != nil {
+			t.Fatal(err)
+		}
+		return k.Status
+	}
+	if got := round(); got.UseKnownSince != "" || got.State != v1alpha1.KeyStateActive {
+		t.Fatalf("without the verifier: %+v", got)
+	}
+	f.gateways.list[0].Capabilities.LastUse = true
+	if got := round(); got.UseKnownSince != "2026-12-29" {
+		t.Fatalf("with the verifier: %+v", got)
+	}
+	// As the verifier writes it.
+	k := &v1alpha1.Key{ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: "web"}}
+	if err := kube.Status().Patch(t.Context(), k, client.RawPatch(types.MergePatchType, []byte(`{"status":{"lastUsedOn":"2027-01-02"}}`))); err != nil {
+		t.Fatal(err)
+	}
+	c.advance(96 * time.Hour)
+	if got := round(); got.UseKnownSince != "2026-12-29" || got.LastUsedOn != "2027-01-02" {
+		t.Errorf("later: %+v", got)
+	}
+	// A Gateway that does not tell: the day stays, and is no longer the whole story.
+	f.gateways.list[0].Capabilities.LastUse = false
+	if got := round(); got.UseKnownSince != "" || got.LastUsedOn != "2027-01-02" {
+		t.Errorf("a Gateway that does not tell: %+v", got)
 	}
 }
 
