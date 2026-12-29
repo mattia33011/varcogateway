@@ -143,9 +143,15 @@ func (f *fixture) policyStatus(name string, accepted, attached string, reason st
 	}
 }
 
+// The one that refuses the expired Keys of the same route is accepted with it.
 func (f *fixture) acceptPolicy(name string) {
 	f.t.Helper()
 	f.policyStatus(name, "True", "True", "Valid")
+	if route, ok := strings.CutSuffix(name, "-auth"); ok {
+		if _, exists := f.policy(agentgateway.ExpiryName(route)); exists {
+			f.policyStatus(agentgateway.ExpiryName(route), "True", "True", "Valid")
+		}
+	}
 }
 
 // acceptEveryPolicy accepts the policies that exist: what the Gateway would do.
@@ -321,8 +327,8 @@ func TestReservationComesBeforeEveryRoute(t *testing.T) {
 	}
 	expectState(t, a, v1alpha1.ApiStateWaiting, v1alpha1.ReasonWaitingForController)
 
-	// Keys first, then the route, then the policy that cites them.
-	if want := []string{"ConfigMap", "route", "AgentgatewayPolicy"}; !slices.Equal(tail(writes, 3), want) {
+	// Keys first, then the route, then the policy that cites them and that of the expiry.
+	if want := []string{"ConfigMap", "route", "AgentgatewayPolicy", "AgentgatewayPolicy"}; !slices.Equal(tail(writes, 4), want) {
 		t.Errorf("writes = %v, want ... %v", writes, want)
 	}
 

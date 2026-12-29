@@ -18,6 +18,7 @@ import (
 
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/controller"
+	"github.com/mattia33011/varcogateway/internal/driver/agentgateway"
 	"github.com/mattia33011/varcogateway/internal/probe"
 )
 
@@ -514,7 +515,8 @@ func TestProtectionChangeAtTheSameAddressKeepsItsOrder(t *testing.T) {
 			changeBackend(e)
 		})
 		expectState(t, f.mustReconcile("orders"), v1alpha1.ApiStateWaiting, v1alpha1.ReasonWaitingForController)
-		if want := []string{"create ConfigMap " + keysOf("orders"), "update AgentgatewayPolicy " + policyOf("orders")}; !slices.Equal(writes, want) {
+		if want := []string{"create ConfigMap " + keysOf("orders"), "update AgentgatewayPolicy " + policyOf("orders"),
+			"create AgentgatewayPolicy " + agentgateway.ExpiryName(controller.RouteName("orders"))}; !slices.Equal(writes, want) {
 			t.Fatalf("writes = %v, want %v", writes, want)
 		}
 		if f.route("orders").Spec.Rules[0].BackendRefs[0].Port == nil || *f.route("orders").Spec.Rules[0].BackendRefs[0].Port != 8080 {

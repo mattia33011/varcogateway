@@ -52,9 +52,11 @@ func (r *reconciler) keysOf(ctx context.Context, api *v1alpha1.Api, address *v1a
 		for _, key := range keys.Items {
 			if key.Spec.ConsumerName == access.ConsumerName && accepted[key.Name] && hasFinalizer(&key, KeyFinalizer) &&
 				!key.Expired(now) && key.Opens(environment) {
-				result = append(result, driver.Key{
-					Name: key.Name, Consumer: string(key.Spec.ConsumerName), Hash: key.Spec.Hash,
-				})
+				one := driver.Key{Name: key.Name, Consumer: string(key.Spec.ConsumerName), Hash: key.Spec.Hash}
+				if end := key.Spec.ExpiresAt; end != nil {
+					one.ExpiresAt = &end.Time
+				}
+				result = append(result, one)
 			}
 		}
 	}

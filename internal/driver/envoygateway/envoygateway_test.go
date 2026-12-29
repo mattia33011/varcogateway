@@ -260,7 +260,7 @@ func TestProtected(t *testing.T) {
 		t.Errorf("gate = %+v", out.Gate)
 	}
 	hashes := keysmap.Hashes(stringData(t, find(t, out, keysmap.GVK)))
-	if len(hashes) != 2 || !hashes[drivertest.Keys()[0].Hash] {
+	if _, ok := hashes[drivertest.Keys()[0].Hash]; !ok || len(hashes) != 2 {
 		t.Errorf("hashes = %v", hashes)
 	}
 	// What the verifier needs is not said when there is no verifier.

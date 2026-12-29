@@ -462,8 +462,7 @@ Varco writes only in its own namespace. Every rule and its reason are in the
 A Key is shown once. Varco keeps only a hash, in the cluster, and the Gateway checks it. The panel and the log never
 show a Key again.
 
-A Key may have an expiry. Varco enforces it by taking the hash away from the Gateway, so **while Varco is not running a
-Key does not expire**. A Key pasted in a test request goes through Varco once and is not kept.
+A Key may have an expiry, which is enforced **also while Varco is not running**. A Key pasted in a test request goes through Varco once and is not kept.
 [More on Keys](docs/limits.md#keys).
 
 ### Policies of others

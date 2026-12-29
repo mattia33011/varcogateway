@@ -122,6 +122,61 @@ func TestAnswers(t *testing.T) {
 	}
 }
 
+// A Key stops being valid at its expiry by the clock of the verifier: nothing
+// else has to happen, so it also does with Varco stopped.
+func TestAKeyExpiresByItself(t *testing.T) {
+	end := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	place := &keysmap.Place{Gateway: "gw", Host: "api.example.test", PathPrefix: "/orders", Pass: pass}
+	m := placed("varco-orders", place, "vk_never", "vk_ends", "vk_broken", "vk_empty", "vk_number")
+	entry := func(value, metadata string) string {
+		return `{"keyHash":"` + keysmap.Hash(value) + `","metadata":{"consumer":"shop"` + metadata + `}}`
+	}
+	m.Data["b"] = entry("vk_ends", `,"expiresAt":"2030-01-02T04:04:05+01:00"`)
+	m.Data["c"] = entry("vk_broken", `,"expiresAt":"tomorrow"`)
+	m.Data["d"] = entry("vk_empty", `,"expiresAt":""`)
+	m.Data["e"] = entry("vk_number", `,"expiresAt":1893553445`)
+	v, _ := started(t, m)
+	now := end
+	v.now = func() time.Time { return now }
+	for _, test := range []struct {
+		at    time.Time
+		key   string
+		valid bool
+	}{
+		{end.Add(-time.Nanosecond), "vk_ends", true}, {end, "vk_ends", false}, {end.Add(time.Hour), "vk_ends", false},
+		{end.Add(time.Hour), "vk_never", true},
+		{end.Add(-time.Hour), "vk_broken", false}, {end.Add(-time.Hour), "vk_empty", false}, {end.Add(-time.Hour), "vk_number", false},
+	} {
+		now = test.at
+		want := refused
+		if test.valid {
+			want = valid
+		}
+		header := []string{"Bearer " + test.key}
+		// By the name of the route, as the policies of 0.6.0-rc.1 ask, and by address.
+		if got := v.check("varco-orders", header); got != want {
+			t.Errorf("%s at %s, by name: %v, want %v", test.key, test.at, got, want)
+		}
+		if got, _ := v.ask("gw", "api.example.test", "/orders/1", header); got != want {
+			t.Errorf("%s at %s, by address: %v, want %v", test.key, test.at, got, want)
+		}
+	}
+}
+
+// Varco never writes a hash twice; if somebody does, the first to expire counts.
+func TestTheFirstExpiryOfAHashCounts(t *testing.T) {
+	end := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	entry := `{"keyHash":"` + keysmap.Hash(key) + `","metadata":{"consumer":"shop"`
+	data := map[string]string{
+		"a": entry + `}}`, "b": entry + `,"expiresAt":"2030-01-02T03:04:05Z"}}`, "c": entry + `,"expiresAt":"2031-01-02T03:04:05Z"}}`,
+	}
+	for range 50 { // the order of a map is not the same twice
+		if !keysmap.Hashes(data)[keysmap.Hash(key)].Passed(end) {
+			t.Fatal("a later expiry, or none, won")
+		}
+	}
+}
+
 // at is a route of the host api.example.test of the Gateway gw.
 func at(route, prefix, value string, values ...string) *corev1.ConfigMap {
 	return placed(route, &keysmap.Place{Gateway: "gw", Host: "api.example.test", PathPrefix: prefix, Pass: value}, values...)

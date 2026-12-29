@@ -64,11 +64,12 @@ type Verifier struct {
 	synced, draining atomic.Bool
 	// certificate is set before it serves, and nil when nobody serves.
 	certificate *Certificate
+	now         func() time.Time
 }
 
 // record is what a ConfigMap says of a route. It does not change.
 type record struct {
-	hashes map[string]bool
+	hashes map[string]keysmap.Expiry
 	at     hostKey
 	// prefix has no trailing slash: it is empty for the whole host.
 	prefix string
@@ -79,7 +80,7 @@ type hostKey struct{ gateway, host string }
 
 // New returns a Verifier that knows nothing yet, and says so.
 func New() *Verifier {
-	return &Verifier{routes: map[string]*record{}, hosts: map[hostKey][]*record{}}
+	return &Verifier{routes: map[string]*record{}, hosts: map[hostKey][]*record{}, now: time.Now}
 }
 
 // set replaces what is known of the route of a ConfigMap.
@@ -154,14 +155,20 @@ func (v *Verifier) check(route string, authorization []string) verdict {
 		// Not read yet, or gone: the proxy knows of the route before this does.
 		return unknown
 	}
-	return known.judge(authorization)
+	return known.judge(authorization, v.now())
 }
 
-func (r *record) judge(authorization []string) verdict {
-	if key, ok := bearer(authorization); ok && r.hashes[keysmap.Hash(key)] {
-		return valid
+// judge refuses a Key from the moment it expires, whether or not Varco is there to
+// take it away.
+func (r *record) judge(authorization []string, now time.Time) verdict {
+	key, ok := bearer(authorization)
+	if !ok {
+		return refused
 	}
-	return refused
+	if expiry, known := r.hashes[keysmap.Hash(key)]; !known || expiry.Passed(now) {
+		return refused
+	}
+	return valid
 }
 
 // ask judges a request by its address, and returns what opens its route. While an
@@ -170,7 +177,7 @@ func (r *record) judge(authorization []string) verdict {
 func (v *Verifier) ask(gateway, host, path string, authorization []string) (verdict, string) {
 	v.mu.RLock()
 	defer v.mu.RUnlock()
-	result, prefix := unknown, ""
+	result, prefix, now := unknown, "", v.now()
 	for _, r := range v.hosts[hostKey{gateway, hostname(host)}] {
 		if result != unknown && r.prefix != prefix {
 			break
@@ -178,7 +185,7 @@ func (v *Verifier) ask(gateway, host, path string, authorization []string) (verd
 		if !under(path, r.prefix) {
 			continue
 		}
-		if result, prefix = r.judge(authorization), r.prefix; result == valid {
+		if result, prefix = r.judge(authorization, now), r.prefix; result == valid {
 			return valid, r.pass
 		}
 	}

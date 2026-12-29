@@ -85,7 +85,7 @@ func TestReservationAcceptsNoKey(t *testing.T) {
 func TestProtectedAPI(t *testing.T) {
 	keys := drivertest.Keys()
 	out := generate(t, v1alpha1.ProtectionProtected, keys)
-	if len(out.Resources) != 2 || out.BackendRef != nil {
+	if len(out.Resources) != 3 || out.BackendRef != nil {
 		t.Fatalf("output = %+v", out)
 	}
 	cm, pol := out.Resources[0], out.Resources[1]
@@ -186,6 +186,27 @@ func TestPublicAPIOpensThroughItsOwnPolicy(t *testing.T) {
 	selector, _, _ := unstructured.NestedStringMap(o.Object, "spec", "traffic", "apiKeyAuthentication", "configMapSelector", "matchLabels")
 	if selector[agentgateway.KeysLabel] != agentgateway.NoKeys {
 		t.Errorf("selector = %v", selector)
+	}
+}
+
+// The expiry is a condition more, in a policy of its own: what lets requests in is
+// as it was, and a policy that lacks the condition is no reason to close a route.
+func TestExpiredKeysAreRefusedByAPolicyOfTheirOwn(t *testing.T) {
+	out := generate(t, v1alpha1.ProtectionProtected, nil)
+	if len(out.Resources) != 3 {
+		t.Fatalf("output = %+v", out)
+	}
+	o := out.Resources[2].Object
+	traffic, _, _ := unstructured.NestedMap(o.Object, "spec", "traffic")
+	if o.GetName() != "varco-orders-expiry" || len(traffic) != 1 || field(t, o, "spec", "traffic", "authorization", "action") != "Require" {
+		t.Errorf("policy = %+v", o)
+	}
+	rules, _, _ := unstructured.NestedStringSlice(o.Object, "spec", "traffic", "authorization", "policy", "matchExpressions")
+	if want := "!has(apiKey.expiresAt) || timestamp(request.startTime) < timestamp(apiKey.expiresAt)"; len(rules) != 1 || rules[0] != want {
+		t.Errorf("rules = %q", rules)
+	}
+	if auth, _, _ := unstructured.NestedMap(out.Resources[1].Object.Object, "spec", "traffic"); len(auth) != 1 {
+		t.Errorf("the authentication has more than itself: %v", auth)
 	}
 }
 

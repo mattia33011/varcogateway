@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -29,6 +30,11 @@ const (
 	// that of a resource has no underscore.
 	placeEntry = "_route"
 	hashPrefix = "sha256:"
+
+	consumerField = "consumer"
+	// ExpiryField is the metadata with the moment a Key expires, in RFC 3339. A
+	// Key that never does has none.
+	ExpiryField = "expiresAt"
 )
 
 // GVK is the kind of the ConfigMaps that hold the Keys.
@@ -89,7 +95,11 @@ func Build(namespace, route string, keys []driver.Key, place *Place) *unstructur
 		}
 		seen[key.Hash] = true
 		// The name of an entry is free, and a Key has a unique name.
-		value, err := json.Marshal(entry{KeyHash: key.Hash, Metadata: map[string]string{"consumer": key.Consumer}})
+		metadata := map[string]string{consumerField: key.Consumer}
+		if key.ExpiresAt != nil {
+			metadata[ExpiryField] = key.ExpiresAt.UTC().Format(time.RFC3339)
+		}
+		value, err := json.Marshal(entry{KeyHash: key.Hash, Metadata: metadata})
 		if err != nil {
 			continue // a struct of strings always marshals
 		}
@@ -110,15 +120,35 @@ func Build(namespace, route string, keys []driver.Key, place *Place) *unstructur
 	}}
 }
 
-// Hashes reads the hashes of the entries of a ConfigMap. An entry that is not
-// one of Varco is left out: it lets nobody in.
-func Hashes(data map[string]string) map[string]bool {
-	hashes := make(map[string]bool, len(data))
+// Expiry is when a Key stops being valid; the zero value is never.
+type Expiry struct{ at time.Time }
+
+// Passed tells whether the Key is no longer valid.
+func (e Expiry) Passed(now time.Time) bool { return !e.at.IsZero() && !now.Before(e.at) }
+
+// Hashes reads the hashes of the entries of a ConfigMap, each with its expiry. An
+// entry that is not one of Varco is left out, and so is one with an expiry that
+// cannot be read: it lets nobody in. Of two with the same hash, which Varco never
+// writes, the first to expire counts.
+func Hashes(data map[string]string) map[string]Expiry {
+	hashes := make(map[string]Expiry, len(data))
 	for _, value := range data {
 		var e entry
-		if json.Unmarshal([]byte(value), &e) == nil && ValidHash(e.KeyHash) {
-			hashes[e.KeyHash] = true
+		if json.Unmarshal([]byte(value), &e) != nil || !ValidHash(e.KeyHash) {
+			continue
 		}
+		var end Expiry
+		if text, has := e.Metadata[ExpiryField]; has {
+			at, err := time.Parse(time.RFC3339, text)
+			if err != nil || at.IsZero() {
+				continue
+			}
+			end.at = at
+		}
+		if known, twice := hashes[e.KeyHash]; twice && !known.at.IsZero() && (end.at.IsZero() || known.at.Before(end.at)) {
+			continue
+		}
+		hashes[e.KeyHash] = end
 	}
 	return hashes
 }

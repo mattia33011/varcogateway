@@ -64,8 +64,10 @@ type TrafficMetrics struct {
 	RouteLabel, GatewayLabel, StatusLabel, ReasonLabel string
 	// Answered is the reason of what the backend answered itself.
 	Answered string
-	// RefusedKey and RefusedRateLimit are those of what the Gateway refused.
-	RefusedKey, RefusedRateLimit string
+	// RefusedKey are those of a request without a valid Key, an expired one
+	// included, and RefusedRateLimit that of one over the limit.
+	RefusedKey       []string
+	RefusedRateLimit string
 	// NotReached are those of requests that got no answer from the backend.
 	NotReached []string
 }

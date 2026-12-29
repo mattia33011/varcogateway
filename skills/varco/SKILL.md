@@ -98,7 +98,8 @@ again until it is gone. These cannot be undone, so tell the user what stops work
 - deleting a Consumer revokes all its Keys and removes it from every API;
 - deleting an API removes its draft and its accesses too. To only stop it answering, withdraw it.
 
-While Varco is not running a revoked or expired Key still works: a Key is revoked only once the resource is gone.
+While Varco is not running a revoked Key still works: a Key is revoked only once the resource is gone. An expiry is
+enforced also then, unless it was added or brought forward while Varco was not running.
 
 **Be explicit about these before asking for the yes:** making an API `public` lets anyone call it without a Key;
 changing the Gateway, host or path prefix moves it, and the old address stops answering once the new one is verified.

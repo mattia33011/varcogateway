@@ -28,6 +28,12 @@
 // same reason. agentgateway answers a preflight before the authentication and the
 // limit, and only that: the request that follows is let in, or not, as any other.
 //
+// The expiry of the Keys is a policy too, on every Protected API: agentgateway
+// knows no expiry, but it can compare the one written beside the hash with the
+// time of the request. Varco takes an expired Key away, so the policy matters
+// while Varco is stopped. Until then the answer to it is 403 and not 401. It adds
+// a condition and never lets in what the authentication refuses.
+//
 // An API to a host outside the cluster also gets an AgentgatewayBackend with a
 // static host and port, which the route reaches by reference. It holds no
 // credentials; TLS is the policy tls of the backend.
@@ -114,7 +120,7 @@ func traffic() *driver.TrafficMetrics {
 	return &driver.TrafficMetrics{
 		Requests: "agentgateway_requests_total", Duration: "agentgateway_request_duration_seconds",
 		RouteLabel: "route", GatewayLabel: "gateway", StatusLabel: "status", ReasonLabel: "reason",
-		Answered: "Upstream", RefusedKey: "APIKeyAuth", RefusedRateLimit: "RateLimit",
+		Answered: "Upstream", RefusedKey: []string{"APIKeyAuth", "Authorization"}, RefusedRateLimit: "RateLimit",
 		NotReached: []string{"UpstreamFailure", "NoHealthyBackend", "Timeout"},
 	}
 }
@@ -131,6 +137,9 @@ func LimitName(route string) string { return route + "-limit" }
 
 // CORSName is the name of the policy with the answers to browsers of a route.
 func CORSName(route string) string { return route + "-cors" }
+
+// ExpiryName is the name of the policy that refuses the expired Keys of a route.
+func ExpiryName(route string) string { return route + "-expiry" }
 
 // BackendName is the name of the backend of a route that goes to an external
 // host.
@@ -222,7 +231,28 @@ func protect(api driver.API, namespace, name string, others []driver.Resource) (
 			Object:     policy(namespace, name, "HTTPRoute", api.Route, "Strict", keysmap.Selector(namespace, api.Route)),
 			References: []driver.Reference{{GroupKind: ConfigMapGVK.GroupKind(), Name: keys.GetName()}},
 		},
+		{Object: expiryPolicy(namespace, api.Route)},
 	}, others...)}, nil
+}
+
+// notExpired is true for a Key without an expiry, as those written before 0.6.0
+// all are, and for one whose expiry is after the start of the request. An error,
+// such as an expiry that cannot be read, counts as false: with Require it refuses.
+const notExpired = "!has(apiKey." + keysmap.ExpiryField + ") || timestamp(request.startTime) < timestamp(apiKey." + keysmap.ExpiryField + ")"
+
+// expiryPolicy returns the policy that refuses the expired Keys of a route.
+func expiryPolicy(namespace, route string) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": PolicyGVK.GroupVersion().String(), "kind": PolicyKind,
+		"metadata": map[string]any{"name": ExpiryName(route), "namespace": namespace},
+		"spec": map[string]any{
+			"targetRefs": []any{map[string]any{"group": gatewayAPI, "kind": routeKind, "name": route}},
+			"traffic": map[string]any{"authorization": map[string]any{
+				"action": "Require",
+				"policy": map[string]any{"matchExpressions": []any{notExpired}},
+			}},
+		},
+	}}
 }
 
 // limitPolicies returns the policy with the rate limit of the route, none when

@@ -193,6 +193,7 @@ curl https://api.example.test/orders -H "Authorization: Bearer $KEY"
 | Answer | Meaning |
 |---|---|
 | 401 | The Key is missing, unknown, expired or revoked. |
+| 403 | On agentgateway, for the first seconds after a Key expires, or for as long as Varco is stopped: the Key has expired. |
 | 429 | The rate limit of the API is spent. |
 
 ### Choose the environment of a Key
