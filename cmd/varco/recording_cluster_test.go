@@ -420,6 +420,23 @@ done`
 	}
 }
 
+// largeAnswer asks for 2 MB, on a connection of its own.
+func (e *e2e) largeAnswer(key string) (int, int64, error) {
+	req, err := http.NewRequestWithContext(e.t.Context(), http.MethodGet, "http://"+e.gateway+"/recorded/data?size=2&unit=MB", nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	req.Host = e2eHost
+	req.Header.Set("Authorization", "Bearer "+key)
+	res, err := (&http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}).Do(req)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	n, err := io.Copy(io.Discard, res.Body)
+	return res.StatusCode, n, err
+}
+
 // recorderPod is the one that is there, the newest while it is replaced.
 func (e *e2e) recorderPod() *corev1.Pod {
 	e.t.Helper()
@@ -510,28 +527,34 @@ func TestARecordingDisturbsNobody(t *testing.T) {
 	e.step("the recorder is stuck while it records", func() {
 		signalRecorder(t, "STOP")
 		start := time.Now()
+		// One every half second, whatever became of those before.
+		type answer struct {
+			at, took time.Duration
+			status   int
+			size     int64
+			err      error
+		}
+		answers := make([]answer, 50)
+		var all sync.WaitGroup
+		for i := range answers {
+			all.Go(func() {
+				a := answer{at: time.Since(start)}
+				a.status, a.size, a.err = e.largeAnswer(key)
+				a.took = time.Since(start) - a.at
+				answers[i] = a
+			})
+			time.Sleep(500 * time.Millisecond)
+		}
+		all.Wait()
 		slow := time.Duration(0)
-		for time.Since(start) < 25*time.Second {
-			asked := time.Now()
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+e.gateway+"/recorded/data?size=2&unit=MB", nil)
-			if err != nil {
-				t.Fatal(err)
+		for _, a := range answers {
+			slow = max(slow, a.took)
+			if a.took > time.Second || a.err != nil {
+				t.Logf("a large answer asked %s after: %d, %d bytes in %s, %v", a.at.Round(10*time.Millisecond), a.status, a.size, a.took.Round(10*time.Millisecond), a.err)
 			}
-			req.Host = e2eHost
-			req.Header.Set("Authorization", "Bearer "+key)
-			res, err := (&http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}).Do(req)
-			if err != nil {
-				t.Fatalf("a large answer never came, %s after: %v", time.Since(asked), err)
+			if a.err != nil || a.status != http.StatusOK || a.size < 2_000_000 {
+				t.Error("a large answer was cut")
 			}
-			n, err := io.Copy(io.Discard, res.Body)
-			_ = res.Body.Close()
-			if took := time.Since(asked); took > slow {
-				slow = took
-			}
-			if err != nil || res.StatusCode != http.StatusOK || n < 2_000_000 {
-				t.Errorf("a large answer: %d, %d bytes, %v, %s after", res.StatusCode, n, err, time.Since(asked))
-			}
-			time.Sleep(100 * time.Millisecond)
 		}
 		t.Logf("the slowest large answer took %s", slow.Round(10*time.Millisecond))
 		if slow > 20*time.Second {
