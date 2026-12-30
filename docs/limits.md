@@ -166,9 +166,20 @@ With a [PostgreSQL](../deploy/chart/README.md#more-than-one-replica) all the rep
 - Recorded calls do not work with several replicas yet: the chart refuses `recording.enabled` with PostgreSQL.
 - Each replica checks the Gateways every 15 seconds and looks for a new version once a day: two replicas ask twice.
 
-MEASURED
+Measured on k3d, one node, agentgateway 1.8.1, PostgreSQL 18 with TLS and a password (`TestThePanelInSeveralReplicas`, two runs
+on 2026-12-30), with 8 readers and one writer through the Gateway:
 
-Not tried: a PostgreSQL that fails over to another machine, a pooler, managed PostgreSQL services, more than one node, Envoy Gateway as the proxy in front of the panel.
+| What | Without the panel, or until it was applied |
+|---|---|
+| An update with SQLite, for comparison | 2.8 to 2.9 s without an answer |
+| An update with PostgreSQL | none of 1,224 requests failed; at most 0.6 s between two answers |
+| The leader killed, a Key revoked at once on the other replica | off the Gateway after 19 and 22 s |
+| The leader deleted | another leads after 1.1 and 2.2 s |
+| The leader suspended, a Key revoked at once | off the Gateway after 19 and 20 s; the suspended one ended when it went on |
+| PostgreSQL stopped | 503 from the panel; a Key deleted in the cluster off the Gateway after 0.8 and 2.1 s; the panel back 1 to 2 s after PostgreSQL |
+| The move from SQLite, 20,000 entries of history | 6.4 and 8.0 s, the start of Varco included |
+
+Not tried: a PostgreSQL that fails over to another machine, a pooler, managed PostgreSQL services, more than one node, Envoy Gateway as the proxy in front of the panel, a change of leader with hundreds of APIs. The API server cut off from the one that leads was tried with a real API server, not on a cluster (`TestReplicasTakeTurns`).
 
 ## Changing the address
 
