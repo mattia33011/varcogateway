@@ -132,14 +132,16 @@ To check `Chart.yaml` as Artifact Hub reads it: `ah lint -k helm -p deploy/chart
 
 1. Merge everything into `main` and wait for the CI of the merge commit to pass.
 2. Run the cluster tests with every combination on `main`: both Gateways, 1 and 3 proxies, the oldest and the newest Kubernetes
-   that both support. It takes more than an hour. Look for the cause of a failure before anything else.
+   that both support, and the updates from the published versions, under load (`dev/cluster/update.sh`). It takes more than an hour.
+   Look for the cause of a failure before anything else.
 
    ```sh
    gh workflow run cluster.yml --ref main -f combinations=all
    ```
 
    With a new version of a Gateway, look at what it supports first: the versions and where they are written are at the
-   top of `.github/workflows/cluster.yml`.
+   top of `.github/workflows/cluster.yml`. The versions to update from are the default of `update_from` there: add each
+   one that you publish. `-f combinations=updates` runs the updates alone.
 3. Tag that commit and push the tag:
 
    ```sh

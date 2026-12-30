@@ -381,7 +381,7 @@ The panel says at the bottom left when a newer version exists (`config.updates.c
 
 `helm upgrade` also updates the CRDs (Helm never deletes them). The pod is replaced (strategy `Recreate`, one
 replica: a few seconds without the panel, unless there is [more than one](deploy/chart/README.md#more-than-one-replica); the APIs keep answering). A change of `config` restarts the pod by
-itself. The client secret of the provider is read once at startup and is not watched: after rotating it run
+itself. [What was seen during an update, and the way back](docs/limits.md#updating-varco). The client secret of the provider is read once at startup and is not watched: after rotating it run
 `kubectl -n varco rollout restart deployment/varco`. Restart the `port-forward` after a restart.
 
 Varco keeps **one SQLite file** on the volume (`/var/lib/varco/varco.db`, claim `varco`): panel sessions and the
