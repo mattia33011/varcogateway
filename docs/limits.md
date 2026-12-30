@@ -198,8 +198,8 @@ with agentgateway 1.8.1, over 16 changes in two runs (prefix, host, both) with a
 the old address answered 200 until it was removed, and the new one 404 then 200; in 1 change out of 16 the new
 address answered 401 for about 30 ms before its first 200 (the route is in effect a moment before its policy,
 and the host refuses what has no policy), and never after. The old address can do the same as it goes: once, in about 30 runs of
-8 changes in CI, one request with a valid Key was answered 401 instead of 404, 5 ms before the first 404. Several proxy replicas and a change of
-Gateway on a real cluster were not tried. The protocol belongs to the host in the configuration, so an API that
+8 changes in CI, one request with a valid Key was answered 401 instead of 404, 5 ms before the first 404. With 3 proxies
+the same tests pass. A change of Gateway is not in them. The protocol belongs to the host in the configuration, so an API that
 moves between an HTTP and an HTTPS host is a change of host like any other, with two versions.
 
 ## Policies of others
@@ -215,7 +215,7 @@ timeouts, a rate limit and a policy on one named rule of the route never let a r
 so they are not conflicts. A policy more recent than the one of Varco, on the same field, loses and is ignored.
 A selector of Gateways by labels is treated as a conflict even when the labels do not match, because Varco does
 not see the labels of the Gateway. Not tried: a working `extProc` or `extAuth` server (a `PreRouting` one is
-assumed to conflict), several proxy replicas. Window: a policy of others created while an API is
+assumed to conflict). Window: a policy of others created while an API is
 deployed can let a request without a Key through until the route is taken away. A watch of its own for these
 policies takes the route away without waiting for the reconciliation of the API. Measured over 30 runs in two series (10 and 20 runs; 12,481 requests without a Key every 5 ms; `Override` on the
 Gateway with `Permissive`, one API, an idle k3d): 4 requests got a 200, in 2 runs of 30, each time 2
@@ -341,7 +341,7 @@ without a Key all 401, 1,457 and 1,952 with a Key all 200, no 5xx; a revoked Key
 speaks plain HTTP 503 `upstream connection failed` (so TLS is attempted); a name that does not resolve 503
 `dns resolution failed`, with the API ready; withdraw and delete leave no backend. TLS to a real HTTPS host
 was tried once by hand (200); not in the automated test, which needs no internet. Not tried:
-several proxy replicas, a host that is slow or resets connections.
+a host that is slow or resets connections.
 
 ## HTTPS
 
@@ -357,12 +357,11 @@ Gateway makes no handshake then). A request without a Key was sent every 50 ms t
 requests, all 401 (11 and 14 got no answer while there was no certificate), none let in. With the Secret fixed the APIs
 were `Ready` again after 3 to 12 seconds, with no deploy (the generation and the deploy request of the Api
 unchanged). The numbers depend on the interval and on where the checks fall in it: with the default of 60
-seconds expect up to about a minute. Not tried: several proxy
-replicas, a wildcard certificate, ports other than 443, HTTP/2, a certificate rotated while many requests
+seconds expect up to about a minute. Not tried: a wildcard certificate, ports other than 443, HTTP/2, a certificate rotated while many requests
 are made, cert-manager itself, a real public authority. A change in the configuration that
 moves a host from HTTP to HTTPS, or to another Secret, is written to the `ListenerSet` in place (the route, the
 policy and the reservation stay); the in-place move of a host with deployed APIs was proved in the unit tests,
-not on a cluster. One replica only.
+not on a cluster.
 
 ## Envoy Gateway
 
@@ -424,6 +423,14 @@ k3d with Envoy Gateway 1.10.1 (`IMPLEMENTATION=envoy-gateway dev/cluster/e2e.sh`
 
 ## What was checked
 
+Before a release the cluster tests run with each Gateway, with 1 and with 3 proxies, on the oldest and on the newest Kubernetes that
+both Gateways support: 1.34 and 1.37 for [Envoy Gateway 1.10](https://gateway.envoyproxy.io/news/releases/matrix/) (1.34 to 1.37)
+and [agentgateway 1.8](https://agentgateway.dev/docs/kubernetes/latest/reference/versions/) (1.32 to 1.37). On pull requests they run on 1.35
+with one proxy. 1.36 was not tried. The probe of Varco reaches one of the proxies, not each of them.
+
+k3s 1.37 installs a Gateway API of its own a moment after it starts (1.7.0 in v1.37.4), and refuses the one you install or takes its
+place. The tests turn it off with `--disable=gateway-api-crd`, and use 1.6.1, which is what Envoy Gateway 1.10 declares.
+
 What was checked, and what was not: see [Install on k3d](install-k3d.md). Not tried: a production OIDC
-provider (only Dex), Gateway implementations other than agentgateway and Envoy Gateway, other Kubernetes versions,
+provider (only Dex), Gateway implementations other than agentgateway and Envoy Gateway,
 several Gateways, HTTPS beyond what the list above says.

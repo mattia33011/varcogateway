@@ -6,7 +6,7 @@ the namespace of the release.
 
 Prerequisites, which the chart does not install:
 
-- Kubernetes 1.30 or later (tried on 1.35).
+- Kubernetes 1.30 or later (tried on 1.34, 1.35 and 1.37).
 - Gateway API 1.5 or later, standard channel (it has `ListenerSet`).
 - agentgateway, for the driver `agentgateway`, or Envoy Gateway, for the driver
   `envoy-gateway` (protected APIs). The driver `core` does without them, but the

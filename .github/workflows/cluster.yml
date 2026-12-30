@@ -115,7 +115,7 @@ jobs:
     strategy:
       fail-fast: false
       # Room for the pull requests while every combination runs.
-      max-parallel: 14
+      max-parallel: 10
       matrix:
         part:
           - keys
