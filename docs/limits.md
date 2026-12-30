@@ -341,7 +341,7 @@ k3d with Envoy Gateway 1.10.1 (`IMPLEMENTATION=envoy-gateway dev/cluster/e2e.sh`
   asks for a Key all the same, except on a connection left from before one of the changes above.
 - **A certificate that is expired is not served at all**: a client that does not verify cannot connect either.
 - **Replicas of the proxy** are counted only with `proxyNamespace` ([why](#counting-the-replicas-of-the-proxy)).
-- **No recording of calls** in the panel.
+- **Recorded calls** show less than on agentgateway: [what differs](#recorded-calls).
 - **The traffic** has the figures of agentgateway, with some gaps. Read through Prometheus on k3d and compared with requests that
   were counted, each figure came within 15% of what was sent, also after a change of path, when the route has its second name:
   - The 429 of a limit that each replica counts have no number, and are not among the requests either: Envoy has one

@@ -164,14 +164,19 @@ headers and the body of the request and of the response. Nothing is recorded unt
 From then on every call to that API shows a second or two after it is made. The recording stops by itself after 15 minutes, or
 with **Stop**.
 
-- The last 200 calls are kept, in the memory of Varco only: they go with the next recording, or when Varco restarts.
+- The last 200 calls are kept, in the memory of the recorder of Varco only: they go with the next recording, or when it restarts.
 - Only who may change the API sees them, the same people who can send a test request. The history says who recorded.
 - Keys, cookies, `Authorization` and other headers and parameters whose name says that they are secret are hidden.
   **Bodies are shown as they are**: they may hold personal data.
 - The first 16 KB of each body are kept. What is not text shows as its size.
 
-It works on Gateways of agentgateway, not of Envoy Gateway, and needs `recording.enabled` in the
-[values of the chart](../deploy/chart/README.md#recording-of-calls). It does not need Prometheus.
+- A recording that ends before its time says why.
+
+On Envoy Gateway the Consumer and the path that the Backend received are not known. Of a call refused with 401 only the
+method, the path and the answer are shown.
+
+It needs `recording.enabled` in the [values of the chart](../deploy/chart/README.md#recording-of-calls), and does not need
+Prometheus. [The limits in detail](limits.md#recorded-calls).
 
 ## Consumers and Keys
 

@@ -56,6 +56,10 @@ _Avoid_: plugin, adattatore
 Il servizio di Varco che dice a un Gateway se una Chiave è valida, per le implementazioni che non sanno farlo da sole. È separato dal pannello, e se non risponde le API Protette di quei Gateway rifiutano tutto. Tiene anche l'Ultimo uso delle Chiavi: solo per questo può stare accanto a un Gateway che le controlla da sé, le cui API non ne dipendono. Nell'interfaccia: verifier.
 _Avoid_: autenticatore, proxy (il traffico non lo attraversa)
 
+**Registratore**:
+Il servizio di Varco a cui i Gateway mandano la copia delle Chiamate durante una Registrazione. Nasconde i segreti, tiene le Chiamate in memoria e le dà a ogni replica del pannello. C'è solo se la funzione è accesa, e nessuna API ne dipende. Nell'interfaccia: recorder.
+_Avoid_: collettore, proxy (il traffico non lo attraversa)
+
 **Policy altrui**:
 Una risorsa dell'implementazione, non di Varco, che può prevalere sulla protezione di un'API. Varco non la modifica mai: toglie la propria rotta e mette l'API in Errore finché esiste. Prevale solo se può far passare una richiesta senza Chiave (autenticazione con chiave che non rifiuta, o riscrittura dell'intestazione prima della policy di Varco); le altre autenticazioni, la risposta diretta e le policy su una regola con nome non contano.
 _Avoid_: rivale (è il nome nel codice del driver)
@@ -72,7 +76,7 @@ Il certificato con cui un host HTTPS è servito, in un `Secret` nel namespace di
 _Avoid_: TLS dell'API (il certificato è dell'host, non della singola API)
 
 **Autorità interna**:
-Quella con cui Varco fa i certificati dei propri servizi chiamati dai Gateway, per ora il Verificatore, così che le Chiavi non viaggino in chiaro nel cluster. Li rinnova da sola; l'Operatore può dare un certificato suo al suo posto. Chi chiama un'API non la incontra mai: non ha a che fare con il Certificato dell'host. Nell'interfaccia: internal authority.
+Quella con cui Varco fa i certificati dei propri servizi chiamati dai Gateway, il Verificatore e il Registratore, così che le Chiavi e le copie delle Chiamate non viaggino in chiaro nel cluster. Li rinnova da sola; per il Verificatore l'Operatore può dare un certificato suo al suo posto. Chi chiama un'API non la incontra mai: non ha a che fare con il Certificato dell'host. Nell'interfaccia: internal authority.
 _Avoid_: CA (da sola non dice di chi), certificato di Varco (non è quello del pannello né quello di un host)
 
 **API Protetta**:
