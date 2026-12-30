@@ -95,13 +95,18 @@ func (s *Shared) lock(ctx context.Context, number int64) (func(), error) {
 	}
 	// Not of the request: a person who leaves must not open the lock while the write
 	// that it protects is on its way.
-	tx, err := conn.BeginTx(context.WithoutCancel(ctx), nil)
+	held, end := context.WithCancel(context.WithoutCancel(ctx))
+	tx, err := conn.BeginTx(held, nil)
 	if err != nil {
+		end()
 		_ = conn.Close()
 		return nil, err
 	}
 	release := func() {
-		// Nothing was written: it only ends the transaction.
+		// Nothing was written: it only ends the transaction. A server that no longer
+		// answers does not keep the next change waiting.
+		defer time.AfterFunc(queryTimeout, end).Stop()
+		defer end()
 		_ = tx.Rollback()
 		_ = conn.Close()
 	}
