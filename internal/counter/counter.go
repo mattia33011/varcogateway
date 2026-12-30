@@ -15,7 +15,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -55,8 +57,23 @@ type Options struct {
 	Address, Username string
 	// Password is read at each connection, so that it can change; nil for none.
 	Password func() (string, error)
-	// TLS is nil for a store that is asked in the clear.
-	TLS *tls.Config
+	// TLS is asked at each connection, so that the authority can change too; nil for a
+	// store that is asked in the clear.
+	TLS func() (*tls.Config, error)
+}
+
+// dial opens a connection. An authority that cannot be read is a store that does not
+// answer, and nothing more.
+func (o Options) dial(ctx context.Context, network, address string) (net.Conn, error) {
+	d := &net.Dialer{Timeout: patience}
+	if o.TLS == nil {
+		return d.DialContext(ctx, network, address)
+	}
+	config, err := o.TLS()
+	if err != nil {
+		return nil, err
+	}
+	return (&tls.Dialer{NetDialer: d, Config: config}).DialContext(ctx, network, address)
 }
 
 func (o Options) credentials(context.Context) (username, password string, err error) {
@@ -76,10 +93,21 @@ type Counter struct {
 	again atomic.Int64
 }
 
+// inner takes what the library says on its own, at every connection that fails: it is
+// said once by the Counter.
+type inner struct{ logger *slog.Logger }
+
+func (i inner) Printf(ctx context.Context, format string, v ...any) {
+	i.logger.DebugContext(ctx, "the client of the store", "said", fmt.Sprintf(format, v...))
+}
+
+var quieten sync.Once // the library has one logger
+
 // New returns a Counter. It does not wait for the store.
 func New(logger *slog.Logger, o Options) *Counter {
+	quieten.Do(func() { redis.SetLogger(inner{logger}) })
 	return &Counter{logger: logger, now: time.Now, client: redis.NewClient(&redis.Options{
-		Addr: o.Address, CredentialsProviderContext: o.credentials, TLSConfig: o.TLS,
+		Addr: o.Address, CredentialsProviderContext: o.credentials, Dialer: o.dial,
 		DialTimeout: patience, ReadTimeout: patience, WriteTimeout: patience, PoolTimeout: patience,
 		ContextTimeoutEnabled: true,
 		// A request that was counted and got no answer must not be counted again.

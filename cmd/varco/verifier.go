@@ -77,15 +77,11 @@ type storeOptions struct {
 	tls                  bool
 }
 
-// counter returns what counts in the store, nil without one. That the store does not
-// answer is no reason not to start: the APIs go on without it.
-func (o storeOptions) counter(logger *slog.Logger) (*counter.Counter, error) {
+// counter returns what counts in the store, nil without one. Nothing that is wrong
+// with the store keeps the verifier from starting: the Keys do not depend on it.
+func (o storeOptions) counter(logger *slog.Logger) *counter.Counter {
 	if o.address == "" {
-		return nil, nil
-	}
-	host, _, err := net.SplitHostPort(o.address)
-	if err != nil {
-		return nil, fmt.Errorf("the address of the store: %w", err)
+		return nil
 	}
 	options := counter.Options{Address: o.address, Username: o.username}
 	if o.passwordFile != "" {
@@ -95,26 +91,34 @@ func (o storeOptions) counter(logger *slog.Logger) (*counter.Counter, error) {
 		}
 	}
 	if o.tls {
-		options.TLS = &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
-		if o.caFile != "" {
-			text, err := os.ReadFile(o.caFile)
-			if err != nil {
-				return nil, fmt.Errorf("the authority of the store: %w", err)
-			}
-			options.TLS.RootCAs = x509.NewCertPool()
-			if !options.TLS.RootCAs.AppendCertsFromPEM(text) {
-				return nil, errors.New("the authority of the store: no certificate in " + o.caFile)
-			}
-		}
+		options.TLS = o.trust
 	}
-	return counter.New(logger, options), nil
+	return counter.New(logger, options)
+}
+
+// trust is how the certificate of the store is checked.
+func (o storeOptions) trust() (*tls.Config, error) {
+	host, _, err := net.SplitHostPort(o.address)
+	if err != nil {
+		return nil, fmt.Errorf("the address of the store: %w", err)
+	}
+	trusted := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	if o.caFile == "" {
+		return trusted, nil
+	}
+	text, err := os.ReadFile(o.caFile)
+	if err != nil {
+		return nil, fmt.Errorf("the authority of the store: %w", err)
+	}
+	trusted.RootCAs = x509.NewCertPool()
+	if !trusted.RootCAs.AppendCertsFromPEM(text) {
+		return nil, errors.New("the authority of the store: no certificate in " + o.caFile)
+	}
+	return trusted, nil
 }
 
 func verify(ctx context.Context, logger *slog.Logger, o verifierOptions) error {
-	count, err := o.store.counter(logger)
-	if err != nil {
-		return err
-	}
+	count := o.store.counter(logger)
 	if count != nil {
 		defer func() { _ = count.Close() }()
 	}
