@@ -429,6 +429,11 @@ func (e *e2e) settled() []string {
 		}
 		return true, ""
 	})
+	// Before its first check of the Gateway, Varco refuses a deploy.
+	e.eventually("the Gateway to be available", func() (bool, string) {
+		res := e.i.request("GET", "http://"+e.i.address+"/api/v1/gateways", "")
+		return res.status == http.StatusOK && strings.Contains(res.body, `"available":true`), fmt.Sprintf("%d %.200s", res.status, res.body)
+	})
 	return e.inventory()
 }
 
