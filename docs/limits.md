@@ -425,7 +425,7 @@ k3d with Envoy Gateway 1.10.1 (`IMPLEMENTATION=envoy-gateway dev/cluster/e2e.sh`
 
 Before a release the cluster tests run with each Gateway, with 1 and with 3 proxies, on the oldest and on the newest Kubernetes that
 both Gateways support: 1.34 and 1.37 for [Envoy Gateway 1.10](https://gateway.envoyproxy.io/news/releases/matrix/) (1.34 to 1.37)
-and [agentgateway 1.8](https://agentgateway.dev/docs/kubernetes/latest/reference/versions/) (1.32 to 1.37). On pull requests they run on 1.35
+and [agentgateway 1.8](https://agentgateway.dev/docs/kubernetes/latest/release-notes/versions/) (1.32 to 1.37). On pull requests they run on 1.35
 with one proxy. 1.36 was not tried. The probe of Varco reaches one of the proxies, not each of them.
 
 k3s 1.37 installs a Gateway API of its own a moment after it starts (1.7.0 in v1.37.4), and refuses the one you install or takes its
