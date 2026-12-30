@@ -54,7 +54,7 @@ func TestTheDashboardAsksForMetricsThatExist(t *testing.T) {
 	for d := range descriptions {
 		exposed[metricName.FindString(d.String())] = true
 	}
-	reasons := append([]string{traffic.Answered, traffic.RefusedKey, traffic.RefusedRateLimit}, traffic.NotReached...)
+	reasons := slices.Concat([]string{traffic.Answered, traffic.RefusedRateLimit}, traffic.RefusedKey, traffic.NotReached)
 	labels := []string{"namespace", "api", "state", traffic.RouteLabel, traffic.ReasonLabel, traffic.StatusLabel}
 
 	check := func(where, query string) {

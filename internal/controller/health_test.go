@@ -4,6 +4,7 @@
 package controller_test
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -194,6 +195,17 @@ func TestAKeyExpires(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(got, []string{hash("a"), hash("b")}) {
 		t.Fatalf("hashes = %v", got)
+	}
+	// The end goes with the hash, for when Varco is not there.
+	ends := func(name string) string {
+		var e struct{ Metadata map[string]string }
+		if err := json.Unmarshal([]byte(f.keysData("orders")[name]), &e); err != nil {
+			t.Fatal(err)
+		}
+		return e.Metadata["expiresAt"]
+	}
+	if ends("long") != "" || ends("short") != c.now().Add(time.Hour).UTC().Format(time.RFC3339) {
+		t.Errorf("expiries = %q, %q", ends("long"), ends("short"))
 	}
 	// It is looked at again when it ends, not before.
 	if res := f.keyRound("short"); f.keyState("short") != v1alpha1.KeyStateActive || res.RequeueAfter != time.Hour {

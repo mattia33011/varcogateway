@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -245,6 +246,35 @@ func Run(t *testing.T, d driver.Driver, rivals ...Rival) {
 		// With no Access it refuses everything: it still has resources.
 		if none, err := d.Generate(api(v1alpha1.ProtectionProtected, nil)); err != nil || len(none.Resources) == 0 {
 			t.Errorf("a protected API without Keys = %+v, %v", none, err)
+		}
+	})
+
+	t.Run("the expiry of a Key goes with it", func(t *testing.T) {
+		if !c.ProtectedAPIs {
+			t.Skip("no protected APIs")
+		}
+		end := time.Date(2030, 1, 2, 4, 4, 5, 0, time.FixedZone("CET", 3600))
+		keys := Keys()
+		keys[0].ExpiresAt = &end
+		with, err1 := d.Generate(api(v1alpha1.ProtectionProtected, keys))
+		without, err2 := d.Generate(api(v1alpha1.ProtectionProtected, Keys()))
+		if err1 != nil || err2 != nil || len(with.Resources) != len(without.Resources) {
+			t.Fatalf("with = %+v, %v; without = %+v, %v", with, err1, without, err2)
+		}
+		// Only what holds the Keys changes: a new Key must not touch the policies.
+		changed := 0
+		for i := range with.Resources {
+			if equality.Semantic.DeepEqual(with.Resources[i], without.Resources[i]) {
+				continue
+			}
+			changed++
+			text, _ := json.Marshal(with.Resources[i].Object)
+			if strings.Count(string(text), "2030-01-02T03:04:05Z") != 1 {
+				t.Errorf("the expiry is not in %s", text)
+			}
+		}
+		if changed != 1 {
+			t.Errorf("%d resources depend on the expiry, want 1", changed)
 		}
 	})
 

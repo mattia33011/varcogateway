@@ -20,9 +20,19 @@ cookie (`HttpOnly`, `SameSite=Lax`, 8 hours, no refresh token).
 Keys are shown once, at creation. Varco keeps only a hash, in the cluster, and the Gateway checks it; the
 panel and the log never show a Key.
 
-A Key may expire. The Gateway knows no expiry: Varco takes the hash of an expired Key away from it, as for a
-revoked one. So **an expiry is not enforced while Varco is not running**, and is once it runs again. It
-takes effect in the time of a revocation, some seconds after the moment. `config.keys.maxLifetimeDays` is a rule of the panel:
+A Key may expire. Varco writes the date beside the hash, and what checks the Key refuses it from that moment, **also
+while Varco is not running**: on agentgateway a policy of its own on the route, `<route>-expiry`, on Envoy Gateway the
+verifier. A date that cannot be read refuses the Key. Varco then takes the hash away, as for a revoked one. Until it has,
+agentgateway answers 403 `authorization failed` and not 401. Measured on k3d with Varco stopped (`TestKeysExpireWithoutVarco`):
+the Key was refused within 0.2 seconds of its expiry, and no other Key was disturbed. What is left:
+
+- **An expiry added or brought forward with `kubectl` while Varco is not running** reaches no Gateway until it runs again:
+  it is Varco that writes the date where the Gateway reads it. A revocation waits for Varco too.
+- The clock is that of the node of the proxy, or of the verifier. A WebSocket or a response that is open stays so past the expiry.
+- On agentgateway, a policy of others on the Gateway that sets `authorization` with `inheritance: Override` turns the rule
+  off (tried): an expired Key is then let in until Varco takes it away. A Key is still needed.
+
+`config.keys.maxLifetimeDays` is a rule of the panel:
 a Key made with `kubectl` can have any expiry, or none. The Kubernetes API refuses to postpone or remove the
 expiry of a Key, whoever asks.
 

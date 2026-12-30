@@ -14,6 +14,7 @@ package driver
 
 import (
 	"errors"
+	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -165,6 +166,10 @@ type Key struct {
 	Consumer string
 	// Hash is "sha256:" followed by the hex digest of the value.
 	Hash string
+	// ExpiresAt is when the Key stops being valid, nil if it never does. What
+	// checks the Keys refuses it from then on by itself, also with Varco stopped:
+	// Varco takes the Key away too, but only while it runs.
+	ExpiresAt *time.Time
 }
 
 // ExternalBackend is a host outside the cluster.

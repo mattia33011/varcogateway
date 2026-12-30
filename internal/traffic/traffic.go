@@ -169,7 +169,7 @@ func (r *Reader) Read(ctx context.Context, t Target, p Period) (Traffic, error) 
 	for _, s := range totals {
 		n := s.last()
 		switch reason := s.Metric[m.ReasonLabel]; {
-		case reason == m.RefusedKey:
+		case slices.Contains(m.RefusedKey, reason):
 			out.RefusedNoKey += n
 			continue
 		case reason == m.RefusedRateLimit:
@@ -201,7 +201,7 @@ func points(found []series, m *driver.TrafficMetrics, end time.Time, p Period) [
 	}
 	for _, s := range found {
 		reason := s.Metric[m.ReasonLabel]
-		if reason == m.RefusedKey {
+		if slices.Contains(m.RefusedKey, reason) {
 			continue
 		}
 		for _, v := range s.Values {

@@ -48,6 +48,7 @@ kubectl --context C -n N get api NAME -o json | jq '.status.conditions[]? | sele
 | Answer | Look at |
 |---|---|
 | 401 | The Key is missing, unknown, expired or revoked; or its Consumer is not in `spec.access` of this API; or the Key is not `active` yet. |
+| 403 `authorization failed` | On agentgateway: the Key has expired, and Varco has not taken it away yet (it takes seconds) or is not running. |
 | 404 | The API is not deployed, or the host or path does not match `spec.deployed.address`. |
 | 429 | The rate limit is spent. |
 | 503 | The Backend: the Service has no such port, or no Pod is ready. |

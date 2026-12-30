@@ -305,7 +305,7 @@ func TestChangingProtectionInPlace(t *testing.T) {
 	f.grant("orders", "shop")
 	f.mustReconcile("orders")
 
-	// Public to protected: the Keys, then the policy that cites them.
+	// Public to protected: the Keys, then the policy that cites them, then the expiry.
 	var writes []string
 	f.use(interceptor.NewClient(kube, interceptor.Funcs{
 		Create: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.CreateOption) error {
@@ -321,7 +321,7 @@ func TestChangingProtectionInPlace(t *testing.T) {
 	a.Spec.Deployed.Protection = v1alpha1.ProtectionProtected
 	f.update(a)
 	a = f.mustReconcile("orders")
-	if want := []string{"create ConfigMap", "update AgentgatewayPolicy"}; !slices.Equal(writes, want) {
+	if want := []string{"create ConfigMap", "update AgentgatewayPolicy", "create AgentgatewayPolicy"}; !slices.Equal(writes, want) {
 		t.Errorf("writes = %v, want %v", writes, want)
 	}
 	// The policy changed and agentgateway has not said anything about it yet.
