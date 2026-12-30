@@ -101,15 +101,15 @@ jobs:
             run: TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS|TestKeysExpireWithoutVarco|TestTheLastUseOfAKey
           - part: envoy-encryption
             implementation: envoy-gateway
-            run: TestTheKeysAreEncryptedOnEnvoyGateway|TestABadCertificateOnEnvoyGateway
+            run: TestTheKeysAreEncryptedOnEnvoyGateway|TestABadCertificateOnEnvoyGateway|TestTheTrafficOfAnAPIOnAGateway
           - part: shared-limit
             implementation: agentgateway
-            run: TestALimitIsSharedByTheReplicas
+            run: TestALimitIsSharedByTheReplicas|TestTheTrafficOfAnAPIOnAGateway
             store: 1
             replicas: 3
           - part: envoy-shared-limit
             implementation: envoy-gateway
-            run: TestALimitIsSharedByTheReplicas
+            run: TestALimitIsSharedByTheReplicas|TestTheTrafficOfAnAPIOnAGateway
             store: 1
             replicas: 3
     steps:
