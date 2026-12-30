@@ -116,6 +116,10 @@ APIs that a Developer sees is kept for `config.permissions.listCacheSeconds`.
 | `verifier.tlsPort` | `9443` | The port the Gateways ask on, over TLS, and that of the Service `<name>-verifier`. |
 | `verifier.port` | `9090` | The port of its health checks. It also answers the policies made by `0.6.0-rc.1`, until they are replaced. |
 | `verifier.certificateSecret` | none | A Secret of yours with [its certificate](#the-certificate-of-the-verifier). Empty, Varco makes one and renews it. |
+| `verifier.store.address` | none | `host:port` of a [store](#a-store-for-the-rate-limits) to count the rate limits in, for all the proxy replicas together. An address installs the verifier whatever the driver. |
+| `verifier.store.username`, `verifier.store.passwordSecret` | none | The user, and the `name` and `key` (`password`) of a Secret of yours. |
+| `verifier.store.tls` | `true` | Turn it off only for a store reached over a network you trust. |
+| `verifier.store.caSecret` | none | The `name` and `key` (`ca.crt`) of a Secret with the authority of its certificate. Empty: those of the system. |
 | `verifier.resources` | requests 25m CPU, 32Mi | No limits by default. |
 | `grafana.dashboard.enabled` | `false` | The dashboard in a ConfigMap, for the sidecar of Grafana. |
 | `grafana.dashboard.labels` | `grafana_dashboard: "1"` | The labels that the sidecar looks for. |
@@ -217,6 +221,29 @@ key is valid.
 verifier the name of the key of a request, never its value, and the panel shows the last day each key was used
 ([what it says](../../docs/limits.md#keys)). The APIs do not depend on it: with no pod ready, or one that does not answer
 within 250 ms, a request goes on.
+
+### A store for the rate limits
+
+Each proxy replica counts a rate limit on its own. With a store that speaks the protocol of Redis, the verifier counts the
+requests of an API for all the replicas together, and **the limit is a total**. Every API with a limit uses it, with every
+driver; an API without a limit does not. The store is yours: the chart installs none.
+
+```yaml
+verifier:
+  store:
+    address: valkey.databases.svc:6379
+    passwordSecret: {name: varco-store}        # key: password
+    caSecret: {name: varco-store, key: ca.crt} # when no public authority signs its certificate
+```
+
+- Suggested: [Valkey](https://valkey.io/docs/), the one Varco is tested with. Only commands that
+  [Redis](https://redis.io/docs/latest/) and [Dragonfly](https://www.dragonflydb.io/docs) have too are used; those two were not tried.
+- **When the store does not answer, requests pass**, each replica counts on its own again, and the panel says that the total
+  is not guaranteed. Nothing has to be kept on disk: a store that restarts counts from zero.
+- If you have NetworkPolicies, let the verifier reach the store, and the panel reach `verifier.port` of the verifier.
+- A pod that can reach the verifier can use up the count of an API, not open it.
+
+[What a total means](../../docs/limits.md#rate-limit).
 
 ### The certificate of the verifier
 
