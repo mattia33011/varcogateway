@@ -2,7 +2,7 @@
 
 Su Envoy Gateway la Chiave di chi chiama arriva al Verificatore a ogni richiesta ([ADR 0007](0007-verificatore-per-envoy-gateway.md)). Viaggiava in chiaro nel cluster: ora sempre in TLS, senza un'opzione per spegnerlo. Varco ha un'**autorità interna** e con quella fa il certificato del Verificatore. L'Operatore può invece indicare un `Secret` suo, per esempio di cert-manager con una CA interna.
 
-Tutto sta nel nucleo e usa solo risorse standard: due `Secret`, un `ConfigMap` con le autorità e una `BackendTLSPolicy` della Gateway API. Un driver dice soltanto a quale servizio di Varco manda le Chiavi (`Capabilities.Service`). La stessa autorità può fare i certificati di altri servizi di Varco, per esempio quello che riceverà le registrazioni.
+Tutto sta nel nucleo e usa solo risorse standard: due `Secret`, un `ConfigMap` con le autorità e una `BackendTLSPolicy` della Gateway API. Un driver dice soltanto a quale servizio di Varco manda le Chiavi (`Capabilities.Service`). La stessa autorità fa anche il certificato del Registratore, e quello con cui il pannello gli si presenta ([ADR 0005](0005-registrazione-delle-chiamate-su-richiesta.md)).
 
 Non è il Certificato dell'host. Quello resta dell'Operatore (per esempio Let's Encrypt), e Varco non lo fa, non lo legge e non lo cambia. Un'autorità pubblica non firmerebbe comunque un nome interno al cluster.
 

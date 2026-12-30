@@ -1,0 +1,182 @@
+{{- if .Values.recording.enabled }}
+{{- $name := include "varco.recorderName" . -}}
+{{- $policies := include "varco.recordingPolicies" . | fromJsonArray -}}
+{{- /*
+The recorder (varco recorder): while a person records an API, the Gateways send it a
+copy of its calls, and every replica of the panel reads them from there. The calls are
+in its memory alone. One replica: a second would have calls that the first does not.
+The APIs do not depend on it.
+*/ -}}
+{{- $ports := list (int .Values.recording.port) (int .Values.recording.panelPort) (int .Values.recording.healthPort) }}
+{{- if lt (len ($ports | uniq)) 3 }}
+{{- fail "recording.port, recording.panelPort and recording.healthPort must differ" }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "varco.recorderLabels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "varco.recorderLabels" . | nindent 4 }}
+rules:
+  # Its certificate, and no other Secret.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list, watch]
+    resourceNames: [{{ include "varco.recorderCertificate" . | quote }}]
+{{- if $policies }}
+  # If Varco is gone while something is recorded, it takes the recorded routes out of
+  # the policies that stay on the Gateways of Envoy Gateway.
+  - apiGroups: [gateway.envoyproxy.io]
+    resources: [envoyextensionpolicies]
+    verbs: [get, update]
+    resourceNames: {{ $policies | toJson }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "varco.recorderLabels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "varco.recorderLabels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  # Envoy Gateway takes the copies out of the listeners when the Service has no address,
+  # and a listener that changes closes the open connections. Nothing waits for the
+  # recorder, so one that is not ready does no harm.
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "varco.recorderSelectorLabels" . | nindent 4 }}
+  ports:
+    # The Gateways send here, over TLS. Varco knows the port by this name.
+    - name: https
+      port: {{ .Values.recording.port }}
+      targetPort: https
+    # The panel asks here, with a certificate of its own.
+    - name: panel
+      port: {{ .Values.recording.panelPort }}
+      targetPort: panel
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "varco.recorderLabels" . | nindent 4 }}
+spec:
+  replicas: 1
+  # The next is there before this one goes, so that the Service has always an address.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels:
+      {{- include "varco.recorderSelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "varco.recorderSelectorLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ $name }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      # It goes on for 10 seconds after it is told to stop.
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: recorder
+          image: "{{ .Values.image.repository }}:{{ default .Chart.AppVersion .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - recorder
+            - "-listen-tls=:{{ .Values.recording.port }}"
+            - "-listen-panel=:{{ .Values.recording.panelPort }}"
+            - "-listen=:{{ .Values.recording.healthPort }}"
+            - "-certificate={{ include "varco.recorderCertificate" . }}"
+          env:
+            # Ten recordings with everything as large as is kept are 250 MB: near the
+            # limit memory is given back sooner.
+            - name: GOMEMLIMIT
+              valueFrom:
+                resourceFieldRef: {resource: limits.memory}
+          ports:
+            - name: https
+              containerPort: {{ .Values.recording.port }}
+            - name: panel
+              containerPort: {{ .Values.recording.panelPort }}
+            - name: health
+              containerPort: {{ .Values.recording.healthPort }}
+          # One that is stuck holds back large answers on some Gateways until it is gone:
+          # it is killed soon, and with nothing to wait for. A start can take longer.
+          startupProbe:
+            httpGet: {path: /healthz, port: health}
+            periodSeconds: 1
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: {path: /healthz, port: health}
+            periodSeconds: 2
+            timeoutSeconds: 1
+            failureThreshold: 2
+            terminationGracePeriodSeconds: 1
+          # Ready only once it has read its certificate.
+          readinessProbe:
+            httpGet: {path: /readyz, port: health}
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          {{- with .Values.recording.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

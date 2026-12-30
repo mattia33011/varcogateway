@@ -9,6 +9,7 @@ package drivertest
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -105,8 +106,12 @@ func Run(t *testing.T, d driver.Driver, rivals ...Rival) {
 				if o.GetNamespace() != a.Host.Namespace || o.GetName() == "" {
 					t.Errorf("%s %q is in the namespace %q", o.GetKind(), o.GetName(), o.GetNamespace())
 				}
-				// The core adds both.
-				if len(o.GetOwnerReferences()) != 0 || len(o.GetLabels()) > 1 {
+				// The core adds both, but for the labels by which resources of Varco
+				// select routes.
+				foreign := slices.ContainsFunc(slices.Collect(maps.Keys(o.GetLabels())), func(name string) bool {
+					return !strings.HasPrefix(name, "varcogateway.dev/")
+				})
+				if len(o.GetOwnerReferences()) != 0 || foreign {
 					t.Errorf("%s %s carries owners or labels", o.GetKind(), o.GetName())
 				}
 			}

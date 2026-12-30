@@ -503,14 +503,14 @@ export interface paths {
          * The calls recorded of an API
          * @description Needs `apis.test`, as the calls hold what the callers sent. Nothing is
          *     recorded until somebody starts it. The calls are only in the memory of
-         *     Varco: the last 200, lost when it restarts.
+         *     the recorder of Varco: the last 200, lost when it restarts.
          */
         get: operations["getRecording"];
         put?: never;
         /**
          * Record the calls of a deployed API for 15 minutes
-         * @description Needs `apis.test`. The Gateway sends Varco a copy of every call to the
-         *     API until the recording ends. What was recorded before is forgotten. An
+         * @description Needs `apis.test`. The Gateway sends the recorder of Varco a copy of every
+         *     call to the API until the recording ends. What was recorded before is forgotten. An
          *     API that is not deployed answers `409 notDeployed`; `409
          *     recordingRefused` says in `detail` why it cannot start.
          */
@@ -1118,10 +1118,25 @@ export interface components {
             /**
              * @description `none` when nothing was recorded, `ended` when what is shown is of a
              *     recording that is over. `disabled` when the configuration of Varco does
-             *     not allow it, `unsupported` when the Gateway cannot.
+             *     not allow it, `unsupported` when the Gateway cannot, `unavailable` when
+             *     the recorder does not answer.
              * @enum {string}
              */
-            state: "none" | "recording" | "ended" | "disabled" | "unsupported";
+            state: "none" | "recording" | "ended" | "disabled" | "unsupported" | "unavailable";
+            /**
+             * @description While it is recorded, a large answer can stall for some seconds if the
+             *     recorder hangs, and is cut if the timeout of the API is shorter. It
+             *     depends on the Gateway.
+             */
+            canStall?: boolean;
+            /**
+             * @description Why it ended before its time, if nobody stopped it. `notEncrypted`: what
+             *     encrypts the copies was missing. `notInPlace`: what makes the Gateway send
+             *     them was removed or changed, or a policy of others is in its place.
+             *     `alone`: Varco was stopped.
+             * @enum {string}
+             */
+            endedBecause?: "notEncrypted" | "notInPlace" | "alone";
             startedBy?: string;
             /** Format: date-time */
             startedAt?: string;
@@ -1162,12 +1177,17 @@ export interface components {
             response: components["schemas"]["RecordedMessage"];
         };
         RecordedMessage: {
+            /**
+             * @description The Gateway sent no copy of it: it refused the call before. Its headers
+             *     and its body are not known.
+             */
+            unseen?: boolean;
             headers: {
                 name: string;
                 /** @description Absent when it is hidden. */
                 value?: string;
             }[];
-            /** @description In bytes, up to the 2 MB that the Gateway reads. */
+            /** @description In bytes, as far as the Gateway sends it. */
             bodySize: number;
             /** @description The first 16 KB. Absent when it is not text. */
             body?: string;
@@ -2449,6 +2469,7 @@ export interface operations {
                 };
             };
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

@@ -16,8 +16,11 @@ type Api = Schemas["Api"];
 
 function recordingOf(state: MockState, api: Api): Schemas["Recording"] {
   const found = state.recordings[api.name];
+  const canStall = state.recordingCanStall || undefined;
   if (found) {
     return {
+      canStall,
+      endedBecause: found.endedBecause,
       state: found.active ? "recording" : "ended",
       startedBy: state.me.user,
       startedAt: found.startedAt,
@@ -28,8 +31,9 @@ function recordingOf(state: MockState, api: Api): Schemas["Recording"] {
   }
   const ref = api.deployedSpec?.address?.gateway;
   return {
+    canStall,
     state:
-      ref && gatewayOf(state, ref)?.driver !== "agentgateway"
+      ref && gatewayOf(state, ref)?.driver === "core"
         ? "unsupported"
         : state.recordingEnabled
           ? "none"

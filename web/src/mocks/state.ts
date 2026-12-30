@@ -53,6 +53,8 @@ export interface MockState {
   traffic: Schemas["Traffic"]["state"];
   /** Whether calls can be recorded, where the Gateway can. */
   recordingEnabled: boolean;
+  /** Whether the Gateway sends the copies while a call passes. */
+  recordingCanStall: boolean;
   /** What was recorded, by API. */
   recordings: Record<string, MockRecording>;
   /** Newest first. */
@@ -60,6 +62,7 @@ export interface MockState {
 }
 
 export interface MockRecording {
+  endedBecause?: Schemas["Recording"]["endedBecause"];
   active: boolean;
   startedAt: string;
   endsAt: string;
@@ -621,6 +624,7 @@ export function createState(scenario: MockScenario = "editor"): MockState {
     maxPending: 10,
     traffic: "ok",
     recordingEnabled: true,
+    recordingCanStall: false,
     recordings: {},
     history: [
       // Written before a change and never closed.

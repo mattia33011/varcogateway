@@ -59,8 +59,11 @@ prometheus:
   url: http://prometheus.monitoring.svc:9090
   tokenFile: /tmp/token
 recording:
-  listenAddress: ":4318"
-  url: http://varco:4318
+  service: varco-recorder
+  port: 4318
+  panelPort: 9444
+  certificateSecret: varco-recorder-tls
+  authoritySecret: varco-ca
 permissions:
   listCacheSeconds: 0
 gatewayClasses:
@@ -194,7 +197,7 @@ func TestLoadFull(t *testing.T) {
 	}
 	if got.Keys.MaxLifetimeDays != 90 || got.Metrics.ListenAddress != ":9090" ||
 		got.Prometheus.URL != "http://prometheus.monitoring.svc:9090" || got.Prometheus.TokenFile != "/tmp/token" ||
-		!got.Recording.Enabled() || got.Recording.URL != "http://varco:4318" {
+		!got.Recording.Enabled() || got.Recording.Port != 4318 {
 		t.Errorf("explicit values not kept: %+v", got)
 	}
 	if !reflect.DeepEqual(got.BackendNamespaces, []string{"shop", "billing"}) {
@@ -286,12 +289,12 @@ gatewayClasses:
 		"negative key life":             {minimal + "keys:\n  maxLifetimeDays: -1\n", "keys.maxLifetimeDays"},
 		"metrics without a port":        {minimal + "metrics:\n  listenAddress: localhost\n", "metrics.listenAddress"},
 		"metrics with the panel":        {minimal + "metrics:\n  listenAddress: \":8080\"\n", "metrics.listenAddress"},
-		"recording with no port":        {minimal + "recording:\n  listenAddress: localhost\n  url: http://varco:4318\n", "recording.listenAddress"},
-		"recording on the panel":        {minimal + "recording:\n  listenAddress: \":8080\"\n  url: http://varco:4318\n", "recording.listenAddress"},
-		"recording on the metrics":      {minimal + "metrics:\n  listenAddress: \":9090\"\nrecording:\n  listenAddress: \":9090\"\n  url: http://varco:4318\n", "recording.listenAddress"},
-		"recording without a url":       {minimal + "recording:\n  listenAddress: \":4318\"\n", "recording.url"},
-		"recording url with path":       {minimal + "recording:\n  listenAddress: \":4318\"\n  url: http://varco:4318/logs\n", "recording.url"},
-		"recording never opened":        {minimal + "recording:\n  url: http://varco:4318\n", "recording"},
+		"recording with no port":        {minimal + "recording: {service: r, panelPort: 1, certificateSecret: a, authoritySecret: b}\n", "recording.port"},
+		"recording on one port":         {minimal + "recording: {service: r, port: 1, panelPort: 1, certificateSecret: a, authoritySecret: b}\n", "recording.panelPort"},
+		"recording with one Secret":     {minimal + "recording: {service: r, port: 1, panelPort: 2, certificateSecret: a, authoritySecret: a}\n", "recording.authoritySecret"},
+		"recording with no certificate": {minimal + "recording: {service: r, port: 1, panelPort: 2, authoritySecret: a}\n", "recording.certificateSecret"},
+		"recording at a wrong address":  {minimal + "recording: {service: r, port: 1, panelPort: 2, address: here, certificateSecret: a, authoritySecret: b}\n", "recording.address"},
+		"recording nowhere":             {minimal + "recording: {port: 1, panelPort: 2, certificateSecret: a, authoritySecret: b}\n", "recording.service"},
 		"prometheus address":            {minimal + "prometheus:\n  url: prometheus:9090\n", "prometheus.url"},
 		"token without address":         {minimal + "prometheus:\n  tokenFile: /tmp/token\n", "prometheus.url"},
 		"prometheus CA":                 {minimal + "prometheus:\n  url: https://p.example.com\n  caBundle: nothing\n", "prometheus.caBundle"},

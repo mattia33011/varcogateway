@@ -86,12 +86,27 @@ echo "== recording of calls"
 for r in minimal storage full; do
   ! grep -v '^ *#' "$OUT/$r.yaml" | sed '/kind: CustomResourceDefinition/,/^---$/d' | grep -q 'recording' || fail "$r: a recording that nobody asked for"
 done
-grep -q '^  name: varco-recording$' "$OUT/recording.yaml" || fail "recording: no Service"
-grep -q '^      url: http://varco-recording.apim.svc.cluster.local:4318$' "$OUT/recording.yaml" || fail "recording: Varco does not know the address of the Service"
+render -f "$CI/recording.yaml" --show-only templates/recorder.yaml >"$OUT/recorder.txt"
+[[ $(grep -c '^kind: ' "$OUT/recorder.txt") -eq 5 ]] || fail "recording: not the five resources of the recorder"
+grep -q '^      service: varco-recorder$' "$OUT/recording.yaml" && grep -q '^      certificateSecret: varco-recorder-tls$' "$OUT/recording.yaml" &&
+  grep -q '^      authoritySecret: varco-authority$' "$OUT/recording.yaml" || fail "recording: Varco does not know the recorder"
+# The recorder reads its certificate, and nothing else where no Gateway is of Envoy Gateway.
+[[ $(grep -c 'verbs:' "$OUT/recorder.txt") -eq 1 ]] && grep -q 'verbs: \[get, list, watch\]' "$OUT/recorder.txt" &&
+  grep -q 'resourceNames: \["varco-recorder-tls"\]' "$OUT/recorder.txt" || fail "recording: the recorder may do more than read its certificate"
+grep -q 'readOnlyRootFilesystem: true' "$OUT/recorder.txt" && ! grep -Eq 'volumeMounts|emptyDir' "$OUT/recorder.txt" || fail "recording: the recorder has where to write"
+! grep -q 'app.kubernetes.io/name: varco$' "$OUT/recorder.txt" || fail "recording: the Service of the panel selects the recorder"
+! grep -Eq 'backendtlspolicies|envoyextensionpolicies' "$OUT/recording.yaml" || fail "recording: permissions that only Envoy Gateway needs"
 # The only writes outside the release namespace: one policy per Gateway, by name.
 writes=$(awk -v RS='---' '/kind: Role\n/ && /app.kubernetes.io\/name: varco/ && !/namespace: apim\n/' "$OUT/recording.yaml" | grep -E 'verbs: \[.*(create|update|patch|delete)' | sort -u | tr -s ' ')
 [[ $writes == $' verbs: [create]\n verbs: [get, update, delete]' ]] || fail "recording: other writes outside the release namespace: $writes"
 grep -q '^      - varco-recording-apim-public$' "$OUT/recording.yaml" || fail "recording: the policy is not named"
+# With Envoy Gateway: in the namespace of the Gateway Varco only lists the policies.
+render -f "$CI/envoy-gateway.yaml" --set recording.enabled=true >"$OUT/both.txt"
+extensions() { awk -v RS='  - apiGroups' '/resources: \[envoyextensionpolicies\]/' <<<"$1" | grep -Eo '(verbs|resourceNames): \[.*\]' | sort | tr '\n' ' '; }
+[[ $(extensions "$(awk -v RS='---' '/kind: Role\n/ && /namespace: edge\n/' "$OUT/both.txt")") == 'verbs: [list] ' ]] || fail "recording: other permissions in the namespace of a Gateway of Envoy Gateway"
+[[ $(extensions "$(render -f "$CI/envoy-gateway.yaml" --set recording.enabled=true --show-only templates/recorder.yaml)") == 'resourceNames: ["varco-recording-edge.public"] verbs: [get, update] ' ]] ||
+  fail "recording: the recorder may write other policies"
+! grep -q '^      - varco-recording-apim-public$' "$OUT/both.txt" && grep -q '^      - varco-recording-apim-internal$' "$OUT/both.txt" || fail "recording: a policy of agentgateway on a Gateway of Envoy Gateway"
 
 echo "== the verifier"
 for r in minimal storage full recording environments; do
@@ -110,15 +125,18 @@ grep -q 'readOnlyRootFilesystem: true' "$OUT/verifier.txt" || fail "envoy-gatewa
 # or reads the one that is given, and makes none.
 secrets() { awk -v RS='  - apiGroups' '/resources: \[secrets\]/' "$1" | grep -Eo '(verbs|resourceNames): \[.*\]' | sort | tr '\n' ' '; }
 render -f "$CI/envoy-gateway.yaml" --show-only templates/rbac.yaml >"$OUT/rbac.txt"
-[[ $(secrets "$OUT/rbac.txt") == 'resourceNames: ["varco-authority", "varco-verifier-tls"] verbs: [get, update] ' ]] || fail "envoy-gateway: other permissions on Secrets: $(secrets "$OUT/rbac.txt")"
+[[ $(secrets "$OUT/rbac.txt") == 'resourceNames: ["varco-authority","varco-verifier-tls"] verbs: [get, update] ' ]] || fail "envoy-gateway: other permissions on Secrets: $(secrets "$OUT/rbac.txt")"
 proxies=$(awk '/^---/{r=""} {r=r $0 "\n"} /^kind: Role$/{role=1} /^kind: RoleBinding$/{role=0} /^  namespace: /{ns=$2} role && ns=="envoy-gateway-system" && /apiGroups|resources|verbs/{print $0}' "$OUT/rbac.txt" | tr -s ' ' | tr -d '\n')
 [[ $proxies == ' - apiGroups: [discovery.k8s.io] resources: [endpointslices] verbs: [list]' ]] || fail "envoy-gateway: other permissions where the proxies are: $proxies"
 render -f "$CI/envoy-gateway.yaml" --show-only templates/certificates.yaml >"$OUT/certificates.txt"
 [[ $(grep -c '^kind: Secret$' "$OUT/certificates.txt") -eq 2 ]] && ! grep -Eq '^(data|stringData):' "$OUT/certificates.txt" || fail "envoy-gateway: not two empty Secrets"
 render -f "$CI/envoy-gateway.yaml" --set verifier.certificateSecret=theirs >"$OUT/theirs.txt"
+render -f "$CI/envoy-gateway.yaml" --set verifier.certificateSecret=theirs --set recording.enabled=true --show-only templates/rbac.yaml >"$OUT/theirs-recording.txt"
+[[ $(secrets "$OUT/theirs-recording.txt") == 'resourceNames: ["theirs"] resourceNames: ["varco-authority","varco-recorder-tls"] verbs: [get, update] verbs: [get] ' ]] ||
+  fail "a certificate that is given, and the recorder: other permissions on Secrets: $(secrets "$OUT/theirs-recording.txt")"
 [[ $(secrets "$OUT/theirs.txt") == 'resourceNames: ["theirs"] resourceNames: ["theirs"] verbs: [get, list, watch] verbs: [get] ' ]] || fail "a certificate that is given: other permissions on Secrets: $(secrets "$OUT/theirs.txt")"
 ! grep -Eq '^kind: Secret$|authoritySecret' "$OUT/theirs.txt" && grep -q 'certificateSecret: theirs$' "$OUT/theirs.txt" || fail "a certificate that is given: Varco makes one"
-for r in minimal storage full recording environments; do
+for r in minimal storage full environments; do
   ! grep -Eq 'resources: \[(secrets|backendtlspolicies)\]' "$OUT/$r.yaml" || fail "$r: permissions that only the verifier needs"
 done
 # With agentgateway it is there only if it is asked for, and then whole.
@@ -182,8 +200,8 @@ refused "a list cache that is too long" "listCacheSeconds" --set config.permissi
 refused "a negative list cache" "listCacheSeconds" --set config.permissions.listCacheSeconds=-1
 refused "metrics in config" "metrics" --set config.metrics.listenAddress=:9090
 refused "metrics on the port of the panel" "metrics.port" --set metrics.enabled=true --set metrics.port=8080
-refused "a recording on the port of the panel" "recording.port" --set recording.enabled=true --set recording.port=8080
-refused "recording in config" "recording" --set config.recording.url=http://x
+refused "a recorder with one port" "must differ" --set recording.enabled=true --set recording.port=9444
+refused "recording in config" "recording" --set config.recording.service=x
 refused "a ServiceMonitor without metrics" "metrics.enabled" --set metrics.serviceMonitor.enabled=true
 refused "a token without its file" "tokenFile" --set prometheusToken.name=x
 refused "an address of Prometheus that is not one" "url" --set config.prometheus.url=prometheus:9090

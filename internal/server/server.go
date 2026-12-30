@@ -63,8 +63,8 @@ type Options struct {
 	Traffic httpapi.TrafficReader
 	// Live tells the open panels what changes. The server closes it when it stops.
 	Live *live.Hub
-	// Recorder is nil when calls cannot be recorded.
-	Recorder *recording.Recorder
+	// Recordings is nil when calls cannot be recorded.
+	Recordings *recording.Keeper
 	// Login serves everything below /auth. When nil there is nothing there.
 	Login http.Handler
 }
@@ -85,7 +85,7 @@ func New(o Options) (*Server, error) {
 		Gateways: o.Gateways, Controller: o.Controller,
 		MaxPendingRequests: o.MaxPendingRequests, DefaultKeyLimit: o.DefaultKeyLimit,
 		KeyMaxLifetimeDays: o.KeyMaxLifetimeDays, Environments: o.Environments,
-		Version: o.Version, Updates: o.Updates, Sender: o.Sender, Traffic: o.Traffic, Live: o.Live, Recorder: o.Recorder,
+		Version: o.Version, Updates: o.Updates, Sender: o.Sender, Traffic: o.Traffic, Live: o.Live, Recordings: o.Recordings,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build API handler: %w", err)

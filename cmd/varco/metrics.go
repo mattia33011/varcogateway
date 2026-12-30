@@ -22,8 +22,7 @@ import (
 )
 
 // sideServer serves something away from the panel, without a login: the metrics
-// of Varco, which whoever reaches it reads, or the copies of the calls that the
-// Gateways send.
+// of Varco, which whoever reaches it reads.
 type sideServer struct {
 	what     string
 	logger   *slog.Logger
@@ -61,14 +60,6 @@ func (m *sideServer) serve(ctx context.Context) {
 	if err := m.server.Serve(m.listener); !errors.Is(err, http.ErrServerClosed) {
 		m.logger.ErrorContext(ctx, m.what+" stopped", "error", err)
 	}
-}
-
-// close gives the address back, for a server that will not serve.
-func (m *sideServer) close() error {
-	if m == nil {
-		return nil
-	}
-	return m.listener.Close()
 }
 
 // trafficReader reads from the configured Prometheus, which is not contacted

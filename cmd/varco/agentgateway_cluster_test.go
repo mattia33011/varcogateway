@@ -27,6 +27,7 @@ package main
 // editor@example.com, whose bindings dev/cluster/permissions.yaml installs.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -86,6 +87,8 @@ const e2eGatewayConfig = `gatewayClasses:
 // e2e is Varco running on the real cluster, which the test also reads directly
 // to see what Varco left in it.
 type e2e struct {
+	// timeout is that of the APIs it deploys, in seconds: 5 when it is zero.
+	timeout int
 	t       *testing.T
 	i       *instance
 	kube    client.Client
@@ -93,6 +96,8 @@ type e2e struct {
 	// provider is the login of the test, which can be made to sign in somebody else.
 	provider *oidctest.Provider
 	http     *http.Client
+	// recorder is where the panel finds the recorder, for the tests that record.
+	recorder string
 	// on is the implementation of the Gateway of the cluster.
 	on gatewayImplementation
 }
@@ -291,7 +296,7 @@ func (e *e2e) saveAndDeploy(name, revision, protection, host, prefix, limit stri
 	draft := fmt.Sprintf(`{"protection":%q,
 		"address":{"gateway":{"namespace":"apim","name":"varco"},"host":%q,"pathPrefix":%q},
 		"backend":{"type":"service","service":{"name":"echo","port":80}},
-		%s"rewritePrefix":"/","timeoutSeconds":5}`, protection, host, prefix, limit)
+		%s"rewritePrefix":"/","timeoutSeconds":%d}`, protection, host, prefix, limit, cmp.Or(e.timeout, 5))
 	var saved httpapi.Api
 	e.i.sendJSON("PUT", "/api/v1/apis/"+name+"/draft",
 		`{"draftRevision":"`+revision+`","draft":`+draft+`}`, http.StatusOK, &saved)
@@ -385,8 +390,9 @@ func (e *e2e) inventory() []string {
 			if err != nil {
 				e.t.Fatal(err)
 			}
-			// The authority to trust stays with the verifier, whatever APIs there are.
-			if name := o.GetName(); name != "varco-verifier-ca" {
+			// The authorities to trust stay with the verifier and the recorder, whatever
+			// APIs there are.
+			if name := o.GetName(); name != "varco-verifier-ca" && name != "varco-recorder-ca" {
 				found = append(found, kind+"/"+name)
 			}
 		}

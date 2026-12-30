@@ -642,7 +642,7 @@ paths:
       description: |
         Needs `apis.test`, as the calls hold what the callers sent. Nothing is
         recorded until somebody starts it. The calls are only in the memory of
-        Varco: the last 200, lost when it restarts.
+        the recorder of Varco: the last 200, lost when it restarts.
       responses:
         "200":
           description: The recording, also when there is none.
@@ -659,8 +659,8 @@ paths:
       operationId: startRecording
       summary: Record the calls of a deployed API for 15 minutes
       description: |
-        Needs `apis.test`. The Gateway sends Varco a copy of every call to the
-        API until the recording ends. What was recorded before is forgotten. An
+        Needs `apis.test`. The Gateway sends the recorder of Varco a copy of every
+        call to the API until the recording ends. What was recorded before is forgotten. An
         API that is not deployed answers `409 notDeployed`; `409
         recordingRefused` says in `detail` why it cannot start.
       responses:
@@ -712,6 +712,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/RecordedCallDetail" }
         "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
   /apis/{apiName}/traffic:
@@ -1606,8 +1607,23 @@ components:
           description: |
             `none` when nothing was recorded, `ended` when what is shown is of a
             recording that is over. `disabled` when the configuration of Varco does
-            not allow it, `unsupported` when the Gateway cannot.
-          enum: [none, recording, ended, disabled, unsupported]
+            not allow it, `unsupported` when the Gateway cannot, `unavailable` when
+            the recorder does not answer.
+          enum: [none, recording, ended, disabled, unsupported, unavailable]
+        canStall:
+          type: boolean
+          description: |
+            While it is recorded, a large answer can stall for some seconds if the
+            recorder hangs, and is cut if the timeout of the API is shorter. It
+            depends on the Gateway.
+        endedBecause:
+          type: string
+          description: |
+            Why it ended before its time, if nobody stopped it. `notEncrypted`: what
+            encrypts the copies was missing. `notInPlace`: what makes the Gateway send
+            them was removed or changed, or a policy of others is in its place.
+            `alone`: Varco was stopped.
+          enum: [notEncrypted, notInPlace, alone]
         startedBy: { type: string }
         startedAt: { type: string, format: date-time }
         endsAt:
@@ -1661,6 +1677,11 @@ components:
       type: object
       required: [headers, bodySize, bodyCut]
       properties:
+        unseen:
+          type: boolean
+          description: |
+            The Gateway sent no copy of it: it refused the call before. Its headers
+            and its body are not known.
         headers:
           type: array
           items:
@@ -1674,7 +1695,7 @@ components:
         bodySize:
           type: integer
           minimum: 0
-          description: In bytes, up to the 2 MB that the Gateway reads.
+          description: In bytes, as far as the Gateway sends it.
         body:
           type: string
           description: The first 16 KB. Absent when it is not text.

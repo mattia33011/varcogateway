@@ -59,7 +59,7 @@ type operations struct {
 	sender       Sender
 	traffic      TrafficReader
 	live         *live.Hub
-	recorder     *recording.Recorder
+	recordings   *recording.Keeper
 	now          func() time.Time
 	// testing holds who has a test request in flight.
 	testing *sync.Map
@@ -88,7 +88,7 @@ func newOperations(o Options) operations {
 		logger: o.Logger, maxPending: o.MaxPendingRequests, defaultKeyLimit: o.DefaultKeyLimit,
 		keyMaxLifetimeDays: o.KeyMaxLifetimeDays, environments: o.Environments,
 		version: o.Version, updates: o.Updates, sender: o.Sender, traffic: o.Traffic, now: o.Now,
-		live: o.Live, recorder: o.Recorder,
+		live: o.Live, recordings: o.Recordings,
 		requests: &sync.Mutex{}, keys: &sync.Mutex{}, testing: &sync.Map{},
 	}
 	if out.maxPending <= 0 {

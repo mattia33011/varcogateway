@@ -215,26 +215,27 @@ func (c *Config) validateMetrics(p *problems) {
 
 func (c *Config) validateRecording(p *problems) {
 	r := c.Recording
-	if r.ListenAddress == "" && r.URL == "" {
+	if r == (Recording{}) {
 		return
 	}
-	if p.required("recording.listenAddress", r.ListenAddress) {
-		_, port, err := net.SplitHostPort(r.ListenAddress)
-		if n, atoiErr := strconv.Atoi(port); err != nil || atoiErr != nil || n < 1 || n > 65535 {
-			p.add("recording.listenAddress", "%q is not a valid address: use host:port or :port", r.ListenAddress)
-		}
-		for name, other := range map[string]string{"the panel": c.ListenAddress, "the metrics": c.Metrics.ListenAddress} {
-			if _, taken, err := net.SplitHostPort(other); err == nil && taken == port {
-				p.add("recording.listenAddress", "must not use the port of %s", name)
-			}
+	p.resourceName("recording.service", r.Service)
+	for field, port := range map[string]int{"recording.port": r.Port, "recording.panelPort": r.PanelPort} {
+		if port < 1 || port > 65535 {
+			p.add(field, "%d is not a port", port)
 		}
 	}
-	if p.required("recording.url", r.URL) {
-		if u, err := parseWebURL(r.URL); err != nil {
-			p.add("recording.url", "%v", err)
-		} else if u.Path != "" && u.Path != "/" {
-			p.add("recording.url", "must not contain a path")
+	if r.Port == r.PanelPort {
+		p.add("recording.panelPort", "is the port of the Gateways")
+	}
+	if r.Address != "" {
+		if _, _, err := net.SplitHostPort(r.Address); err != nil {
+			p.add("recording.address", "%q is not a valid address: use host:port", r.Address)
 		}
+	}
+	p.resourceName("recording.certificateSecret", r.CertificateSecret)
+	p.resourceName("recording.authoritySecret", r.AuthoritySecret)
+	if r.AuthoritySecret == r.CertificateSecret {
+		p.add("recording.authoritySecret", "is the Secret of the certificate: the recorder must not read the authority")
 	}
 }
 

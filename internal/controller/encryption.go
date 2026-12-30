@@ -5,6 +5,7 @@ package controller
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -37,7 +38,8 @@ import (
 )
 
 // A Gateway sends the Keys of its callers to a service of Varco, to ask whether
-// they are valid: never in clear (docs/adr/0008). What that takes is of the core
+// they are valid, and copies of the calls to another, while they are recorded: never
+// in clear (docs/adr/0008 and 0005). What that takes is of the core
 // of Kubernetes and of the Gateway API, whatever the Gateway is:
 //
 //   - a Secret with the authority of Varco, and one with the certificate of the
@@ -86,7 +88,24 @@ type Secured struct {
 	// Authority is the Secret with the authority of Varco. When it is empty the
 	// certificate is the Operator's: Varco only reads it.
 	Authority string
+	// Sent is what the Gateways send it, for who reads what happened: "Keys" when empty.
+	Sent string
+	// Callers is for a service that answers only Varco, which proves who it is with a
+	// certificate of the authority: the service finds the authority in the ca.crt of
+	// its Secret.
+	Callers bool
+	// NoPolicy is for one whose Gateways are told of the encryption elsewhere, and need
+	// no BackendTLSPolicy.
+	NoPolicy bool
 }
+
+func (s Secured) sent() string { return cmp.Or(s.Sent, "Keys") }
+
+// Trust is the ConfigMap with the authorities to trust.
+func (s Secured) Trust() string { return s.trust() }
+
+// Host is the name in the certificate.
+func (s Secured) Host(namespace string) string { return s.host(namespace) }
 
 func (s Secured) trust() string { return s.Service + "-ca" }
 
@@ -110,11 +129,29 @@ type Encryption struct {
 	mu      sync.Mutex
 	states  map[string]encrypted
 	changed chan struct{}
+	lost    map[string]func(context.Context)
 }
 
 // NewEncryption returns the record of the services given.
 func NewEncryption(services ...Secured) *Encryption {
-	return &Encryption{services: services, states: map[string]encrypted{}, changed: make(chan struct{})}
+	return &Encryption{services: services, states: map[string]encrypted{}, changed: make(chan struct{}), lost: map[string]func(context.Context){}}
+}
+
+// WhenLost calls do when what encrypts the calls to a service was missing, or is not in
+// effect. It is to be called before the controllers start.
+func (e *Encryption) WhenLost(service string, do func(context.Context)) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.lost[service] = do
+}
+
+func (e *Encryption) tellLost(ctx context.Context, service string) {
+	e.mu.Lock()
+	do := e.lost[service]
+	e.mu.Unlock()
+	if do != nil {
+		do(ctx)
+	}
 }
 
 func (e *Encryption) of(service string) encrypted {
@@ -263,7 +300,7 @@ func (e *encryptionReconciler) keep(ctx context.Context, s Secured, state encryp
 		return state, err
 	}
 	if issuer != nil {
-		if certificate, err = e.certificate(ctx, s, issuer); err != nil {
+		if certificate, err = e.certificate(ctx, s, issuer, trust); err != nil {
 			return state, err
 		}
 	}
@@ -276,22 +313,28 @@ func (e *encryptionReconciler) keep(ctx context.Context, s Secured, state encryp
 	}
 	state.started = state.started || trust.Annotations[startedAnnotation] != ""
 
-	policy, lost, err := e.policy(ctx, s, owner, state.started)
-	if err != nil {
-		return state, err
-	}
 	notes := map[string]string{}
-	now := e.r.now()
-	if lost {
-		e.r.options.Logger.WarnContext(ctx, "the BackendTLSPolicy was missing and is made again: Keys sent meanwhile travelled in clear", "policy", s.Service)
-		notes[lostAnnotation] = now.UTC().Format(time.RFC3339)
-	}
-	refused, err := e.refused(ctx, s, policy)
-	if err != nil {
-		return state, err
+	now, since := e.r.now(), trust.CreationTimestamp.Time
+	var refused *finding
+	if !s.NoPolicy {
+		policy, lost, err := e.policy(ctx, s, owner, state.started)
+		if err != nil {
+			return state, err
+		}
+		since = policy.CreationTimestamp.Time
+		if lost {
+			e.r.options.Logger.WarnContext(ctx, "the BackendTLSPolicy was missing and is made again: "+s.sent()+" sent meanwhile travelled in clear", "policy", s.Service)
+			notes[lostAnnotation] = now.UTC().Format(time.RFC3339)
+		}
+		if refused, err = e.refused(ctx, s, policy); err != nil {
+			return state, err
+		}
+		if lost || state.started && refused != nil {
+			e.r.options.Encryption.tellLost(ctx, s.Service)
+		}
 	}
 	if !state.started && refused == nil && (certificate == nil || certificate.reason != v1alpha1.ConditionReasonInvalid) &&
-		now.Sub(policy.CreationTimestamp.Time) >= e.r.options.Settle {
+		now.Sub(since) >= e.r.options.Settle {
 		found, err := endpoints.Look(ctx, e.r.cluster, e.r.options.Namespace, s.Service, s.Port)
 		if err != nil {
 			return state, err
@@ -308,7 +351,7 @@ func (e *encryptionReconciler) keep(ctx context.Context, s Secured, state encryp
 		return state, err
 	}
 
-	state.reason, state.message = v1alpha1.ConditionReasonEncrypted, "The Gateways send the Keys to the Service "+s.Service+" over TLS."
+	state.reason, state.message = v1alpha1.ConditionReasonEncrypted, "The Gateways send the "+s.sent()+" to the Service "+s.Service+" over TLS."
 	at, err := time.Parse(time.RFC3339, trust.Annotations[lostAnnotation])
 	switch {
 	case refused != nil:
@@ -318,7 +361,7 @@ func (e *encryptionReconciler) keep(ctx context.Context, s Secured, state encryp
 	case err == nil && now.Sub(at) < tellLost:
 		state.reason = v1alpha1.ConditionReasonPolicyWasMissing
 		state.message = fmt.Sprintf("The BackendTLSPolicy %s was missing on %s, and Varco made it again. "+
-			"Keys sent while it was missing travelled in clear inside the cluster, and those requests were refused.", s.Service, at.UTC().Format(dateLayout))
+			"%s sent while it was missing travelled in clear inside the cluster, and those requests were refused.", s.Service, at.UTC().Format(dateLayout), s.sent())
 	case certificate != nil:
 		state.reason, state.message = certificate.reason, certificate.message
 	}
@@ -339,8 +382,11 @@ func (e *encryptionReconciler) secret(ctx context.Context, name string) (*corev1
 	return &secret, nil, nil
 }
 
-func (e *encryptionReconciler) write(ctx context.Context, secret *corev1.Secret, pair authority.Pair) error {
+func (e *encryptionReconciler) write(ctx context.Context, secret *corev1.Secret, pair authority.Pair, callers []byte) error {
 	secret.Data = map[string][]byte{corev1.TLSCertKey: pair.Certificate, corev1.TLSPrivateKeyKey: pair.Key}
+	if len(callers) > 0 {
+		secret.Data[authorityKey] = callers
+	}
 	if err := e.r.cluster.Update(ctx, secret); err != nil {
 		return fmt.Errorf("write the Secret %s: %w", secret.Name, err)
 	}
@@ -369,24 +415,31 @@ func (e *encryptionReconciler) authority(ctx context.Context, s Secured) (*autho
 	if err != nil {
 		return nil, nil, err
 	}
-	return made, nil, e.write(ctx, secret, made.Pair)
+	return made, nil, e.write(ctx, secret, made.Pair, nil)
 }
 
 // certificate renews the certificate of a service when it is time.
-func (e *encryptionReconciler) certificate(ctx context.Context, s Secured, issuer *authority.Authority) (*finding, error) {
+func (e *encryptionReconciler) certificate(ctx context.Context, s Secured, issuer *authority.Authority, trust *corev1.ConfigMap) (*finding, error) {
 	secret, problem, err := e.secret(ctx, s.Certificate)
 	if err != nil || problem != nil {
 		return problem, err
 	}
 	now, host := e.r.now(), s.host(e.r.options.Namespace)
-	if issuer.Good(pairOf(secret), host, now) {
+	var callers []byte
+	if s.Callers && trust != nil {
+		callers = []byte(trust.Data[authorityKey])
+	}
+	pair := pairOf(secret)
+	good := issuer.Good(pair, host, now)
+	if good && bytes.Equal(secret.Data[authorityKey], callers) {
 		return nil, nil
 	}
-	pair, err := issuer.Issue(now, host)
-	if err != nil {
-		return nil, err
+	if !good {
+		if pair, err = issuer.Issue(now, host); err != nil {
+			return nil, err
+		}
 	}
-	if err := e.write(ctx, secret, pair); err != nil {
+	if err := e.write(ctx, secret, pair, callers); err != nil || good {
 		return nil, err
 	}
 	e.r.options.Logger.InfoContext(ctx, "certificate issued", "service", s.Service, "secret", s.Certificate)
@@ -492,21 +545,50 @@ func (e *encryptionReconciler) note(ctx context.Context, m *corev1.ConfigMap, no
 	return nil
 }
 
-// policy writes the BackendTLSPolicy of a service. It tells whether, where there
-// should have been one, there was none or it was about something else: the
-// Gateways then spoke in clear.
-func (e *encryptionReconciler) policy(ctx context.Context, s Secured, owner metav1.OwnerReference, expected bool) (*gatewayv1.BackendTLSPolicy, bool, error) {
-	spec := gatewayv1.BackendTLSPolicySpec{
+// policy is what tells the Gateways to call the service encrypted.
+func (s Secured) policy(namespace string) gatewayv1.BackendTLSPolicySpec {
+	return gatewayv1.BackendTLSPolicySpec{
 		TargetRefs: []gatewayv1.LocalPolicyTargetReferenceWithSectionName{{
 			LocalPolicyTargetReference: gatewayv1.LocalPolicyTargetReference{Kind: "Service", Name: gatewayv1.ObjectName(s.Service)},
-			// Only this port: the other one is not encrypted.
+			// Only this port: the others are not for the Gateways.
 			SectionName: new(gatewayv1.SectionName(SecurePort)),
 		}},
 		Validation: gatewayv1.BackendTLSPolicyValidation{
 			CACertificateRefs: []gatewayv1.LocalObjectReference{{Kind: "ConfigMap", Name: gatewayv1.ObjectName(s.trust())}},
-			Hostname:          gatewayv1.PreciseHostname(s.host(e.r.options.Namespace)),
+			Hostname:          gatewayv1.PreciseHostname(s.host(namespace)),
 		},
 	}
+}
+
+// InPlace tells, from the cluster alone, whether the Gateways can call a service and do
+// it encrypted. It is for the replicas that do not look after it.
+func (s Secured) InPlace(ctx context.Context, cluster client.Reader, namespace string) (bool, error) {
+	var trust corev1.ConfigMap
+	if err := cluster.Get(ctx, client.ObjectKey{Namespace: namespace, Name: s.trust()}, &trust); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	if trust.Annotations[startedAnnotation] == "" || trust.Data[authorityKey] == "" {
+		return false, nil
+	}
+	if s.NoPolicy {
+		return true, nil
+	}
+	var own gatewayv1.BackendTLSPolicy
+	if err := cluster.Get(ctx, client.ObjectKey{Namespace: namespace, Name: s.Service}, &own); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	if !equality.Semantic.DeepEqual(own.Spec, s.policy(namespace)) {
+		return false, nil
+	}
+	refused, err := refusedPolicy(ctx, cluster, namespace, s, &own)
+	return err == nil && refused == nil, err
+}
+
+// policy writes the BackendTLSPolicy of a service. It tells whether, where there
+// should have been one, there was none or it was about something else: the
+// Gateways then spoke in clear.
+func (e *encryptionReconciler) policy(ctx context.Context, s Secured, owner metav1.OwnerReference, expected bool) (*gatewayv1.BackendTLSPolicy, bool, error) {
+	spec := s.policy(e.r.options.Namespace)
 	var p gatewayv1.BackendTLSPolicy
 	exists, err := e.r.find(ctx, s.Service, &p)
 	if err != nil {
@@ -537,8 +619,12 @@ func (e *encryptionReconciler) policy(ctx context.Context, s Secured, owner meta
 // refused tells why the policy of Varco is not the one in effect: another, older,
 // is about the same port, or a Gateway does not accept it.
 func (e *encryptionReconciler) refused(ctx context.Context, s Secured, own *gatewayv1.BackendTLSPolicy) (*finding, error) {
+	return refusedPolicy(ctx, e.r.cluster, e.r.options.Namespace, s, own)
+}
+
+func refusedPolicy(ctx context.Context, cluster client.Reader, namespace string, s Secured, own *gatewayv1.BackendTLSPolicy) (*finding, error) {
 	var list gatewayv1.BackendTLSPolicyList
-	if err := e.r.cluster.List(ctx, &list, client.InNamespace(e.r.options.Namespace)); err != nil {
+	if err := cluster.List(ctx, &list, client.InNamespace(namespace)); err != nil {
 		return nil, fmt.Errorf("list the BackendTLSPolicies: %w", err)
 	}
 	for _, other := range list.Items {
@@ -592,7 +678,10 @@ func setUpEncryption(manager ctrl.Manager, uncached client.Client, o Options) er
 			return nil
 		}))
 	kind := schema.GroupVersionKind{Group: gatewayv1.GroupName, Version: "v1", Kind: "BackendTLSPolicy"}
-	if _, err := manager.GetRESTMapper().RESTMapping(kind.GroupKind(), kind.Version); err == nil {
+	// Where no service needs one, Varco has no permission on them either, and a watch
+	// that is refused keeps the controller from starting.
+	needed := slices.ContainsFunc(o.Encryption.services, func(s Secured) bool { return !s.NoPolicy })
+	if _, err := manager.GetRESTMapper().RESTMapping(kind.GroupKind(), kind.Version); err == nil && needed {
 		one = one.Watches(&gatewayv1.BackendTLSPolicy{}, handler.EnqueueRequestsFromMapFunc(
 			func(context.Context, client.Object) []reconcile.Request { return every() }))
 	}

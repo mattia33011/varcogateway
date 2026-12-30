@@ -115,6 +115,10 @@ func TestAnswers(t *testing.T) {
 			if got := w.Header().Get(envoygateway.PassHeader); (got == pass) != opened || !opened && got != "" {
 				t.Errorf("%s = %q", envoygateway.PassHeader, got)
 			}
+			// The Key goes no further, not even in a copy of the call.
+			if got := w.Header().Get("X-Envoy-Auth-Headers-To-Remove"); (got == "authorization") != opened {
+				t.Errorf("headers to remove = %q", got)
+			}
 			if test.want == 401 && strings.TrimSpace(w.Body.String()) != envoygateway.RefusalBody {
 				t.Errorf("body = %q", w.Body)
 			}

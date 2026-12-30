@@ -85,22 +85,45 @@ replicas just started, 11 of 30 errors of a Backend were shown; once each replic
 
 ## Recorded calls
 
-A recording is an access log of the Gateway, sent to Varco over OTLP by a policy that exists only meanwhile. See
-[ADR 0005](adr/0005-registrazione-delle-chiamate-su-richiesta.md).
+While a recording runs, the Gateway sends a copy of the calls to the recorder, a service of Varco that is installed only with
+`recording.enabled`. No call waits for it to answer. See [ADR 0005](adr/0005-registrazione-delle-chiamate-su-richiesta.md).
 
-- The copies travel in plain HTTP inside the cluster, from the Gateway to Varco, bodies included. The values of the
-  secret headers do not leave the Gateway; the secret query parameters are hidden by Varco when they arrive. A secret with
-  an ordinary name, or inside a body, is not recognised. A Key of Varco (`vk_…`) is hidden wherever it is.
+- The copies travel over TLS inside the cluster, bodies included. The recorder hides the secret headers and query parameters
+  before it keeps a call. On agentgateway the values of the secret headers do not leave the Gateway at all. A secret with an
+  ordinary name, or inside a body, is not recognised. A Key of Varco (`vk_…`) is hidden wherever it is.
+- The calls are in the memory of the recorder, for every replica of the panel. They go when it restarts.
+- A body larger than 16 KB is cut, and one that is not text shows only its size.
+- One policy at a time can do this. Where that of Varco would switch off one of somebody else, or the other way round, Varco
+  leaves it alone and refuses to record.
+- Five APIs at a time can be recorded.
+- A call may be missing: what is lost is not sent again. It is a tool to understand a problem, not an audit log.
+- A recording ends before its time, and the panel says why, when the recorder does not answer for two or three seconds, when what
+  makes the Gateway send is deleted or changed, when the copies can no longer be encrypted, or when Varco is gone.
+
+On agentgateway:
+
 - While any API of a Gateway is recorded, the proxy keeps a copy of the bodies of **all** the calls of that Gateway while they pass, up
   to its own limit of 2 MB each. It sends only those of the recorded APIs, up to 16 KB for each body. Expect more memory
-  in use on a Gateway with many large bodies.
-- A body larger than 16 KB that is not text shows only its size, and a size above the limit of the proxy shows as that limit.
-- A Gateway takes one access log policy. If somebody else already configured one, Varco leaves it alone and refuses to record.
-- Five APIs at a time can be recorded.
-- The Gateway sends in batches and does not send again what was lost: a call may be missing. It is a tool to understand a problem, not an audit
-  log.
-- If Varco is killed, the policy stays until it starts again, but its filter has the end of the recording written in it:
-  after that nothing is sent.
+  in use on a Gateway with many large bodies. A size above the limit of the proxy shows as that limit.
+- If Varco is killed the policy stays until it starts again, but the end of the recording is written in its filter: after that
+  nothing is sent.
+
+On Envoy Gateway:
+
+- **A large answer can stall for some seconds** if the recorder hangs, with its connections open, while it records. Varco takes the
+  recording off within about three seconds, and later calls are not touched; an answer already on its way goes on only when the
+  cluster has killed the recorder. On k3d answers of 2 MB stalled for 5 seconds at most. If the timeout of the API is shorter, the answer is cut. The panel says so
+  before a start. A recorder that is down does not do this.
+- Of a call refused with 401 only the method, the path and the answer are shown.
+- The Consumer, and the path that the Backend received, are not known. The duration is measured by the recorder.
+- What passes in a WebSocket is not shown: the copy ends when it opens.
+- Envoy sends the secrets too, over TLS, and the recorder drops them. The Key of a call that is let in is taken away before the copy:
+  the Backend no longer receives it either, also when nothing is recorded.
+- If the `BackendTLSPolicy` of the recorder is deleted, Envoy sends in clear until Varco takes the recording off.
+- Who can reach the recorder inside the cluster can send it false calls: Envoy has no way to prove who it is. They cannot read any.
+- Turning `recording.enabled` on or off changes the listeners once, and Envoy then closes the connections that are open. A start or a
+  stop of a recording does not.
+- If Varco is killed, the recorder takes the recording off about 30 seconds later.
 
 ## Updates of the panel
 
@@ -341,7 +364,7 @@ k3d with Envoy Gateway 1.10.1 (`IMPLEMENTATION=envoy-gateway dev/cluster/e2e.sh`
   asks for a Key all the same, except on a connection left from before one of the changes above.
 - **A certificate that is expired is not served at all**: a client that does not verify cannot connect either.
 - **Replicas of the proxy** are counted only with `proxyNamespace` ([why](#counting-the-replicas-of-the-proxy)).
-- **No recording of calls** in the panel.
+- **Recorded calls** show less than on agentgateway: [what differs](#recorded-calls).
 - **The traffic** has the figures of agentgateway, with some gaps. Read through Prometheus on k3d and compared with requests that
   were counted, each figure came within 15% of what was sent, also after a change of path, when the route has its second name:
   - The 429 of a limit that each replica counts have no number, and are not among the requests either: Envoy has one

@@ -34,6 +34,18 @@ const exact = new Intl.DateTimeFormat("en-GB", {
 });
 const number = new Intl.NumberFormat("en");
 
+/** Why a recording ended before its time, when nobody stopped it. */
+const endings: Record<NonNullable<Recording["endedBecause"]>, string> = {
+  notEncrypted:
+    "What encrypts the copies was missing for a moment, so Varco stopped. The copies sent meanwhile may have travelled in clear inside the cluster.",
+  notInPlace:
+    "What makes the Gateway send the copies was removed or changed, or a policy of others took its place.",
+  alone: "Varco was stopped while it was recording.",
+};
+
+const stalls =
+  "While it is recorded, a large answer can stall for some seconds if the recorder hangs, and is cut if the timeout of the API is shorter. Varco then stops the recording.";
+
 const lasted = (ms: number) =>
   ms < 10 ? `${ms.toFixed(1)} ms` : `${number.format(Math.round(ms))} ms`;
 
@@ -42,6 +54,17 @@ function MessageView({ title, message }: { title: string; message: Message }) {
   const { headers, bodySize, bodyCut } = message;
   const type = headers.find(({ name }) => name === "content-type")?.value;
   const subtle = "text-[13px] text-text-3";
+  if (message.unseen) {
+    return (
+      <section aria-label={title} className="flex min-w-0 flex-col gap-2">
+        <h3 className="text-base font-semibold">{title}</h3>
+        <p className={subtle}>
+          The Gateway refused the call before it copied this part: its headers
+          and its body are not known.
+        </p>
+      </section>
+    );
+  }
   return (
     <section aria-label={title} className="flex min-w-0 flex-col gap-2">
       <h3 className="text-base font-semibold">{title}</h3>
@@ -272,7 +295,7 @@ export function Calls({ api }: { api: Schemas["Api"] }) {
         state === "recording"
           ? `Recording for ${data?.startedBy ?? "somebody"}. It stops by itself at ${data?.endsAt ? clock.format(new Date(data.endsAt)) : "the end"}.`
           : state === "ended"
-            ? "The recording is over. These calls stay in the memory of Varco until the next one, or until Varco restarts."
+            ? "The recording is over. These calls stay in the memory of the recorder until the next one, or until it restarts."
             : "See each call with its status, headers and bodies."
       }
       aside={
@@ -337,6 +360,18 @@ export function Calls({ api }: { api: Schemas["Api"] }) {
           </Notice>
         </div>
       )}
+      {data?.endedBecause && (
+        <div className="pb-4">
+          <Notice tone="warning" title="The recording ended before its time">
+            <p>{endings[data.endedBecause]}</p>
+          </Notice>
+        </div>
+      )}
+      {data?.canStall && state === "ended" && api.deployed && (
+        <p className="max-w-[70ch] pb-4 text-[13px] text-pretty text-text-3">
+          {stalls}
+        </p>
+      )}
       {recorded && data ? (
         <CallList key={data.startedAt} apiName={api.name} recording={data} />
       ) : state === "none" ? (
@@ -347,6 +382,9 @@ export function Calls({ api }: { api: Schemas["Api"] }) {
             secret headers are hidden, but the bodies are shown as they are:
             they may hold personal data.
           </p>
+          {data?.canStall && (
+            <p className="max-w-[70ch] text-sm text-pretty">{stalls}</p>
+          )}
           <ActionButton
             action="apis.test"
             disabled={start.isPending}
@@ -359,6 +397,11 @@ export function Calls({ api }: { api: Schemas["Api"] }) {
         <EmptyState title="Recording is off">
           Whoever installs Varco can turn it on with{" "}
           <code>recording.enabled</code> in the values of the chart.
+        </EmptyState>
+      ) : state === "unavailable" ? (
+        <EmptyState title="The recorder does not answer">
+          Nothing is recorded meanwhile, and the APIs work as usual. The calls
+          show here again as soon as it answers.
         </EmptyState>
       ) : state === "unsupported" ? (
         <EmptyState title="This Gateway cannot record calls">

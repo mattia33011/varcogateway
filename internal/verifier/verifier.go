@@ -334,6 +334,9 @@ func (v *Verifier) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case valid:
 		v.uses.Saw(key)
 		w.Header().Set(envoygateway.PassHeader, pass)
+		// The Key has done its work: neither the backend nor a copy of the call for
+		// the recorder has any use for it.
+		w.Header().Set("X-Envoy-Auth-Headers-To-Remove", "authorization")
 		w.WriteHeader(http.StatusOK)
 	case refused:
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")

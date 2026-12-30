@@ -4,6 +4,7 @@
 package agentgateway
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -16,7 +17,11 @@ import (
 
 var recorded = driver.Recording{
 	Gateway: driver.Gateway{Namespace: "infra", Name: "public"}, Name: "varco-recording-varco-public", Namespace: "varco",
-	URL: "http://varco:4318/secret/v1/logs",
+	LocalName: "varco-recording-infra.public",
+	To: driver.RecorderAddress{
+		Service: "varco-recorder", Port: 4318, Host: "varco-recorder.varco.svc.cluster.local", Certified: "varco-recorder.varco.svc",
+		Trust: "varco-recorder-ca", Path: "/secret/v1/logs",
+	},
 	Routes: []driver.RecordedRoute{
 		{Name: "varco-orders", Until: time.Date(2026, 12, 23, 11, 15, 0, 0, time.FixedZone("CET", 3600))},
 		{Name: "varco-payments", Until: time.Date(2026, 12, 23, 10, 30, 0, 0, time.UTC)},
@@ -24,7 +29,20 @@ var recorded = driver.Recording{
 }
 
 func TestRecordIsAnAccessLogOfTheRecordedRoutesAlone(t *testing.T) {
-	policy := agentgateway{}.Record(recorded)
+	resources := agentgateway{}.Record(recorded)
+	if len(resources) != 2 || resources[0].Stays || resources[1].Stays {
+		t.Fatalf("resources = %+v", resources)
+	}
+	// The encryption is in the address itself: without it there is nowhere to send to.
+	backend := resources[0].Object
+	tls, _, _ := unstructured.NestedMap(backend.Object, "spec", "policies", "tls")
+	if backend.GetNamespace() != "varco" || backend.GetName() != recorded.LocalName || !reflect.DeepEqual(tls, map[string]any{
+		"caCertificateRefs": []any{map[string]any{"kind": "ConfigMap", "name": "varco-recorder-ca"}},
+		"sni":               "varco-recorder.varco.svc", "verifySubjectAltNames": []any{"varco-recorder.varco.svc"},
+	}) {
+		t.Errorf("backend = %v", backend.Object)
+	}
+	policy := resources[1].Object
 	if policy.GetNamespace() != "infra" || policy.GetName() != recorded.Name || policy.GroupVersionKind() != PolicyGVK {
 		t.Errorf("policy = %v", policy.Object["metadata"])
 	}
@@ -39,8 +57,11 @@ func TestRecordIsAnAccessLogOfTheRecordedRoutesAlone(t *testing.T) {
 	want := `proxy.route.namespace == "varco" && (` +
 		`(proxy.route.name == "varco-orders" && timestamp(request.startTime) < timestamp("2026-12-23T10:15:00Z")) || ` +
 		`(proxy.route.name == "varco-payments" && timestamp(request.startTime) < timestamp("2026-12-23T10:30:00Z")))`
-	if otlp["filter"] != want || otlp["url"] != recorded.URL || otlp["protocol"] != "HTTP" {
+	if otlp["filter"] != want || otlp["path"] != recorded.To.Path || otlp["url"] != nil || otlp["protocol"] != "HTTP" {
 		t.Errorf("otlp = %v", otlp)
+	}
+	if ref, _, _ := unstructured.NestedString(otlp, "backendRef", "name"); ref != recorded.LocalName {
+		t.Errorf("it is sent to %q", ref)
 	}
 	var names []string
 	add, _, _ := unstructured.NestedSlice(otlp, "attributes", "add")

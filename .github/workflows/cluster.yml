@@ -83,7 +83,7 @@ jobs:
             run: TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestRateLimitWithSeveralReplicas|TestExternalBackendsOnAGateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAGateway
           - part: others
             implementation: agentgateway
-            run: TestChangingTheAddressOnAGateway|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers|TestHTTPSOnAGateway|TestThePathTheBackendReceivesOnAGateway|TestCORSOnAGateway|TestRecordingOnAgentgateway
+            run: TestChangingTheAddressOnAGateway|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers|TestHTTPSOnAGateway|TestThePathTheBackendReceivesOnAGateway|TestCORSOnAGateway
           - part: connections
             implementation: agentgateway
             run: TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS|TestKeysExpireWithoutVarco|TestTheLastUseOfAKey
@@ -102,6 +102,12 @@ jobs:
           - part: envoy-encryption
             implementation: envoy-gateway
             run: TestTheKeysAreEncryptedOnEnvoyGateway|TestABadCertificateOnEnvoyGateway|TestTheTrafficOfAnAPIOnAGateway
+          - part: recording
+            implementation: agentgateway
+            run: TestRecordingOnAGateway|TestARecordingDisturbsNobody
+          - part: envoy-recording
+            implementation: envoy-gateway
+            run: TestRecordingOnAGateway|TestARecordingDisturbsNobody
           - part: shared-limit
             implementation: agentgateway
             run: TestALimitIsSharedByTheReplicas|TestTheTrafficOfAnAPIOnAGateway

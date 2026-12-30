@@ -109,9 +109,12 @@ APIs that a Developer sees is kept for `config.permissions.listCacheSeconds`.
 | `metrics.enabled` | `false` | Opens `/metrics` on a port and a ClusterIP Service (`<name>-metrics`) of its own. **It has no authentication and tells the names of APIs and hosts**: limit who reaches it with a NetworkPolicy if that matters. |
 | `metrics.port` | `9090` | Not the port of the panel. |
 | `metrics.serviceMonitor.enabled` | `false` | A `ServiceMonitor` for the Prometheus operator, whose definitions must be installed. `interval` (`30s`) and `labels` are its own. |
-| `recording.enabled` | `false` | Lets who may change an API record its calls. See [Recording of calls](#recording-of-calls). |
-| `recording.port` | `4318` | The port, and that of the Service `<name>-recording`. Not the port of the panel or of the metrics. |
+| `recording.enabled` | `false` | Installs the recorder, and lets who may change an API record its calls. See [Recording of calls](#recording-of-calls). |
+| `recording.port` | `4318` | The port of the Service `<name>-recorder` that the Gateways send to, over TLS. |
+| `recording.panelPort` | `9444` | The port of the same Service that the panel asks on, over TLS and with a certificate of its own. |
+| `recording.healthPort` | `9090` | The port of its health checks. |
 | `recording.clusterDomain` | `cluster.local` | Only for a cluster with another domain. |
+| `recording.resources` | requests 25m CPU, 32Mi; limit 512Mi | The calls are in memory. |
 | `verifier.enabled` | `false` | Installs the [verifier](#verifier) with agentgateway too, to know the last day each Key was used. With the driver `envoy-gateway` it is always there. |
 | `verifier.replicas` | `2` | Its replicas. |
 | `verifier.tlsPort` | `9443` | The port the Gateways ask on, over TLS, and that of the Service `<name>-verifier`. |
@@ -172,9 +175,10 @@ Role `<name>` in the **release namespace**:
 | `agentgatewaypolicies`, `agentgatewaybackends` (agentgateway.dev): get, list, watch, create, update, patch, delete | Policies of the driver, and the backend of a route to an external host; they carry a finalizer. |
 | `securitypolicies`, `backendtrafficpolicies`, `backends` (gateway.envoyproxy.io): get, list, watch, create, update, patch, delete; `clienttrafficpolicies`, `envoypatchpolicies`: list, watch | The same for the driver `envoy-gateway`. The last two are only read, to tell whether they let requests through. |
 | `configmaps`: get, list, watch, create, update, patch, delete | The ConfigMap with the hashes of Keys of a route, with a finalizer. `resourceNames` cannot restrict `create`, so it covers every ConfigMap of the namespace. |
-| `backendtlspolicies` (gateway.networking.k8s.io): get, list, watch, create, update. Only with a verifier | The policy that makes the Gateways speak TLS to the verifier. |
-| `secrets`: get, update, only `<name>-authority` and `<name>-verifier-tls`. Only with a verifier | What Varco makes its certificate with. With `verifier.certificateSecret`: get, only that one. |
-| `services`: get, only the verifier; `endpointslices`: list. Only with a verifier | Whether a pod of the verifier answers over TLS, before the first API uses it. |
+| `backendtlspolicies` (gateway.networking.k8s.io): get, list, watch, create, update. Only with a verifier, or with `recording.enabled` and a class of `envoy-gateway` | The policies that make the Gateways speak TLS to the verifier and to the recorder. |
+| `secrets`: get, update, only `<name>-authority`, `<name>-verifier-tls` and `<name>-recorder-tls`. Only with a verifier or a recorder, and only what each needs | What Varco makes their certificates with, and proves with that it is the panel. Of `verifier.certificateSecret`: get. |
+| `services`: get, only the verifier and the recorder; `endpointslices`: list. Only when they are there | Whether a pod of each answers over TLS, before anything calls it. |
+| `envoyextensionpolicies` (gateway.envoyproxy.io): list, create; get, update, only `varco-recording-<namespace>.<gateway>`. Only with `recording.enabled` and a class of `envoy-gateway` | The policy that makes the Gateway send copies, and those of others that are in the way. |
 | `services`: get, list | Check before a deploy and suggestions (#16, #17), when the release namespace is a backend namespace. |
 | `endpointslices` (`discovery.k8s.io`): list | Whether a backend has a ready endpoint, and how many replicas of the proxy are ready, when the release namespace is a backend or a Gateway namespace. |
 
@@ -184,8 +188,9 @@ watch (policies of others that can prevail, #9; the controller does not start
 without it), and the same for `securitypolicies`, `clienttrafficpolicies` and
 `envoypatchpolicies`; `endpointslices`: list (how many replicas of the proxy are ready). In each **backend namespace**: `services`: get, list; `endpointslices`:
 list; `referencegrants`: list (Varco never writes one, it tells you what to apply).
-With `recording.enabled` alone, each Gateway namespace also gets `agentgatewaypolicies`: create, and get, update,
-delete limited to the names `varco-recording-<namespace>-<gateway>`.
+With `recording.enabled` alone, the namespace of each Gateway of agentgateway also gets `agentgatewaypolicies`: create, and
+get, update, delete limited to the names `varco-recording-<namespace>-<gateway>`; that of each Gateway of Envoy Gateway
+gets `envoyextensionpolicies`: list.
 
 ClusterRole `<name>-<namespace>` (what no namespace can hold):
 
@@ -285,13 +290,19 @@ spec:
 With `recording.enabled`, who may change an API can record its calls from the panel, for 15 minutes at a time, and
 see their headers and bodies. Before you turn it on:
 
-- **Varco writes in the namespaces of the Gateways**, which it otherwise only reads. While a recording runs there is one
-  `AgentgatewayPolicy` for its Gateway, removed at the end. Kubernetes cannot limit `create` to a name, so the
+- The chart installs the Deployment `<name>-recorder`, one replica. The Gateways send it the copies, and every replica of
+  the panel reads the calls from it. **The APIs do not depend on it.**
+- Its ServiceAccount can read the Secret with its certificate and, with Envoy Gateway, update the policies of the recordings.
+- **On agentgateway Varco writes in the namespaces of the Gateways**, which it otherwise only reads. While a recording runs
+  there is one `AgentgatewayPolicy` for its Gateway, removed at the end. Kubernetes cannot limit `create` to a name, so the
   ServiceAccount could create other policies there.
-- The Gateway sends the copies to the Service `<name>-recording` in plain HTTP. Varco answers only to a path with a
-  random secret that changes at every start. If you have NetworkPolicies, let the pods of the Gateways reach the port;
-  nothing else needs to.
-- The calls are kept in memory only, 200 for each API. With large bodies this can take some tens of MB: check `resources`.
+- **On Envoy Gateway one `EnvoyExtensionPolicy` for each Gateway stays** in the release namespace, also while nothing is recorded:
+  without it a recording would close the open connections. Turning `recording.enabled` on or off does it once.
+- The copies travel over TLS, with a certificate that Varco makes as it does for [the verifier](#the-certificate-of-the-verifier)
+  (Secret `<name>-recorder-tls`). You cannot give one of yours.
+- If you have NetworkPolicies, let the pods of the Gateways reach `recording.port`, and the panel `recording.panelPort`.
+- The calls are kept in memory only, 200 for each API. With every header and body as large as is kept, ten recordings took
+  250 MB: keep that in mind if you lower the limit of `recording.resources`.
 
 [The limits in detail](../../docs/limits.md#recorded-calls).
 

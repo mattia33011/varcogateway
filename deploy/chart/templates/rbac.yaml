@@ -14,13 +14,20 @@ A Role named like the release in each namespace that matters:
 {{- $release := .Release.Namespace -}}
 
 {{- $gateways := dict -}}
+{{- $agentgateways := dict -}}
+{{- $envoys := dict -}}
 {{- $classes := list -}}
 {{- $proxies := list -}}
-{{- range .Values.config.gatewayClasses -}}
+{{- range $class := .Values.config.gatewayClasses -}}
   {{- $classes = append $classes .name -}}
   {{- with .proxyNamespace }}{{ $proxies = append $proxies . }}{{ end -}}
   {{- range .gateways -}}
     {{- $_ := set $gateways .namespace (append (default list (get $gateways .namespace)) .name) -}}
+    {{- if eq $class.driver "agentgateway" -}}
+      {{- $_ := set $agentgateways .namespace (append (default list (get $agentgateways .namespace)) .name) -}}
+    {{- else if eq $class.driver "envoy-gateway" -}}
+      {{- $_ := set $envoys .namespace (append (default list (get $envoys .namespace)) .name) -}}
+    {{- end -}}
   {{- end -}}
 {{- end -}}
 {{- $backends := default (list $release) .Values.config.backendNamespaces -}}
@@ -86,38 +93,64 @@ rules:
   - apiGroups: [""]
     resources: [configmaps]
     verbs: [get, list, watch, create, update, patch, delete]
-{{- if include "varco.usesVerifier" $ }}
-  # What encrypts the calls of the Gateways to the verifier.
+{{- $services := list -}}
+{{- $given := and (include "varco.usesVerifier" $) $.Values.verifier.certificateSecret -}}
+{{- $secrets := list -}}
+{{- if include "varco.usesVerifier" $ -}}
+  {{- $services = append $services (include "varco.verifierName" $) -}}
+  {{- if not $given }}{{ $secrets = append $secrets (include "varco.verifierCertificate" $) }}{{ end -}}
+{{- end -}}
+{{- if $.Values.recording.enabled -}}
+  {{- $services = append $services (include "varco.recorderName" $) -}}
+  {{- $secrets = append $secrets (include "varco.recorderCertificate" $) -}}
+{{- end }}
+{{- if or (include "varco.usesVerifier" $) (and $.Values.recording.enabled $envoys) }}
+  # What encrypts the calls of the Gateways to the verifier, and those of Envoy
+  # Gateway to the recorder.
   - apiGroups: [gateway.networking.k8s.io]
     resources: [backendtlspolicies]
     verbs: [get, list, watch, create, update]
-{{- if $.Values.verifier.certificateSecret }}
-  # The certificate you give for it: only read, to check it and to tell the
+{{- end }}
+{{- if $given }}
+  # The certificate you give for the verifier: only read, to check it and to tell the
   # Gateways its authority.
   - apiGroups: [""]
     resources: [secrets]
     verbs: [get]
     resourceNames: [{{ include "varco.verifierCertificate" $ | quote }}]
-{{- else }}
-  # The authority of Varco and the certificate of the verifier, by name: the chart
-  # makes them empty. No other Secret can be read.
+{{- end }}
+{{- if $secrets }}
+  # The authority of Varco and the certificates it makes for its services, by name: the
+  # chart makes them empty. No other Secret can be read.
   - apiGroups: [""]
     resources: [secrets]
     verbs: [get, update]
-    resourceNames: [{{ include "varco.authority" $ | quote }}, {{ include "varco.verifierCertificate" $ | quote }}]
+    resourceNames: {{ prepend $secrets (include "varco.authority" $) | toJson }}
 {{- end }}
-{{- if not (has $namespace $backends) }}
-  # Whether the verifier has a pod that answers over TLS.
+{{- if and $services (not (has $namespace $backends)) }}
+  # Whether the services of Varco have a pod that answers over TLS.
   - apiGroups: [""]
     resources: [services]
     verbs: [get]
-    resourceNames: [{{ include "varco.verifierName" $ | quote }}]
+    resourceNames: {{ $services | toJson }}
 {{- if not (has $namespace (keys $gateways)) }}
   - apiGroups: [discovery.k8s.io]
     resources: [endpointslices]
     verbs: [list]
 {{- end }}
 {{- end }}
+{{- if and $.Values.recording.enabled $envoys }}
+  # What makes a Gateway of Envoy Gateway send the recorded calls: one policy for each,
+  # which stays, without routes, while nothing is recorded. Those of others are listed,
+  # as Varco does not record where it would switch one off. Only `create` and `list`
+  # cannot be limited to a name.
+  - apiGroups: [gateway.envoyproxy.io]
+    resources: [envoyextensionpolicies]
+    verbs: [list, create]
+  - apiGroups: [gateway.envoyproxy.io]
+    resources: [envoyextensionpolicies]
+    verbs: [get, update]
+    resourceNames: {{ include "varco.recordingPolicies" $ }}
 {{- end }}
 {{- end }}
 {{- if has $namespace (keys $gateways) }}
@@ -141,8 +174,14 @@ rules:
   - apiGroups: [gateway.envoyproxy.io]
     resources: [securitypolicies, clienttrafficpolicies, envoypatchpolicies]
     verbs: [list, watch]
-{{- if $.Values.recording.enabled }}
-  # The policy that makes a Gateway send the recorded calls, one per Gateway. Only
+{{- if and $.Values.recording.enabled (has $namespace (keys $envoys)) }}
+  # A policy of others on a Gateway that a recording would switch off.
+  - apiGroups: [gateway.envoyproxy.io]
+    resources: [envoyextensionpolicies]
+    verbs: [list]
+{{- end }}
+{{- if and $.Values.recording.enabled (has $namespace (keys $agentgateways)) }}
+  # The policy that makes a Gateway of agentgateway send the recorded calls, one per Gateway. Only
   # `create` cannot be limited to a name.
   - apiGroups: [agentgateway.dev]
     resources: [agentgatewaypolicies]
@@ -151,7 +190,7 @@ rules:
     resources: [agentgatewaypolicies]
     verbs: [get, update, delete]
     resourceNames:
-{{- range get $gateways $namespace | sortAlpha }}
+{{- range get $agentgateways $namespace | sortAlpha }}
       - varco-recording-{{ $release }}-{{ . }}
 {{- end }}
 {{- end }}
