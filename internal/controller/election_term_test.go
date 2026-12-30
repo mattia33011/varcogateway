@@ -52,7 +52,7 @@ func newTerm() (*Election, *term, *fakeLease, *time.Time) {
 	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	e, lease := NewElection("varco"), &fakeLease{}
 	e.now = func() time.Time { return clock }
-	e.term = &term{election: e, Interface: lease}
+	e.term = &term{election: e, given: make(chan struct{}), Interface: lease}
 	return e, e.term, lease, &clock
 }
 
@@ -166,6 +166,40 @@ func TestALeaseGivenBack(t *testing.T) {
 	}
 	if leading.Load() || e.Leading() || e.isLost() {
 		t.Error("leads while it gives the Lease back, or lost it")
+	}
+}
+
+// A controller that did not stop in time may still be sending when the Lease is free.
+func TestWhatIsOnItsWayIsGivenUpWithTheLease(t *testing.T) {
+	e, one, _, _ := newTerm()
+	e.now = time.Now // the transport has the clock of the machine
+	if err := one.Create(t.Context(), mine()); err != nil {
+		t.Fatal(err)
+	}
+	sending := make(chan struct{})
+	w := onlyWhoLeads{term: one, next: transport(func(r *http.Request) (*http.Response, error) {
+		close(sending)
+		select {
+		case <-r.Context().Done():
+			return nil, r.Context().Err()
+		case <-time.After(5 * time.Second):
+			return nil, errors.New("still on its way")
+		}
+	})}
+	ended := make(chan error, 1)
+	go func() {
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodPut, "http://cluster.test", http.NoBody)
+		if err == nil {
+			_, err = w.RoundTrip(r) //nolint:bodyclose // there is no answer
+		}
+		ended <- err
+	}()
+	<-sending
+	if err := one.Update(t.Context(), resourcelock.LeaderElectionRecord{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ended; !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v", err)
 	}
 }
 

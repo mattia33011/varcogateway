@@ -119,7 +119,7 @@ func (e *Election) begin(cluster *rest.Config, namespace string, o *ctrl.Options
 	if err != nil {
 		return fmt.Errorf("prepare the election: %w", err)
 	}
-	t := &term{election: e, Interface: &resourcelock.LeaseLock{
+	t := &term{election: e, given: make(chan struct{}), Interface: &resourcelock.LeaseLock{
 		LeaseMeta: metav1.ObjectMeta{Namespace: namespace, Name: e.name}, Client: client,
 		LockConfig: resourcelock.ResourceLockConfig{Identity: host + "_" + string(uuid.NewUUID())},
 	}}
@@ -149,6 +149,8 @@ type term struct {
 	renewed time.Time
 	over    bool
 	timer   *time.Timer
+	// given is closed when the Lease is given back: another may take it at once.
+	given chan struct{}
 }
 
 // until is the moment from which this term writes nothing, zero without the Lease.
@@ -188,8 +190,10 @@ func (t *term) write(ctx context.Context, record resourcelock.LeaderElectionReco
 	send func(context.Context, resourcelock.LeaderElectionRecord) error,
 ) error {
 	if record.HolderIdentity != t.Identity() {
-		// Given back: nothing is written from before the other can take it.
-		t.end()
+		// Given back: nothing is written from before the other can take it, and what is
+		// still on its way is given up. The library gives it back without waiting for a
+		// controller that takes too long to stop.
+		t.giveBack()
 		return send(ctx, record)
 	}
 	if t.lapsed() {
@@ -237,6 +241,18 @@ func (t *term) end() {
 	}
 }
 
+// giveBack is end for a Lease that another may take at once.
+func (t *term) giveBack() {
+	t.end()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	select {
+	case <-t.given:
+	default:
+		close(t.given)
+	}
+}
+
 // lose is end for a Lease that was not given back.
 func (t *term) lose() {
 	t.mu.Lock()
@@ -268,6 +284,15 @@ func (w onlyWhoLeads) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, errNotLeading
 	}
 	ctx, cancel := context.WithDeadline(r.Context(), until.Add((leaseDuration-leadFor)/2))
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-w.term.given:
+			cancel()
+		case <-done:
+		}
+	}()
+	defer close(done)
 	answer, err := w.next.RoundTrip(r.WithContext(ctx))
 	if err != nil {
 		cancel()
