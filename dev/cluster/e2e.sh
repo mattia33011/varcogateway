@@ -18,7 +18,7 @@
 # E2E_HOST is how the pods reach this machine, when the script does not guess it.
 # E2E_STORE=1 installs a Valkey, with a password and TLS, where the rate limits are
 # counted for all the replicas of the proxy (PROXY_REPLICAS in up.sh), and runs only
-# the test of that.
+# the tests of that.
 # E2E_KEEP=1 keeps the cluster it created. The logs of a failure (Varco, pods,
 # events) are in E2E_LOGS, .local/e2e by default. The default kubeconfig and the
 # active Docker context are never touched.
@@ -196,13 +196,13 @@ export VARCO_E2E_HOST=$E2E_HOST
 export VARCO_E2E_KUBECONFIG=$KUBECONFIG_FILE VARCO_E2E_GATEWAY_PORT=$port VARCO_E2E_LOG_DIR=$LOGS
 export VARCO_E2E_DRIVER=$IMPLEMENTATION
 # The scenarios of both, and those of each.
-tests='TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestRateLimitWithSeveralReplicas|TestHTTPSOnAGateway|TestExternalBackendsOnAGateway|TestChangingTheAddressOnAGateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAGateway|TestThePathTheBackendReceivesOnAGateway|TestCORSOnAGateway|TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS|TestKeysExpireWithoutVarco|TestTheLastUseOfAKey'
+tests='TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestRateLimitWithSeveralReplicas|TestHTTPSOnAGateway|TestExternalBackendsOnAGateway|TestChangingTheAddressOnAGateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAGateway|TestThePathTheBackendReceivesOnAGateway|TestCORSOnAGateway|TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS|TestKeysExpireWithoutVarco|TestTheLastUseOfAKey|TestTheTrafficOfAnAPIOnAGateway'
 if [[ $IMPLEMENTATION == envoy-gateway ]]; then
   tests+='|TestEnvoyGateway.*|TestTheKeysAreEncryptedOnEnvoyGateway|TestABadCertificateOnEnvoyGateway'
 else
   tests+='|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers|TestRecordingOnAgentgateway'
 fi
 if [[ ${E2E_STORE:-0} == 1 ]]; then
-  tests=TestALimitIsSharedByTheReplicas
+  tests='TestALimitIsSharedByTheReplicas|TestTheTrafficOfAnAPIOnAGateway'
 fi
 go test -tags cluster -count=1 -timeout "${E2E_TIMEOUT:-60m}" -v -run "${E2E_RUN:-^($tests)\$}" ./cmd/varco 2>&1 | tee "$LOGS/go-test.log"

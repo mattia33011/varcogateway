@@ -10,6 +10,7 @@ import (
 	"net/http"
 
 	"github.com/mattia33011/varcogateway/internal/controller"
+	"github.com/mattia33011/varcogateway/internal/driver"
 	"github.com/mattia33011/varcogateway/internal/traffic"
 )
 
@@ -53,12 +54,20 @@ func (o operations) GetApiTraffic(ctx context.Context, request GetApiTrafficRequ
 		out.State = TrafficStateNotConfigured
 		return GetApiTraffic200JSONResponse(out), nil
 	}
-	found, err := o.traffic.Read(ctx, traffic.Target{
-		Metrics: g.Capabilities.Traffic, Namespace: o.namespace,
+	target := traffic.Target{
+		Traffic: g.Capabilities.Traffic,
 		// Both names: an API that moved had its traffic on either.
-		Routes:           []string{controller.RouteName(api.Name), controller.SpareRouteName(api.Name)},
-		GatewayNamespace: g.Namespace, GatewayName: g.Name,
-	}, length)
+		Routes: []string{controller.RouteName(api.Name), controller.SpareRouteName(api.Name)},
+		Host: driver.Host{
+			Namespace: o.namespace, Gateway: driver.Gateway{Namespace: g.Namespace, Name: g.Name, ControllerName: g.ControllerName},
+			ListenerSet: controller.ListenerSetName(g.Namespace, g.Name, string(api.Spec.Deployed.Address.Host)),
+		},
+	}
+	means := target.Means(length)
+	if means.UncountedWithoutEndpoints && o.backendDown(api) != nil {
+		out.BackendDownUncounted = new(true)
+	}
+	found, err := o.traffic.Read(ctx, target, length)
 	switch {
 	case errors.Is(err, traffic.ErrNoRequests):
 		out.State = TrafficStateNoRequests
@@ -70,9 +79,13 @@ func (o operations) GetApiTraffic(ctx context.Context, request GetApiTrafficRequ
 	default:
 		out.State = TrafficStateOk
 		out.Figures = &TrafficFigures{
-			Requests: rounded(found.Requests), BackendErrors: rounded(found.BackendErrors),
-			RefusedNoKey: rounded(found.RefusedNoKey), RefusedRateLimit: rounded(found.RefusedRateLimit),
-			LatencyP50Ms: milliseconds(found.P50), LatencyP95Ms: milliseconds(found.P95),
+			Requests: rounded(means.Requests, found.Requests), BackendErrors: rounded(means.BackendErrors, found.BackendErrors),
+			RefusedNoKey:     rounded(means.RefusedKey, found.RefusedNoKey),
+			RefusedRateLimit: rounded(means.RefusedRateLimit, found.RefusedRateLimit),
+			LatencyP50Ms:     milliseconds(found.P50), LatencyP95Ms: milliseconds(found.P95),
+		}
+		if missing := missingFigures(means); len(missing) > 0 {
+			out.Missing = &missing
 		}
 		points := make([]TrafficPoint, len(found.Points))
 		for i, p := range found.Points {
@@ -83,7 +96,31 @@ func (o operations) GetApiTraffic(ctx context.Context, request GetApiTrafficRequ
 	return GetApiTraffic200JSONResponse(out), nil
 }
 
-func rounded(v float64) int { return int(math.Round(v)) }
+// missingFigures are those that the driver says it has not, and why.
+func missingFigures(m driver.Traffic) []MissingFigure {
+	var out []MissingFigure
+	for _, f := range []struct {
+		name MissingFigureFigure
+		how  driver.Figure
+	}{
+		{Requests, m.Requests}, {BackendErrors, m.BackendErrors},
+		{RefusedNoKey, m.RefusedKey}, {RefusedRateLimit, m.RefusedRateLimit},
+		{Latency, m.Latency},
+	} {
+		if f.how.Query == "" {
+			out = append(out, MissingFigure{Figure: f.name, Message: f.how.Missing})
+		}
+	}
+	return out
+}
+
+// rounded is nil for a figure that the Gateway does not have.
+func rounded(f driver.Figure, v float64) *int {
+	if f.Query == "" || math.IsNaN(v) || math.IsInf(v, 0) {
+		return nil
+	}
+	return new(int(math.Round(v)))
+}
 
 // milliseconds is nil for a latency that is not known.
 func milliseconds(seconds float64) *float64 {

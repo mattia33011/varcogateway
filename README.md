@@ -132,7 +132,7 @@ What is different from agentgateway:
   your hosts, for example from Let's Encrypt, stays yours, and Varco does not read or change it.
 - All the protected APIs of a Gateway share one `SecurityPolicy`, and each host has a route that never answers, named
   `….hold`: they keep open connections, such as WebSockets, when other APIs come and go. Do not delete them.
-- Calls cannot be recorded, and the panel shows no traffic.
+- Calls cannot be recorded.
 - [The limits](docs/limits.md#envoy-gateway) are its own.
 
 **OIDC provider.** Any provider that supports the authorization code flow with PKCE and publishes its

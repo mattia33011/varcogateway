@@ -147,11 +147,15 @@ request instead.
 **Traffic**, on the page of a deployed API, shows its requests, the errors of the Backend, what the Gateway refused and
 the latency, over the last hour, day or week. The Gateway measures them and Prometheus stores them, so it needs:
 
-1. a Prometheus that scrapes the pods of the Gateway;
+1. a Prometheus that scrapes the pods of the Gateway: [a ready example](../deploy/chart/README.md#connect-prometheus);
 2. its address in `config.prometheus.url`, in the [values of the chart](../deploy/chart/README.md#values).
 
 Varco works without it, and does not look for one by itself. When there are no figures the page says why, and never
 shows a zero for something it does not know. The numbers are estimates of Prometheus, not an exact count to bill from.
+
+A Gateway may lack a figure: the page then gives the reason in place of the number. On Envoy Gateway the requests over a
+rate limit have a number only when the limit is shared by the replicas, and those refused while the Backend has no ready
+endpoints are not counted: the page says so while that lasts. [The limits](limits.md#metrics-and-traffic).
 
 ### See the calls
 

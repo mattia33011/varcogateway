@@ -75,9 +75,13 @@ not call the Backend. External hosts and Services of type `ExternalName` are not
 Service of its own, so that a NetworkPolicy can limit it.
 
 The traffic of an API is read from Prometheus with a few fixed queries: the panel never sends a query. A person who can
-see an API can see its traffic. The names of the metrics are those of agentgateway 1.8.1; another version
+see an API can see its traffic. The names of the metrics are those of agentgateway 1.8.1 and Envoy Gateway 1.10.1; another version
 may change them, and the panel then says that there are no metrics. The requests that Varco sends to
 check a Protected API are counted among those without a valid Key, about two a minute.
+
+Prometheus does not count what a series already has when it first sees it. A series starts with the first answer of a kind
+(a status, a reason) from each replica of the proxy: that one, and those before the next scrape, are missing from the figures. With 3
+replicas just started, 11 of 30 errors of a Backend were shown; once each replica had answered with one, all were. It is so with every Gateway.
 
 ## Recorded calls
 
@@ -337,7 +341,20 @@ k3d with Envoy Gateway 1.10.1 (`IMPLEMENTATION=envoy-gateway dev/cluster/e2e.sh`
   asks for a Key all the same, except on a connection left from before one of the changes above.
 - **A certificate that is expired is not served at all**: a client that does not verify cannot connect either.
 - **Replicas of the proxy** are counted only with `proxyNamespace` ([why](#counting-the-replicas-of-the-proxy)).
-- **No recording of calls and no traffic** in the panel.
+- **No recording of calls** in the panel.
+- **The traffic** has the figures of agentgateway, with some gaps. Read through Prometheus on k3d and compared with requests that
+  were counted, each figure came within 15% of what was sent, also after a change of path, when the route has its second name:
+  - The 429 of a limit that each replica counts have no number, and are not among the requests either: Envoy has one
+    counter for all the APIs. When the limit is shared, those that the verifier refuses are counted; the few that a replica
+    refuses by itself, as when the store is down, are not.
+  - While a Backend has no ready endpoints its requests are in no figure: of 40 refused, none was counted. The tab says so
+    from when Varco reports the Backend, after about a minute, and only while it lasts.
+  - Requests answered 503 because the verifier does not answer are in no figure. From the source of Envoy, not tried.
+  - An error of the Backend and a Backend that was not reached are not told apart in the dashboard.
+  - The latency is that of the Backend, without the question to the verifier. It is an estimate within the buckets of Envoy: with a
+    Backend that takes 100 ms, and a quarter of the answers or more at once, the median read 58 to 71 ms.
+  - An `EnvoyProxy` that turns the metrics off, filters or renames them, or merges the Backends (`mergeBackends`), takes figures
+    away. Read in the documentation of Envoy Gateway, not tried. Not tried either: the traffic of an external Backend.
 - **Policies of others.** Three are conflicts: a `SecurityPolicy` on the route or the `ListenerSet` that takes the place of
   the one of Varco, a `ClientTrafficPolicy` that writes the `Authorization` header before it is read, and every
   `EnvoyPatchPolicy` on the Gateway or its class. `EnvoyProxy.spec.filterOrder` and extension policies are not checked. A

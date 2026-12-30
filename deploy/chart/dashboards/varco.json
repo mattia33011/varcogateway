@@ -1,7 +1,7 @@
 {
   "uid": "varco",
   "title": "Varco",
-  "description": "The APIs that Varco exposes. The traffic is that measured by agentgateway.",
+  "description": "The APIs that Varco exposes. The traffic is that measured by the Gateways, agentgateway or Envoy Gateway.",
   "tags": [
     "varco"
   ],
@@ -416,7 +416,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (api) (label_replace(rate(agentgateway_requests_total{route=~\"$namespace/varco-($api)([.]2)?\", reason!~\"APIKeyAuth|Authorization\"}[$__rate_interval]), \"api\", \"$1\", \"route\", \"[^/]+/varco-([^.]+)([.]2)?\"))",
+          "expr": "sum by (api) (label_replace(rate(agentgateway_requests_total{route=~\"$namespace/varco-($api)([.]2)?\", reason!~\"APIKeyAuth|Authorization\"}[$__rate_interval]), \"api\", \"$1\", \"route\", \"[^/]+/varco-([^.]+)([.]2)?\") or label_replace(rate(envoy_cluster_upstream_rq{envoy_cluster_name=~\"httproute/$namespace/varco-($api)/rule/0\"}[$__rate_interval]), \"api\", \"$1\", \"envoy_cluster_name\", \"[^/]+/[^/]+/varco-([^/]+)/rule/.\") or label_replace(rate(envoy_cluster_2_rule_0_upstream_rq{envoy_cluster_name=~\"httproute/$namespace/varco-($api)\"}[$__rate_interval]), \"api\", \"$1\", \"envoy_cluster_name\", \"[^/]+/[^/]+/varco-(.+)\") or label_replace(rate(envoy_cluster_upstream_rq{envoy_cluster_name=~\"httproute/$namespace/varco-($api)/rule/1\", envoy_response_code=\"429\"}[$__rate_interval]), \"api\", \"$1\", \"envoy_cluster_name\", \"[^/]+/[^/]+/varco-([^/]+)/rule/.\") or label_replace(label_replace(rate(envoy_cluster_2_rule_1_upstream_rq{envoy_cluster_name=~\"httproute/$namespace/varco-($api)\", envoy_response_code=\"429\"}[$__rate_interval]), \"api\", \"$1\", \"envoy_cluster_name\", \"[^/]+/[^/]+/varco-(.+)\"), \"rule\", \"1\", \"\", \"\"))",
           "legendFormat": "{{api}}"
         }
       ],
@@ -467,7 +467,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (api) (label_replace(rate(agentgateway_requests_total{route=~\"$namespace/varco-($api)([.]2)?\", reason=\"Upstream\", status=~\"5..\"}[$__rate_interval]), \"api\", \"$1\", \"route\", \"[^/]+/varco-([^.]+)([.]2)?\"))",
+          "expr": "sum by (api) (label_replace(rate(agentgateway_requests_total{route=~\"$namespace/varco-($api)([.]2)?\", reason=\"Upstream\", status=~\"5..\"}[$__rate_interval]), \"api\", \"$1\", \"route\", \"[^/]+/varco-([^.]+)([.]2)?\") or label_replace(rate(envoy_cluster_upstream_rq{envoy_cluster_name=~\"httproute/$namespace/varco-($api)/rule/0\", envoy_response_code=~\"5..\"}[$__rate_interval]), \"api\", \"$1\", \"envoy_cluster_name\", \"[^/]+/[^/]+/varco-([^/]+)/rule/.\") or label_replace(rate(envoy_cluster_2_rule_0_upstream_rq{envoy_cluster_name=~\"httproute/$namespace/varco-($api)\", envoy_response_code=~\"5..\"}[$__rate_interval]), \"api\", \"$1\", \"envoy_cluster_name\", \"[^/]+/[^/]+/varco-(.+)\"))",
           "legendFormat": "{{api}}, 5xx"
         },
         {
@@ -504,7 +504,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "Envoy Gateway does not tell the Backends that were not reached from those that answered 5xx, and counts no request while a Backend has no ready endpoints."
     },
     {
       "id": 10,
@@ -520,7 +521,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Varco's own check adds about two requests a minute without a Key to each Protected API: they are among the 401.",
+      "description": "Varco's own check adds about two requests a minute without a Key to each Protected API: they are among the 401. On Envoy Gateway the 429 are only those of a limit shared by the replicas: it does not tell of which API the others are.",
       "targets": [
         {
           "refId": "A",
@@ -528,7 +529,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(agentgateway_requests_total{route=~\"$namespace/varco-($api)([.]2)?\", reason=~\"APIKeyAuth|Authorization\"}[$__rate_interval]))",
+          "expr": "sum (label_replace(rate(agentgateway_requests_total{route=~\"$namespace/varco-($api)([.]2)?\", reason=~\"APIKeyAuth|Authorization\"}[$__rate_interval]), \"api\", \"$1\", \"route\", \"[^/]+/varco-([^.]+)([.]2)?\") or label_replace(rate(envoy_cluster_upstream_rq{envoy_cluster_name=~\"httproute/$namespace/varco-($api)/rule/1\", envoy_response_code=\"401\"}[$__rate_interval]), \"api\", \"$1\", \"envoy_cluster_name\", \"[^/]+/[^/]+/varco-([^/]+)/rule/.\") or label_replace(rate(envoy_cluster_2_rule_1_upstream_rq{envoy_cluster_name=~\"httproute/$namespace/varco-($api)\", envoy_response_code=\"401\"}[$__rate_interval]), \"api\", \"$1\", \"envoy_cluster_name\", \"[^/]+/[^/]+/varco-(.+)\"))",
           "legendFormat": "No valid Key (401)"
         },
         {
@@ -537,7 +538,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(agentgateway_requests_total{route=~\"$namespace/varco-($api)([.]2)?\", reason=~\"RateLimit|ExtAuth\", status=\"429\"}[$__rate_interval]))",
+          "expr": "sum (label_replace(rate(agentgateway_requests_total{route=~\"$namespace/varco-($api)([.]2)?\", reason=~\"RateLimit|ExtAuth\", status=\"429\"}[$__rate_interval]), \"api\", \"$1\", \"route\", \"[^/]+/varco-([^.]+)([.]2)?\") or label_replace(rate(envoy_cluster_ext_authz_denied{envoy_cluster_name=~\"httproute/$namespace/varco-($api)/rule/0\"}[$__rate_interval]), \"api\", \"$1\", \"envoy_cluster_name\", \"[^/]+/[^/]+/varco-([^/]+)/rule/.\") or label_replace(rate(envoy_cluster_2_rule_0_ext_authz_denied{envoy_cluster_name=~\"httproute/$namespace/varco-($api)\"}[$__rate_interval]), \"api\", \"$1\", \"envoy_cluster_name\", \"[^/]+/[^/]+/varco-(.+)\") or label_replace(rate(envoy_cluster_upstream_rq{envoy_cluster_name=~\"httproute/$namespace/varco-($api)/rule/1\", envoy_response_code=\"429\"}[$__rate_interval]), \"api\", \"$1\", \"envoy_cluster_name\", \"[^/]+/[^/]+/varco-([^/]+)/rule/.\") or label_replace(rate(envoy_cluster_2_rule_1_upstream_rq{envoy_cluster_name=~\"httproute/$namespace/varco-($api)\", envoy_response_code=\"429\"}[$__rate_interval]), \"api\", \"$1\", \"envoy_cluster_name\", \"[^/]+/[^/]+/varco-(.+)\"))",
           "legendFormat": "Rate limit (429)"
         }
       ],
@@ -590,6 +591,15 @@
             "uid": "${datasource}"
           },
           "expr": "histogram_quantile(0.95, sum by (api, le) (label_replace(rate(agentgateway_request_duration_seconds_bucket{route=~\"$namespace/varco-($api)([.]2)?\", reason=\"Upstream\"}[$__rate_interval]), \"api\", \"$1\", \"route\", \"[^/]+/varco-([^.]+)([.]2)?\")))",
+          "legendFormat": "{{api}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (api, le) (label_replace(rate(envoy_cluster_upstream_rq_time_bucket{envoy_cluster_name=~\"httproute/$namespace/varco-($api)/rule/0\"}[$__rate_interval]), \"api\", \"$1\", \"envoy_cluster_name\", \"[^/]+/[^/]+/varco-([^/]+)/rule/.\") or label_replace(rate(envoy_cluster_2_rule_0_upstream_rq_time_bucket{envoy_cluster_name=~\"httproute/$namespace/varco-($api)\"}[$__rate_interval]), \"api\", \"$1\", \"envoy_cluster_name\", \"[^/]+/[^/]+/varco-(.+)\"))) / 1000",
           "legendFormat": "{{api}}"
         }
       ],
