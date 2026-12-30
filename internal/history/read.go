@@ -53,8 +53,9 @@ type Page struct {
 }
 
 // List reads a page of the history, newest first. Ordering is by identifier,
-// which is never reused, so paging by Before neither repeats nor skips entries
-// while others are written or pruned.
+// which is never reused, so paging by Before does not repeat entries while others
+// are written or pruned. With several replicas an entry of this very moment can
+// show below one already read: it is there when the page is read again.
 func (s *Store) List(ctx context.Context, q Query) (Page, error) {
 	if s == nil {
 		return Page{}, errors.New("read history: no history is kept")
@@ -62,6 +63,8 @@ func (s *Store) List(ctx context.Context, q Query) (Page, error) {
 	if q.Limit < 1 {
 		return Page{}, errors.New("read history: the limit must be positive")
 	}
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
 	db, err := s.conn(ctx)
 	if err != nil {
 		return Page{}, fmt.Errorf("read history: %w", err)
@@ -71,12 +74,12 @@ func (s *Store) List(ctx context.Context, q Query) (Page, error) {
 			COALESCE(resource_name, ''), COALESCE(related_name, ''), outcome, completed_at IS NOT NULL,
 			COALESCE(method, ''), COALESCE(status, 0)
 		FROM history
-		WHERE (? = 0 OR id < ?)
-			AND (? = '' OR resource_type = ?)
-			AND (? = '' OR resource_name = ?)
+		WHERE ($1 = 0 OR id < $1)
+			AND ($2 = '' OR resource_type = $2)
+			AND ($3 = '' OR resource_name = $3)
 		ORDER BY id DESC
-		LIMIT ?`,
-		q.Before, q.Before, q.ResourceType, q.ResourceType, q.ResourceName, q.ResourceName, q.Limit+1)
+		LIMIT $4`,
+		q.Before, q.ResourceType, q.ResourceName, int64(q.Limit)+1)
 	if err != nil {
 		return Page{}, fmt.Errorf("read history: %w", err)
 	}

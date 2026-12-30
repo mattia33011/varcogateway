@@ -4,30 +4,23 @@
 package session
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/mattia33011/varcogateway/internal/database"
+	"github.com/mattia33011/varcogateway/internal/database/databasetest"
 )
 
-func newTestStore(t *testing.T) (*Store, string) {
+func newTestStore(t *testing.T) *Store {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "varco.db")
-	db := database.New(path, slog.New(slog.DiscardHandler))
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	return NewStore(db.Conn), path
+	return NewStore(databasetest.New(t).Conn)
 }
 
 var someone = Identity{User: "oidc:editor@example.com", Groups: []string{"oidc:ops", "oidc:dev"}}
@@ -42,7 +35,7 @@ func create(t *testing.T, s *Store) string {
 }
 
 func TestCreateAndLookup(t *testing.T) {
-	s, _ := newTestStore(t)
+	s := newTestStore(t)
 	token := create(t, s)
 	got, err := s.Lookup(context.Background(), token)
 	if err != nil {
@@ -57,7 +50,7 @@ func TestCreateAndLookup(t *testing.T) {
 }
 
 func TestNoGroups(t *testing.T) {
-	s, _ := newTestStore(t)
+	s := newTestStore(t)
 	token, err := s.Create(context.Background(), Identity{User: "oidc:a"})
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +62,7 @@ func TestNoGroups(t *testing.T) {
 }
 
 func TestTokensAreRandom(t *testing.T) {
-	s, _ := newTestStore(t)
+	s := newTestStore(t)
 	a, b := create(t, s), create(t, s)
 	if a == b {
 		t.Fatal("same token twice")
@@ -81,20 +74,11 @@ func TestTokensAreRandom(t *testing.T) {
 }
 
 func TestDatabaseDoesNotHoldTheToken(t *testing.T) {
-	s, path := newTestStore(t)
+	s := newTestStore(t)
 	token := create(t, s)
 	raw, err := base64.RawURLEncoding.DecodeString(token)
 	if err != nil {
 		t.Fatal(err)
-	}
-	for _, name := range []string{path, path + "-wal"} {
-		data, err := os.ReadFile(name) //nolint:gosec // a temporary file
-		if err != nil {
-			t.Fatal(err)
-		}
-		if bytes.Contains(data, []byte(token)) || bytes.Contains(data, raw) {
-			t.Errorf("%s holds the token", name)
-		}
 	}
 	// The stored value is of no use as a cookie.
 	db, err := s.conn(context.Background())
@@ -102,8 +86,14 @@ func TestDatabaseDoesNotHoldTheToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	var hash []byte
-	if err := db.QueryRowContext(context.Background(), "SELECT token_hash FROM sessions").Scan(&hash); err != nil {
+	var rest string
+	if err := db.QueryRowContext(context.Background(), "SELECT token_hash, username || user_groups FROM sessions").Scan(&hash, &rest); err != nil {
 		t.Fatal(err)
+	}
+	for _, held := range []string{string(hash), rest} {
+		if strings.Contains(held, token) || strings.Contains(held, string(raw)) {
+			t.Error("the database holds the token")
+		}
 	}
 	for _, stolen := range []string{string(hash), base64.RawURLEncoding.EncodeToString(hash)} {
 		if _, err := s.Lookup(context.Background(), stolen); !errors.Is(err, ErrNotFound) {
@@ -113,7 +103,7 @@ func TestDatabaseDoesNotHoldTheToken(t *testing.T) {
 }
 
 func TestUnknownTokens(t *testing.T) {
-	s, _ := newTestStore(t)
+	s := newTestStore(t)
 	token := create(t, s)
 	for _, other := range []string{"", "nothing", token + "a", token[1:]} {
 		if _, err := s.Lookup(context.Background(), other); !errors.Is(err, ErrNotFound) {
@@ -123,7 +113,7 @@ func TestUnknownTokens(t *testing.T) {
 }
 
 func TestExpiry(t *testing.T) {
-	s, _ := newTestStore(t)
+	s := newTestStore(t)
 	now := time.Now()
 	s.now = func() time.Time { return now }
 	token := create(t, s)
@@ -144,7 +134,7 @@ func TestExpiry(t *testing.T) {
 }
 
 func TestDelete(t *testing.T) {
-	s, _ := newTestStore(t)
+	s := newTestStore(t)
 	a, b := create(t, s), create(t, s)
 	if err := s.Delete(context.Background(), a); err != nil {
 		t.Fatal(err)
@@ -158,20 +148,9 @@ func TestDelete(t *testing.T) {
 }
 
 func TestRevokeAll(t *testing.T) {
-	s, path := newTestStore(t)
+	s := newTestStore(t)
 	a, b := create(t, s), create(t, s)
-
-	// As the command does: through its own connection, while the server is open.
-	other, err := database.OpenExisting(context.Background(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := other.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	n, err := NewStore(Fixed(other)).RevokeAll(context.Background())
+	n, err := s.RevokeAll(context.Background())
 	if err != nil || n != 2 {
 		t.Fatalf("revoked %d, %v", n, err)
 	}

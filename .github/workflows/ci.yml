@@ -86,6 +86,15 @@ jobs:
         run: make lint-go
       - name: Test
         run: make test-go
+      # The oldest and the newest version of PostgreSQL that are supported.
+      - name: Test on PostgreSQL 14
+        run: eval "$(dev/postgresql.sh start)" && make test-postgresql
+        env:
+          POSTGRESQL_VERSION: 14-alpine
+      - name: Test on PostgreSQL 18
+        run: eval "$(dev/postgresql.sh start)" && make test-postgresql
+        env:
+          POSTGRESQL_VERSION: 18-alpine
 
   frontend:
     name: Frontend

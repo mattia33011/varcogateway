@@ -20,6 +20,7 @@ import (
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
+	"github.com/mattia33011/varcogateway/internal/database/databasetest"
 )
 
 // kube talks to the API server of the test environment, with the Varco
@@ -239,9 +240,7 @@ func TestCreatingAKeyNamesItsEntry(t *testing.T) {
 func TestKeyIsNotCreatedWhenItsEntryCannotBeNamed(t *testing.T) {
 	e := newEnv(t)
 	ctx, _ := e.begin(t, actor, Event{Action: KeyCreate, Related: "shop"})
-	if _, err := e.db.ExecContext(t.Context(), "PRAGMA query_only = 1"); err != nil {
-		t.Fatal(err)
-	}
+	databasetest.ReadOnly(t, e.db)
 	if err := NewClient(kube).Create(ctx, key("shop-k2")); !errors.Is(err, ErrNotRecorded) {
 		t.Errorf("err = %v", err)
 	}
