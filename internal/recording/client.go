@@ -25,8 +25,10 @@ import (
 )
 
 const (
-	// answerWithin bounds a question to the recorder: one that takes longer is stuck.
+	// answerWithin bounds a question to the recorder, and stateWithin the one that tells
+	// whether it is stuck: it then holds back large answers on some Gateways.
 	answerWithin = 2 * time.Second
+	stateWithin  = time.Second
 	// identityLife is how long the panel uses a certificate it made for itself, and
 	// identityRetry how soon after a failure it makes another: the authority may have
 	// been replaced.
@@ -154,6 +156,8 @@ func pathOf(uid types.UID, more string) string {
 
 func (c *Client) state(ctx context.Context) (State, error) {
 	var s State
+	ctx, cancel := context.WithTimeout(ctx, stateWithin)
+	defer cancel()
 	err := c.ask(ctx, http.MethodGet, StatePath, nil, &s)
 	return s, err
 }

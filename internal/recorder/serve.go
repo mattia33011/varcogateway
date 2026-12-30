@@ -171,7 +171,11 @@ func (r *Recorder) Serve(ctx context.Context, on Listeners, certificate Certific
 	copies := &http.Server{
 		// No limit to a stream: a call can last long.
 		Handler: r, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 2 * time.Hour, ErrorLog: errorLog,
-		TLSConfig: certificate.TLS(), Protocols: protocols, HTTP2: &http.HTTP2Config{MaxConcurrentStreams: maxStreams},
+		TLSConfig: certificate.TLS(), Protocols: protocols, HTTP2: &http.HTTP2Config{
+			MaxConcurrentStreams: maxStreams,
+			// A proxy that is gone without a word leaves its streams.
+			SendPingTimeout: 30 * time.Second,
+		},
 	}
 	panel := &http.Server{
 		Handler: r.Panel(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second,

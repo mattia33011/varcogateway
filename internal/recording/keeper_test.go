@@ -420,6 +420,58 @@ func TestARecorderThatDoesNotAnswer(t *testing.T) {
 	}
 }
 
+// One that is stuck, with its connections open, holds back large answers until the
+// Gateways are told.
+func TestARecorderThatIsStuck(t *testing.T) {
+	f := newFixture(t)
+	behind := f.address
+	l, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	var stuck atomic.Bool
+	pass := func(to, from net.Conn) {
+		buffer := make([]byte, 32<<10)
+		for {
+			n, err := from.Read(buffer)
+			for stuck.Load() {
+				time.Sleep(10 * time.Millisecond)
+			}
+			if _, wrong := to.Write(buffer[:n]); err != nil || wrong != nil {
+				_ = to.Close()
+				return
+			}
+		}
+	}
+	go func() {
+		for {
+			in, err := l.Accept()
+			if err != nil {
+				return
+			}
+			out, err := new(net.Dialer).Dial("tcp", behind)
+			if err != nil {
+				_ = in.Close()
+				continue
+			}
+			go pass(out, in)
+			go pass(in, out)
+		}
+	}()
+	f.address = l.Addr().String()
+	k, _ := f.running()
+	t.Cleanup(func() { stuck.Store(false) })
+	f.start(k, "orders", agent)
+	f.start(k, "payments", envoy)
+	stuck.Store(true)
+	start := time.Now()
+	f.eventually("the Gateways send nothing", func() bool { return f.log() == nil && f.sent() == 0 })
+	if took := time.Since(start); took > 3500*time.Millisecond {
+		t.Errorf("the Gateways were told %s after", took)
+	}
+}
+
 func TestTheLastReplicaEndsTheRecordings(t *testing.T) {
 	f := newFixture(t)
 	one, stopOne := f.running()

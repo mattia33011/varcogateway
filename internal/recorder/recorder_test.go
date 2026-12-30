@@ -599,3 +599,40 @@ func TestWhatThePanelIsAnswered(t *testing.T) {
 		t.Errorf("after the last left: %+v, %v", state, err)
 	}
 }
+
+// Many large answers at once, on the one connection of a proxy: a stream that is not
+// read holds back the others, and with them the calls.
+func TestManyLargeAnswersAtOnce(t *testing.T) {
+	const calls, size = 60, 1 << 20
+	f := newFixture(t)
+	f.begin("orders")
+	server := f.copyServer()
+	done := make(chan string, calls)
+	for range calls {
+		s := f.stream(server)
+		go func() {
+			s.send(
+				with(t, headersMessage(fieldRequestHeaders, true, ":method", "GET", ":path", "/"), map[string]any{"xds.route_name": ordersRoute}),
+				headersMessage(fieldResponseHeaders, false, ":status", "200"),
+				bodyMessage(fieldResponseBody, false, strings.Repeat("a", size)), bodyMessage(fieldResponseBody, true, "end"),
+			)
+			done <- s.status()
+		}()
+	}
+	limit := time.After(20 * time.Second)
+	for i := range calls {
+		select {
+		case got := <-done:
+			if got != statusOK {
+				t.Errorf("status = %q", got)
+			}
+		case <-limit:
+			t.Fatalf("%d of %d answers were read", i, calls)
+		}
+	}
+	for _, c := range f.whole("orders") {
+		if c.Response.Size != size+3 || !c.Response.Cut || len(c.Response.Body) != driver.MaxRecordedBody {
+			t.Fatalf("response: %d bytes, cut %v, shown %d", c.Response.Size, c.Response.Cut, len(c.Response.Body))
+		}
+	}
+}

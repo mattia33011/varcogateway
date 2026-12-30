@@ -66,10 +66,9 @@ type Recorder struct {
 	// secret is in the path of the OTLP logs, so that nobody else can make calls up.
 	secret   string
 	instance string
-	// receiving bounds the memory: one delivery of logs at a time, and few large
-	// messages. streams counts the calls being copied.
+	// receiving bounds the memory: one delivery of logs at a time. streams counts the
+	// calls being copied.
 	receiving chan struct{}
-	large     chan struct{}
 	streams   atomic.Int64
 
 	mu       sync.Mutex
@@ -113,7 +112,7 @@ func New(o Options) *Recorder {
 	now := o.Now()
 	return &Recorder{
 		options: o, secret: rand.Text(), instance: rand.Text(),
-		receiving: make(chan struct{}, 1), large: make(chan struct{}, maxLarge),
+		receiving: make(chan struct{}, 1),
 		// The numbers go on after those of a recorder that was here before: a page that
 		// is open must not show another call under the number it knows.
 		last: now.Unix() << 20,
@@ -178,7 +177,10 @@ func (r *Recorder) tidy(ctx context.Context) {
 		}
 	}
 	r.mu.Lock()
-	r.left = nil
+	// Unless a panel came back meanwhile.
+	if now.Sub(r.asked) >= alone {
+		r.left = nil
+	}
 	r.mu.Unlock()
 }
 
@@ -264,9 +266,7 @@ func (r *Recorder) start(uid types.UID, asked recording.Asked) error {
 		uid: uid, number: r.last, asked: asked, started: now, ends: now.Add(recording.Length), open: map[*exchange]struct{}{},
 	}
 	for _, object := range asked.Idle {
-		if !slices.ContainsFunc(r.left, func(o map[string]any) bool { return same(o, object) }) {
-			r.left = append(r.left, object)
-		}
+		r.left = append(slices.DeleteFunc(slices.Clone(r.left), func(o map[string]any) bool { return same(o, object) }), object)
 	}
 	r.version++
 	r.mu.Unlock()

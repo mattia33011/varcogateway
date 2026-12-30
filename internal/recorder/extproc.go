@@ -4,6 +4,7 @@
 package recorder
 
 import (
+	"bufio"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -30,12 +31,12 @@ import (
 
 const (
 	extProcPath = "/envoy.service.ext_proc.v3.ExternalProcessor/Process"
-	// maxFrame bounds a message. Beyond largeFrame only maxLarge are read at a time.
-	maxFrame   = 4 << 20
-	largeFrame = 64 << 10
-	maxLarge   = 16
+	// maxField bounds what is read whole of a message, which is all but the bodies.
+	maxField = 128 << 10
 	// maxStreams is how many calls are copied at the same time.
 	maxStreams = 2000
+	// beginWithin is how long a stream may stay without a message.
+	beginWithin = 10 * time.Second
 
 	statusOK        = "0"
 	statusInvalid   = "3"
@@ -56,8 +57,10 @@ const (
 type piece struct {
 	field   protowire.Number
 	headers []pair
-	body    []byte
-	last    bool
+	// body is the beginning of a piece of a body, and size how long the piece is.
+	body []byte
+	size int
+	last bool
 	// attributes are those that the policy asked for.
 	attributes map[string]string
 }
@@ -94,47 +97,154 @@ func fields(data []byte, do func(n protowire.Number, bytes []byte, number uint64
 	return nil
 }
 
-func pieceOf(data []byte) (piece, error) {
+// unread is what is left of a message while it is read.
+type unread struct {
+	in   *bufio.Reader
+	left int
+}
+
+var errShort = errors.New("a message ends before its fields do")
+
+func (m *unread) ReadByte() (byte, error) {
+	if m.left == 0 {
+		return 0, errShort
+	}
+	b, err := m.in.ReadByte()
+	if err != nil {
+		return 0, fmt.Errorf("%w: %w", errGone, err)
+	}
+	m.left--
+	return b, nil
+}
+
+// take reads the first n bytes, or as many as keep, and passes over the others.
+func (m *unread) take(n, keep int) ([]byte, error) {
+	if n > m.left {
+		return nil, errShort
+	}
+	m.left -= n
+	data := make([]byte, min(n, keep))
+	if _, err := io.ReadFull(m.in, data); err != nil {
+		return nil, fmt.Errorf("%w: %w", errGone, err)
+	}
+	if _, err := m.in.Discard(n - len(data)); err != nil {
+		return nil, fmt.Errorf("%w: %w", errGone, err)
+	}
+	return data, nil
+}
+
+// next reads the number of a field, and its value: how many bytes follow when it has any.
+func (m *unread) next() (n protowire.Number, kind protowire.Type, value int, err error) {
+	tag, err := binary.ReadUvarint(m)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	n, kind = protowire.DecodeTag(tag)
+	var number uint64
+	switch kind {
+	case protowire.VarintType, protowire.BytesType:
+		if number, err = binary.ReadUvarint(m); err != nil {
+			return 0, 0, 0, err
+		}
+	case protowire.Fixed32Type:
+		_, err = m.take(4, 0)
+	case protowire.Fixed64Type:
+		_, err = m.take(8, 0)
+	default:
+		err = errors.New("a field of no known type")
+	}
+	if kind == protowire.BytesType && number > uint64(m.left) { //nolint:gosec // never negative
+		return 0, 0, 0, errShort
+	}
+	return n, kind, int(number), err //nolint:gosec // a length that fits, or a flag
+}
+
+// pieceOf reads a message as it arrives. Of a body only the beginning is kept, and no
+// stream waits for another: the proxy would hold back the calls of all of them.
+func pieceOf(in *bufio.Reader, size int) (piece, error) {
 	p := piece{attributes: map[string]string{}}
-	err := fields(data, func(n protowire.Number, bytes []byte, _ uint64) error {
+	m := &unread{in: in, left: size}
+	for m.left > 0 {
+		n, kind, length, err := m.next()
+		if err != nil {
+			return p, err
+		}
+		if kind != protowire.BytesType {
+			continue
+		}
+		if n == fieldRequestBody || n == fieldResponseBody {
+			p.field = n
+			m.left -= length
+			if err := p.readBody(&unread{in: in, left: length}); err != nil {
+				return p, err
+			}
+			continue
+		}
+		if length > maxField {
+			return p, errors.New("a message that is too large")
+		}
+		data, err := m.take(length, length)
+		if err != nil {
+			return p, err
+		}
 		switch n {
 		case fieldRequestHeaders, fieldResponseHeaders:
 			p.field = n
-			return fields(bytes, func(n protowire.Number, bytes []byte, number uint64) error {
-				switch n {
-				case 1:
-					return fields(bytes, func(n protowire.Number, bytes []byte, _ uint64) error {
-						if n != 1 {
-							return nil
-						}
-						h, err := pairOf(bytes)
-						p.headers = append(p.headers, h)
-						return err
-					})
-				case 3:
-					p.last = number != 0
-				}
-				return nil
-			})
-		case fieldRequestBody, fieldResponseBody:
-			p.field = n
-			return fields(bytes, func(n protowire.Number, bytes []byte, number uint64) error {
-				switch n {
-				case 1:
-					p.body = bytes
-				case 2:
-					p.last = number != 0
-				}
-				return nil
-			})
+			err = p.readHeaders(data)
 		case fieldResponseTrailers:
 			p.field, p.last = n, true
 		case fieldAttributes:
-			return attributesOf(bytes, p.attributes)
+			err = attributesOf(data, p.attributes)
+		}
+		if err != nil {
+			return p, err
+		}
+	}
+	return p, nil
+}
+
+// readBody reads a HttpBody.
+func (p *piece) readBody(m *unread) error {
+	for m.left > 0 {
+		n, kind, value, err := m.next()
+		if err != nil {
+			return err
+		}
+		switch {
+		case n == 1 && kind == protowire.BytesType:
+			p.size = value
+			if p.body, err = m.take(value, driver.MaxRecordedBody); err != nil {
+				return err
+			}
+		case kind == protowire.BytesType:
+			if _, err := m.take(value, 0); err != nil {
+				return err
+			}
+		case n == 2:
+			p.last = value != 0
+		}
+	}
+	return nil
+}
+
+// readHeaders reads a HttpHeaders.
+func (p *piece) readHeaders(data []byte) error {
+	return fields(data, func(n protowire.Number, bytes []byte, number uint64) error {
+		switch n {
+		case 1:
+			return fields(bytes, func(n protowire.Number, bytes []byte, _ uint64) error {
+				if n != 1 {
+					return nil
+				}
+				h, err := pairOf(bytes)
+				p.headers = append(p.headers, h)
+				return err
+			})
+		case 3:
+			p.last = number != 0
 		}
 		return nil
 	})
-	return p, err
 }
 
 // pairOf reads a HeaderValue. Envoy fills raw_value.
@@ -209,7 +319,7 @@ func (e *exchange) take(p piece) bool {
 		e.call.Path = hidePath(plain, query)
 		e.call.Request.Headers = shown(p.headers)
 	case fieldRequestBody:
-		e.requestSize += len(p.body)
+		e.requestSize += p.size
 		e.request = begin(e.request, p.body)
 	case fieldResponseHeaders:
 		e.responseShown = true
@@ -224,7 +334,7 @@ func (e *exchange) take(p piece) bool {
 			return true
 		}
 	case fieldResponseBody:
-		e.responseSize += len(p.body)
+		e.responseSize += p.size
 		e.response = begin(e.response, p.body)
 	}
 	for name, value := range p.attributes {
@@ -329,11 +439,16 @@ func (r *Recorder) process(w http.ResponseWriter, req *http.Request) {
 			e.finish()
 		}
 	}()
+	// The deadline wakes up who is reading.
+	wake := func() { _ = control.SetReadDeadline(time.Now()) }
+	silent := time.AfterFunc(beginWithin, wake)
+	defer silent.Stop()
+	in := bufio.NewReader(req.Body)
 	for {
-		done, err := r.read(req.Body, func(p piece) bool {
+		done, err := read(in, func(p piece) bool {
+			silent.Stop()
 			if e == nil {
-				// The deadline wakes up who is reading.
-				if e = r.open(p.attributes["xds.route_name"], func() { _ = control.SetReadDeadline(time.Now()) }); e == nil {
+				if e = r.open(p.attributes["xds.route_name"], wake); e == nil {
 					return true
 				}
 			}
@@ -351,25 +466,16 @@ func (r *Recorder) process(w http.ResponseWriter, req *http.Request) {
 // errGone is a stream that was cut.
 var errGone = errors.New("the stream is over")
 
-// read reads one message of gRPC and gives it to take, which must not keep it.
-func (r *Recorder) read(body io.Reader, take func(piece) bool) (bool, error) {
+// read reads one message of gRPC and gives it to take.
+func read(in *bufio.Reader, take func(piece) bool) (bool, error) {
 	var head [5]byte
-	if _, err := io.ReadFull(body, head[:]); err != nil {
+	if _, err := io.ReadFull(in, head[:]); err != nil {
 		return false, fmt.Errorf("%w: %w", errGone, err)
 	}
-	size := binary.BigEndian.Uint32(head[1:])
-	if head[0] != 0 || size > maxFrame {
-		return false, errors.New("a message that is compressed or too large")
+	if head[0] != 0 {
+		return false, errors.New("a message that is compressed")
 	}
-	if size > largeFrame {
-		r.large <- struct{}{}
-		defer func() { <-r.large }()
-	}
-	data := make([]byte, size)
-	if _, err := io.ReadFull(body, data); err != nil {
-		return false, fmt.Errorf("%w: %w", errGone, err)
-	}
-	p, err := pieceOf(data)
+	p, err := pieceOf(in, int(binary.BigEndian.Uint32(head[1:])))
 	if err != nil {
 		return false, fmt.Errorf("read a message of ext_proc: %w", err)
 	}

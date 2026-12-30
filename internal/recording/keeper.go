@@ -28,7 +28,8 @@ import (
 
 const (
 	// askEvery is how often the recorder is asked how it is, and silent how many times
-	// in a row it does not answer before the Gateways are told to stop sending.
+	// in a row it does not answer before the Gateways are told to stop sending. With
+	// stateWithin it makes three seconds at most.
 	askEvery = time.Second
 	silent   = 2
 	// lookEvery is how often the resources on the Gateways are looked at while
@@ -182,7 +183,7 @@ func (k *Keeper) Stop(ctx context.Context, uid types.UID) {
 		return
 	}
 	// Without an answer nothing is known, and everything is taken off.
-	k.look(ctx, State{}, err != nil)
+	_ = k.look(ctx, State{}, err != nil)
 	k.options.Changed()
 }
 
@@ -212,7 +213,7 @@ func (k *Keeper) Lost(ctx context.Context) {
 	defer cancel()
 	// The Gateways do not wait for the recorder, which may not answer.
 	var both sync.WaitGroup
-	both.Go(func() { k.look(ctx, State{}, true) })
+	both.Go(func() { _ = k.look(ctx, State{}, true) })
 	both.Go(func() {
 		if state, err := k.options.Recorder.state(ctx); err == nil {
 			for _, r := range state.Recordings {
@@ -255,7 +256,7 @@ func (k *Keeper) Run(ctx context.Context) {
 			// Once: a replica that alone cannot reach it does not undo what others do.
 			if failures++; failures >= silent && !forgotten {
 				k.options.Logger.WarnContext(ctx, "the recorder does not answer: the Gateways are told to send it nothing", "error", err)
-				forgotten = k.look(ctx, State{}, true)
+				forgotten = k.look(ctx, State{}, true) == nil
 				k.options.Changed()
 			}
 		default:
@@ -270,11 +271,15 @@ func (k *Keeper) Run(ctx context.Context) {
 			if len(state.Recordings) > 0 {
 				wait = lookEvery
 			}
-			if dirty || time.Since(looked) >= wait {
-				dirty = !k.look(ctx, state, false)
-				looked = time.Now()
-			}
 			before, failures, forgotten = state, 0, false
+			if dirty || time.Since(looked) >= wait {
+				err := k.look(ctx, state, false)
+				dirty = err != nil
+				looked = time.Now()
+				if errors.Is(err, ErrAway) {
+					failures++
+				}
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -287,7 +292,7 @@ func (k *Keeper) Run(ctx context.Context) {
 		for _, r := range state.Recordings {
 			_ = k.options.Recorder.end(ctx, r.UID, r.Number, EndAlone)
 		}
-		k.look(ctx, State{}, true)
+		_ = k.look(ctx, State{}, true)
 	}
 }
 
@@ -304,22 +309,25 @@ func same(a, b []Recorded) bool {
 
 // look brings the resources on every Gateway to what is recorded, and ends a confirmed
 // recording that they do not serve. known is what was being recorded before the look.
-// With all, nothing is recorded any more, whatever the recorder says. It tells whether
-// everything could be written.
-func (k *Keeper) look(ctx context.Context, known State, all bool) bool {
+// With all, nothing is recorded any more, whatever the recorder says. The error is of
+// what could not be written; without the recorder, the other Gateways are not tried.
+func (k *Keeper) look(ctx context.Context, known State, all bool) error {
 	k.writing.Lock()
 	defer k.writing.Unlock()
-	done := true
+	var failed error
 	for _, g := range k.options.Gateways() {
 		if k.Supported(g) != nil {
 			continue
 		}
 		if err := k.lookAt(ctx, g, known, all); err != nil {
-			done = false
+			failed = errors.Join(failed, err)
 			k.options.Logger.WarnContext(ctx, "the recording of calls on a Gateway was not looked after", "gateway", keyOf(g).String(), "error", err)
+			if errors.Is(err, ErrAway) {
+				break
+			}
 		}
 	}
-	return done
+	return failed
 }
 
 func (k *Keeper) lookAt(ctx context.Context, g gateways.Gateway, known State, all bool) error {
