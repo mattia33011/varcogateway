@@ -462,8 +462,8 @@ func TestEnvoyGatewayPoliciesOfOthers(t *testing.T) {
 	e.leave(before, []string{"guarded"}, nil)
 }
 
-// Each replica of the proxy counts on its own. Varco does not know how many
-// there are: the proxies are not in the namespace of the Gateway.
+// Each replica of the proxy counts on its own, and Varco knows how many there are
+// from the namespace of the proxies.
 func TestEnvoyGatewayRateLimitWithSeveralReplicas(t *testing.T) {
 	e, before := newEnvoyE2E(t)
 	proxies := schema.GroupVersionKind{Group: envoygateway.Group, Version: "v1alpha1", Kind: "EnvoyProxy"}
@@ -502,15 +502,20 @@ func TestEnvoyGatewayRateLimitWithSeveralReplicas(t *testing.T) {
 	if passed <= 5 || passed > 15 || passed+refused != 90 {
 		t.Errorf("%d x 200 and %d x 429 of 90", passed, refused)
 	}
-	var list struct {
-		Items []httpapi.Gateway `json:"items"`
+	counted := func(n int) {
+		e.eventually(fmt.Sprintf("Varco to count %d", n), func() (bool, string) {
+			var list struct {
+				Items []httpapi.Gateway `json:"items"`
+			}
+			e.i.sendJSON("GET", "/api/v1/gateways", "", http.StatusOK, &list)
+			got := list.Items[0].Replicas
+			return got != nil && *got == n, fmt.Sprintf("%+v", list.Items[0])
+		})
 	}
-	e.i.sendJSON("GET", "/api/v1/gateways", "", http.StatusOK, &list)
-	if list.Items[0].Replicas != nil {
-		t.Errorf("Varco says there are %d replicas: it cannot know", *list.Items[0].Replicas)
-	}
+	counted(3)
 	e.patch(gateway, "varco", single)
 	running(1)
+	counted(1)
 	e.leave(before, []string{"spread"}, nil)
 }
 
