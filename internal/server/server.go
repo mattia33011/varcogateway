@@ -67,6 +67,14 @@ type Options struct {
 	Recordings *recording.Keeper
 	// Login serves everything below /auth. When nil there is nothing there.
 	Login http.Handler
+	// Locks are those of httpapi.Options.
+	Locks httpapi.Locks
+	// Ready tells when requests can be sent here; from then on it is not asked again.
+	// When nil, as soon as the server listens.
+	Ready func() bool
+	// Drain is how long the server goes on answering, without being ready, before it
+	// stops: with other replicas, until no request is sent here any more.
+	Drain time.Duration
 }
 
 // Server is the HTTP server of Varco.
@@ -75,6 +83,9 @@ type Server struct {
 	handler http.Handler
 	live    *live.Hub
 	ready   atomic.Bool
+	drain   time.Duration
+	// draining asks each client to leave with its answer.
+	draining atomic.Bool
 }
 
 // New assembles a server.
@@ -86,11 +97,19 @@ func New(o Options) (*Server, error) {
 		MaxPendingRequests: o.MaxPendingRequests, DefaultKeyLimit: o.DefaultKeyLimit,
 		KeyMaxLifetimeDays: o.KeyMaxLifetimeDays, Environments: o.Environments,
 		Version: o.Version, Updates: o.Updates, Sender: o.Sender, Traffic: o.Traffic, Live: o.Live, Recordings: o.Recordings,
+		Locks: o.Locks,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build API handler: %w", err)
 	}
-	s := &Server{logger: o.Logger, live: o.Live}
+	s := &Server{logger: o.Logger, live: o.Live, drain: o.Drain}
+	var started atomic.Bool
+	ready := func() bool {
+		if s.ready.Load() && !started.Load() && (o.Ready == nil || o.Ready()) {
+			started.Store(true)
+		}
+		return s.ready.Load() && started.Load()
+	}
 	login := o.Login
 	if login == nil {
 		login = http.NotFoundHandler()
@@ -98,7 +117,7 @@ func New(o Options) (*Server, error) {
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", health(func() bool { return true }))
-	mux.Handle("GET /readyz", health(s.ready.Load))
+	mux.Handle("GET /readyz", health(ready))
 	mux.Handle("/healthz", onlyReads(http.NotFoundHandler()))
 	mux.Handle("/readyz", onlyReads(http.NotFoundHandler()))
 	mux.Handle("/api", api)
@@ -119,7 +138,12 @@ func (s *Server) Handler() http.Handler { return s.handler }
 // in flight.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	srv := &http.Server{
-		Handler:           s.handler,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if s.draining.Load() {
+				w.Header().Set("Connection", "close")
+			}
+			s.handler.ServeHTTP(w, r)
+		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -141,7 +165,13 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	}
 
 	s.ready.Store(false)
+	s.draining.Store(true)
 	s.logger.InfoContext(ctx, "shutting down")
+	select {
+	case err := <-failed:
+		return fmt.Errorf("serve: %w", err)
+	case <-time.After(s.drain):
+	}
 	stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(stop); err != nil {

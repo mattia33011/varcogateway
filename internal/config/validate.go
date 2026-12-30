@@ -169,6 +169,7 @@ func (c *Config) validate() error {
 		p.add("probe.certificateIntervalSeconds", "must be at least %d", MinCertificateIntervalSeconds)
 	}
 	p.required("database.path", c.Database.Path)
+	c.validatePostgreSQL(&p)
 	if c.History.RetentionDays < 1 {
 		p.add("history.retentionDays", "must be at least 1")
 	}
@@ -192,6 +193,28 @@ func (c *Config) validate() error {
 	c.validateGatewayClasses(&p)
 
 	return errors.Join(p...)
+}
+
+func (c *Config) validatePostgreSQL(p *problems) {
+	if !c.PostgreSQL.Enabled() {
+		if c.Election.Lease != "" {
+			p.add("election.lease", "only used with postgresql.address: with SQLite Varco runs in one replica")
+		}
+		return
+	}
+	host, port, err := net.SplitHostPort(c.PostgreSQL.Address)
+	if n, atoiErr := strconv.Atoi(port); err != nil || host == "" || atoiErr != nil || n < 1 || n > 65535 {
+		p.add("postgresql.address", "%q is not in the form host:port", c.PostgreSQL.Address)
+	}
+	p.required("postgresql.database", c.PostgreSQL.Database)
+	p.required("postgresql.username", c.PostgreSQL.Username)
+	if c.PostgreSQL.CAFile != "" && !c.PostgreSQL.TLS {
+		p.add("postgresql.caFile", "only used with postgresql.tls")
+	}
+	p.resourceName("election.lease", c.Election.Lease)
+	if c.Recording.Enabled() {
+		p.add("recording", "does not work with postgresql: each replica would take away what another records")
+	}
 }
 
 func (c *Config) validateMetrics(p *problems) {

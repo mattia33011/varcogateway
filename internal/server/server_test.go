@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -150,6 +151,71 @@ func TestReadiness(t *testing.T) {
 	s.ready.Store(true)
 	if rec := get(s.Handler(), "GET", "/readyz"); rec.Code != http.StatusOK {
 		t.Errorf("serving: status = %d", rec.Code)
+	}
+}
+
+// With other replicas, one that stops goes on answering until nothing is sent to it.
+func TestDrain(t *testing.T) {
+	s := newTestServer(t, panel, io.Discard)
+	s.drain = 500 * time.Millisecond
+	server := httptest.NewUnstartedServer(nil)
+	address := server.Listener.Addr().String()
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(ctx, server.Listener) }()
+	ask := func(path string) (status int, closes bool) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+address+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		return res.StatusCode, res.Close
+	}
+	if status, closes := ask("/readyz"); status != http.StatusOK || closes {
+		t.Fatalf("status %d, closes %t", status, closes)
+	}
+	stop()
+	for deadline := time.Now().Add(400 * time.Millisecond); ; {
+		if status, _ := ask("/readyz"); status == http.StatusServiceUnavailable {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("still ready")
+		}
+	}
+	if status, closes := ask("/healthz"); status != http.StatusOK || !closes {
+		t.Errorf("status %d, closes %t", status, closes)
+	}
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+}
+
+func TestReadinessWaitsForTheRest(t *testing.T) {
+	var rest atomic.Bool
+	s, err := New(Options{Logger: slog.New(slog.DiscardHandler), Web: panel, PublicURL: testURL, Ready: rest.Load})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.ready.Store(true)
+	status := func() int { return get(s.Handler(), "GET", "/readyz").Code }
+	if status() != http.StatusServiceUnavailable {
+		t.Error("ready before the rest")
+	}
+	rest.Store(true)
+	if status() != http.StatusOK {
+		t.Error("not ready")
+	}
+	// A database that goes away later takes no replica out: none would be left.
+	rest.Store(false)
+	if status() != http.StatusOK {
+		t.Error("no longer ready")
 	}
 }
 

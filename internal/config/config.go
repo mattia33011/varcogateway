@@ -49,6 +49,8 @@ type Config struct {
 	OIDC              OIDC        `json:"oidc"`
 	Probe             Probe       `json:"probe"`
 	Database          Database    `json:"database"`
+	PostgreSQL        PostgreSQL  `json:"postgresql"`
+	Election          Election    `json:"election"`
 	History           History     `json:"history"`
 	Requests          Requests    `json:"requests"`
 	Keys              Keys        `json:"keys"`
@@ -96,9 +98,36 @@ const (
 	MinCertificateIntervalSeconds     = 10
 )
 
-// Database locates the database of sessions and history.
+// Database locates the database of sessions and history, which is not used with
+// PostgreSQL.
 type Database struct {
 	Path string `json:"path"`
+}
+
+// PostgreSQL is where several replicas of Varco share sessions, history and what
+// they tell each other. The Operator gives it, and a database of its own in it,
+// which Username owns. Off when Address is empty: SQLite, and one replica.
+type PostgreSQL struct {
+	// Address is host:port.
+	Address  string `json:"address"`
+	Database string `json:"database"`
+	Username string `json:"username"`
+	// PasswordFile is read at every connection. Empty when no password is asked.
+	PasswordFile string `json:"passwordFile"`
+	// TLS is on by default: the certificate must be valid for the host of Address.
+	TLS bool `json:"tls"`
+	// CAFile has the authorities to trust in place of those of the system.
+	CAFile string `json:"caFile"`
+}
+
+// Enabled tells whether several replicas can run.
+func (p PostgreSQL) Enabled() bool { return p.Address != "" }
+
+// Election chooses the one replica that runs the controllers.
+type Election struct {
+	// Lease is the name of the Lease in the namespace of Varco: all the replicas of
+	// an installation have the same, and no other has it. Needed with PostgreSQL.
+	Lease string `json:"lease"`
 }
 
 // History configures the retention of history entries.
@@ -279,6 +308,7 @@ func defaults() Config {
 		},
 		Probe:       Probe{CertificateIntervalSeconds: DefaultCertificateIntervalSeconds},
 		Database:    Database{Path: "/var/lib/varco/varco.db"},
+		PostgreSQL:  PostgreSQL{Database: "varco", Username: "varco", TLS: true},
 		History:     History{RetentionDays: 90},
 		Requests:    Requests{RetentionDays: DefaultRequestRetentionDays, MaxPending: DefaultMaxPendingRequests},
 		Keys:        Keys{DefaultLimit: DefaultKeyLimit},

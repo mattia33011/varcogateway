@@ -61,16 +61,63 @@ type operations struct {
 	live         *live.Hub
 	recordings   *recording.Keeper
 	now          func() time.Time
-	// testing holds who has a test request in flight.
-	testing *sync.Map
-	// requests serialises the checks and the writes that depend on the other
-	// requests and Consumers (limits, names, duplicates): Varco runs as one
-	// replica. A pointer, as operations is copied.
-	requests *sync.Mutex
-	// keys serialises the count of the Keys of a Consumer and the creation of
-	// the next, for the same reason: one replica. One lock for all Consumers is
-	// enough for how seldom Keys are made, and it holds for each of them.
-	keys *sync.Mutex
+	locks        Locks
+}
+
+// Locks keep apart what two people must not do at once, whichever replica of Varco
+// each of them asked.
+type Locks interface {
+	// Lock waits for its turn, and returns how to give it back.
+	Lock(ctx context.Context, name LockName) (unlock func(), err error)
+	// TestRequest holds the only test request that a person may have in flight. It
+	// returns false when there is one already.
+	TestRequest(ctx context.Context, user string) (done func(), ok bool, err error)
+}
+
+// LockName is one of the locks.
+type LockName string
+
+const (
+	// LockRequests is held by the checks and the writes that depend on the other
+	// requests and Consumers: limits, names, duplicates.
+	LockRequests LockName = "requests"
+	// LockKeys is held by the count of the Keys of a Consumer and the creation of the
+	// next. One for all Consumers is enough for how seldom Keys are made.
+	LockKeys LockName = "keys"
+)
+
+// errNotLocked marks a change refused because the lock could not be asked for.
+// Nothing was written.
+var errNotLocked = errors.New("lock not taken")
+
+func (o operations) lock(ctx context.Context, name LockName) (func(), error) {
+	unlock, err := o.locks.Lock(ctx, name)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errNotLocked, err)
+	}
+	return unlock, nil
+}
+
+// localLocks are those of the only replica.
+type localLocks struct {
+	requests, keys sync.Mutex
+	testing        sync.Map
+}
+
+func (l *localLocks) Lock(_ context.Context, name LockName) (func(), error) {
+	one := &l.keys
+	if name == LockRequests {
+		one = &l.requests
+	}
+	one.Lock()
+	return one.Unlock, nil
+}
+
+func (l *localLocks) TestRequest(_ context.Context, user string) (func(), bool, error) {
+	if _, busy := l.testing.LoadOrStore(user, true); busy {
+		return nil, false, nil
+	}
+	return func() { l.testing.Delete(user) }, true, nil
 }
 
 // Built-in values for the settings that Options leaves out.
@@ -89,7 +136,10 @@ func newOperations(o Options) operations {
 		keyMaxLifetimeDays: o.KeyMaxLifetimeDays, environments: o.Environments,
 		version: o.Version, updates: o.Updates, sender: o.Sender, traffic: o.Traffic, now: o.Now,
 		live: o.Live, recordings: o.Recordings,
-		requests: &sync.Mutex{}, keys: &sync.Mutex{}, testing: &sync.Map{},
+		locks: o.Locks,
+	}
+	if out.locks == nil {
+		out.locks = &localLocks{}
 	}
 	if out.maxPending <= 0 {
 		out.maxPending = defaultMaxPending

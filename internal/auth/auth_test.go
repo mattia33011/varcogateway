@@ -283,6 +283,40 @@ func TestPlainHTTPCookies(t *testing.T) {
 	}
 }
 
+// A login begun on a replica ends on another, when they share the key.
+func TestALoginEndsOnAnotherReplica(t *testing.T) {
+	key, failure := bytes.Repeat([]byte{7}, 32), error(nil)
+	e := newEnv(t, func(o *Options) {
+		o.LoginKey = func(context.Context) ([]byte, error) { return key, failure }
+	})
+	another := func() {
+		t.Helper()
+		service, err := New(e.options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.service = service
+	}
+	begun := e.start("")
+	another()
+	if rec := e.finish(begun); rec.Code != http.StatusSeeOther {
+		t.Errorf("status %d, body %s", rec.Code, rec.Body)
+	}
+	// The key that cannot be read is no fault of the person, nor of the cookie.
+	begun = e.start("")
+	another()
+	failure = errors.New("away")
+	for name, rec := range map[string]*httptest.ResponseRecorder{"login": e.do("GET", "/auth/login"), "callback": e.finish(begun)} {
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Errorf("%s: status %d, body %s", name, rec.Code, rec.Body)
+		}
+	}
+	failure = nil
+	if rec := e.finish(begun); rec.Code != http.StatusSeeOther {
+		t.Errorf("after the database is back: status %d, body %s", rec.Code, rec.Body)
+	}
+}
+
 func TestReturnTo(t *testing.T) {
 	tests := map[string]string{
 		"":                                     "/",

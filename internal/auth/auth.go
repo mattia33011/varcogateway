@@ -9,6 +9,7 @@ package auth
 import (
 	"context"
 	"crypto/cipher"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -49,6 +50,10 @@ type Options struct {
 	Sessions  *session.Store
 	// History records logins and logouts. When nil every login is refused.
 	History *history.Store
+	// LoginKey is the key of 32 bytes that the replicas share for the cookie of a
+	// login in progress, which may end on another. When nil there is one replica,
+	// with a key of its own.
+	LoginKey func(context.Context) ([]byte, error)
 }
 
 // Service serves the routes below /auth and authenticates API requests.
@@ -61,9 +66,10 @@ type Service struct {
 	sessions     *session.Store
 	history      *history.Store
 	client       *http.Client
-	// seal protects the cookie of a login in progress. Its key lives as long as
-	// the process: a restart cancels the logins in progress.
-	seal cipher.AEAD
+	// seal protects the cookie of a login in progress. Without a shared key it
+	// lives as long as the process: a restart cancels the logins in progress.
+	seal     atomic.Pointer[cipher.AEAD]
+	loginKey func(context.Context) ([]byte, error)
 	// discovered caches the provider once it has been reached.
 	discovered atomic.Pointer[oidc.Provider]
 	now        func() time.Time
@@ -80,11 +86,7 @@ func New(o Options) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("oidc.caBundle: %w", err)
 	}
-	seal, err := newSeal()
-	if err != nil {
-		return nil, err
-	}
-	return &Service{
+	s := &Service{
 		logger:       o.Logger,
 		publicURL:    o.PublicURL,
 		secureCookie: strings.HasPrefix(o.PublicURL, "https:"),
@@ -93,9 +95,17 @@ func New(o Options) (*Service, error) {
 		sessions:     o.Sessions,
 		history:      o.History,
 		client:       client,
-		seal:         seal,
+		loginKey:     o.LoginKey,
 		now:          time.Now,
-	}, nil
+	}
+	if s.loginKey == nil {
+		key := make([]byte, loginKeyBytes)
+		if _, err := rand.Read(key); err != nil {
+			return nil, fmt.Errorf("generate key: %w", err)
+		}
+		s.loginKey = func(context.Context) ([]byte, error) { return key, nil }
+	}
+	return s, nil
 }
 
 func readSecret(path string) (string, error) {

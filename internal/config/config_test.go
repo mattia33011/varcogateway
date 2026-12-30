@@ -175,6 +175,7 @@ func TestLoadDefaults(t *testing.T) {
 		},
 		Probe:       Probe{CertificateIntervalSeconds: 60},
 		Database:    Database{Path: "/var/lib/varco/varco.db"},
+		PostgreSQL:  PostgreSQL{Database: "varco", Username: "varco", TLS: true},
 		History:     History{RetentionDays: 90},
 		Requests:    Requests{RetentionDays: 90, MaxPending: 10},
 		Keys:        Keys{DefaultLimit: 5},
@@ -211,6 +212,17 @@ func TestLoadFull(t *testing.T) {
 	}
 	if h := got.GatewayClasses[0].Gateways[0].Hosts[0]; h.CertificateSecret != "api-example-com" || h.Protocol != ProtocolHTTPS {
 		t.Errorf("host = %+v", h)
+	}
+}
+
+func TestLoadPostgreSQL(t *testing.T) {
+	got, err := load(write(t, minimal+"postgresql: {address: \"db.example.com:5432\", passwordFile: /p}\nelection: {lease: varco}\n"), outside(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := PostgreSQL{Address: "db.example.com:5432", Database: "varco", Username: "varco", PasswordFile: "/p", TLS: true}
+	if !got.PostgreSQL.Enabled() || got.PostgreSQL != want || got.Election.Lease != "varco" {
+		t.Errorf("postgresql = %+v, election = %+v", got.PostgreSQL, got.Election)
 	}
 }
 
@@ -282,6 +294,14 @@ gatewayClasses:
 		"listen no port":                {minimal + "listenAddress: localhost\n", "listenAddress"},
 		"listen bad port":               {minimal + "listenAddress: \":70000\"\n", "listenAddress"},
 		"empty db path":                 {minimal + "database:\n  path: \"\"\n", "database.path"},
+		"postgresql without a port":     {minimal + "postgresql: {address: db}\nelection: {lease: varco}\n", "postgresql.address"},
+		"postgresql without a database": {minimal + "postgresql: {address: \"db:5432\", database: \"\"}\nelection: {lease: varco}\n", "postgresql.database"},
+		"postgresql without a user":     {minimal + "postgresql: {address: \"db:5432\", username: \"\"}\nelection: {lease: varco}\n", "postgresql.username"},
+		"postgresql CA without TLS":     {minimal + "postgresql: {address: \"db:5432\", tls: false, caFile: /ca}\nelection: {lease: varco}\n", "postgresql.caFile"},
+		"postgresql without election":   {minimal + "postgresql: {address: \"db:5432\"}\n", "election.lease: required"},
+		"election without postgresql":   {minimal + "election: {lease: varco}\n", "election.lease"},
+		"recording with postgresql": {minimal + "postgresql: {address: \"db:5432\"}\nelection: {lease: varco}\n" +
+			"recording:\n  listenAddress: \":4318\"\n  url: http://varco:4318\n", "recording: does not work"},
 		"zero retention":                {minimal + "history:\n  retentionDays: 0\n", "history.retentionDays"},
 		"short request retention":       {minimal + "requests:\n  retentionDays: 6\n", "requests.retentionDays"},
 		"no pending requests":           {minimal + "requests:\n  maxPending: 0\n", "requests.maxPending"},

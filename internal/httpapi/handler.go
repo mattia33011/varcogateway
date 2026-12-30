@@ -76,6 +76,8 @@ type Options struct {
 	Live *live.Hub
 	// Recordings records the calls of APIs; nil when that is off.
 	Recordings *recording.Keeper
+	// Locks are those that the replicas share. When nil there is one replica.
+	Locks Locks
 	// Now is the clock, that of the machine when nil.
 	Now func() time.Time
 }
@@ -209,6 +211,11 @@ func (r responder) handlerError(w http.ResponseWriter, req *http.Request, err er
 		return
 	case errors.Is(err, errDatabaseUnavailable):
 		r.logger.ErrorContext(req.Context(), "history not read",
+			"method", req.Method, "path", req.URL.Path, "error", err)
+		writeDatabaseUnavailable(w)
+		return
+	case errors.Is(err, errNotLocked):
+		r.logger.ErrorContext(req.Context(), "change refused: it cannot be kept apart from others",
 			"method", req.Method, "path", req.URL.Path, "error", err)
 		writeDatabaseUnavailable(w)
 		return

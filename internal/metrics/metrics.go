@@ -29,6 +29,8 @@ const readTimeout = 8 * time.Second
 var (
 	buildInfo = prometheus.NewDesc("varco_build_info",
 		"The version of Varco that is running.", []string{"version"}, nil)
+	leader = prometheus.NewDesc("varco_leader",
+		"1 for the replica that runs the controllers. It alone tells the metrics below.", nil, nil)
 	apiState = prometheus.NewDesc("varco_api_state",
 		"1 for the state an API is in; an API that exposes nothing is a draft.", []string{"api", "state", "reason"}, nil)
 	backendReady = prometheus.NewDesc("varco_api_backend_ready",
@@ -52,7 +54,11 @@ type Options struct {
 	Cluster client.Reader
 	// Controllers holds the metrics of the controllers, if any.
 	Controllers prometheus.Gatherer
-	Now         func() time.Time
+	// Leading tells whether this replica runs the controllers. It alone tells what is
+	// in the cluster, or every replica would add the same again to a sum. Nil when
+	// there is one replica.
+	Leading func() bool
+	Now     func() time.Time
 }
 
 type collector struct{ Options }
@@ -78,7 +84,7 @@ func NewHandler(o Options) http.Handler {
 
 func (c collector) Describe(ch chan<- *prometheus.Desc) {
 	for _, d := range []*prometheus.Desc{
-		buildInfo, apiState, backendReady, certificateExpiry, keyStates, keysExpiring, requestStates,
+		buildInfo, leader, apiState, backendReady, certificateExpiry, keyStates, keysExpiring, requestStates,
 	} {
 		ch <- d
 	}
@@ -89,6 +95,11 @@ func (c collector) Collect(ch chan<- prometheus.Metric) {
 		ch <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, value, labels...)
 	}
 	gauge(buildInfo, 1, c.Version)
+	if c.Leading != nil && !c.Leading() {
+		gauge(leader, 0)
+		return
+	}
+	gauge(leader, 1)
 
 	ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
 	defer cancel()

@@ -70,10 +70,14 @@ func (o operations) SendTestRequest(ctx context.Context, request SendTestRequest
 		return nil, refuse(http.StatusUnprocessableEntity, ProblemCodeValidationFailed, "The request is not valid.", errs...)
 	}
 
-	if _, busy := o.testing.LoadOrStore(who.User, true); busy {
+	done, ok, err := o.locks.TestRequest(ctx, who.User)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errNotLocked, err)
+	}
+	if !ok {
 		return nil, refuse(http.StatusConflict, ProblemCodeTestInProgress, "Another test request of yours is still waiting for its answer.")
 	}
-	defer o.testing.Delete(who.User)
+	defer done()
 
 	target, scheme, problem := o.testTarget(address)
 	out := TestResult{
