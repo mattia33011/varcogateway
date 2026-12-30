@@ -7,6 +7,21 @@ import type { Schemas } from "@/api/client";
 
 const written = (n: number) => n.toLocaleString("en-US");
 
+/** Why a Gateway is not counted, and what to set. */
+function HowToCount() {
+  return (
+    <a
+      href="https://github.com/mattia33011/varcogateway/blob/main/docs/limits.md#counting-the-replicas-of-the-proxy"
+      target="_blank"
+      rel="noreferrer"
+      className="underline underline-offset-2"
+    >
+      Why
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
+}
+
 /** The limit of a deployed API, in one line under the number. */
 export function LimitNote({
   limit: { requests, unit },
@@ -16,7 +31,12 @@ export function LimitNote({
   replicas: number | undefined;
 }) {
   if (!replicas) {
-    return "On each proxy replica: with several, more get through in total.";
+    return (
+      <>
+        On each proxy replica: with several, more get through in total. Varco
+        cannot tell how many this Gateway has. <HowToCount />
+      </>
+    );
   }
   return replicas === 1
     ? "On each proxy replica. There is 1 now, so this is also the total."
@@ -72,11 +92,17 @@ export function LimitInTotal({
       )}
       <p>
         Each proxy replica counts on its own.{" "}
-        {!replicas
-          ? "Varco cannot tell how many replicas this Gateway has. For a total of your choice, divide it by their number and write the result above."
-          : replicas === 1
-            ? "This Gateway has 1 now, so the limit is also the total. With more replicas the total grows."
-            : `This Gateway has ${replicas} now. For a total of your choice, divide it by ${replicas} and write the result above. If the number of replicas changes, so does the total.`}
+        {!replicas ? (
+          <>
+            Varco cannot tell how many replicas this Gateway has. <HowToCount />{" "}
+            For a total of your choice, divide it by their number and write the
+            result above.
+          </>
+        ) : replicas === 1 ? (
+          "This Gateway has 1 now, so the limit is also the total. With more replicas the total grows."
+        ) : (
+          `This Gateway has ${replicas} now. For a total of your choice, divide it by ${replicas} and write the result above. If the number of replicas changes, so does the total.`
+        )}
       </p>
     </div>
   );

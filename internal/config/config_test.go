@@ -309,6 +309,7 @@ gatewayClasses:
 		"class without driver":          {minimal + "gatewayClasses:\n  - name: gc\n", "gatewayClasses[0].driver"},
 		"unknown driver":                {minimal + "gatewayClasses:\n  - {name: gc, driver: magic}\n", "gatewayClasses[0].driver"},
 		"repeated class":                {minimal + "gatewayClasses:\n  - {name: gc, driver: core}\n  - {name: gc, driver: core}\n", "gatewayClasses[1].name"},
+		"bad proxy namespace":           {strings.Replace(gateway("agentgateway", probe, httpHost), "    driver: agentgateway\n", "    driver: agentgateway\n    proxyNamespace: Not_One\n", 1), "proxyNamespace: \"Not_One\""},
 		"missing probe address":         {gateway("agentgateway", "", httpHost), "probeAddress: required"},
 		"probe with scheme":             {gateway("agentgateway", "        probeAddress: http://public.edge.svc\n", httpHost), "probeAddress"},
 		"probe with port":               {gateway("agentgateway", "        probeAddress: public.edge.svc:80\n", httpHost), "probeAddress"},

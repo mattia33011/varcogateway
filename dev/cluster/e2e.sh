@@ -195,13 +195,13 @@ export VARCO_E2E_HOST=$E2E_HOST
 export VARCO_E2E_KUBECONFIG=$KUBECONFIG_FILE VARCO_E2E_GATEWAY_PORT=$port VARCO_E2E_LOG_DIR=$LOGS
 export VARCO_E2E_DRIVER=$IMPLEMENTATION
 # The scenarios of both, and those of each.
-tests='TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestHTTPSOnAGateway|TestExternalBackendsOnAGateway|TestChangingTheAddressOnAGateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAGateway|TestThePathTheBackendReceivesOnAGateway|TestCORSOnAGateway|TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS|TestKeysExpireWithoutVarco|TestTheLastUseOfAKey'
+tests='TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestRateLimitWithSeveralReplicas|TestHTTPSOnAGateway|TestExternalBackendsOnAGateway|TestChangingTheAddressOnAGateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAGateway|TestThePathTheBackendReceivesOnAGateway|TestCORSOnAGateway|TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS|TestKeysExpireWithoutVarco|TestTheLastUseOfAKey'
 if [[ $IMPLEMENTATION == envoy-gateway ]]; then
   tests+='|TestEnvoyGateway.*|TestTheKeysAreEncryptedOnEnvoyGateway|TestABadCertificateOnEnvoyGateway'
 else
-  tests+='|TestRateLimitWithSeveralReplicas|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers|TestRecordingOnAgentgateway'
+  tests+='|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers|TestRecordingOnAgentgateway'
 fi
 if [[ ${E2E_STORE:-0} == 1 ]]; then
   tests=TestALimitIsSharedByTheReplicas
 fi
-go test -tags cluster -count=1 -timeout 60m -v -run "${E2E_RUN:-^($tests)\$}" ./cmd/varco 2>&1 | tee "$LOGS/go-test.log"
+go test -tags cluster -count=1 -timeout "${E2E_TIMEOUT:-60m}" -v -run "${E2E_RUN:-^($tests)\$}" ./cmd/varco 2>&1 | tee "$LOGS/go-test.log"

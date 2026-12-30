@@ -115,7 +115,8 @@ YAML
 ```
 
 Then make the Gateway above with `gatewayClassName: envoy`. `enableBackend` is only for APIs whose backend is outside
-the cluster. In the values of Varco the class is `name: envoy` with `driver: envoy-gateway`, and `probeAddress` is the
+the cluster. In the values of Varco the class is `name: envoy` with `driver: envoy-gateway` and
+`proxyNamespace: envoy-gateway-system`, where Varco counts the proxies, and `probeAddress` is the
 Service that Envoy Gateway made for the Gateway, followed by `.envoy-gateway-system.svc`:
 
 ```sh

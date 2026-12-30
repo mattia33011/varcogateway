@@ -111,6 +111,8 @@ grep -q 'readOnlyRootFilesystem: true' "$OUT/verifier.txt" || fail "envoy-gatewa
 secrets() { awk -v RS='  - apiGroups' '/resources: \[secrets\]/' "$1" | grep -Eo '(verbs|resourceNames): \[.*\]' | sort | tr '\n' ' '; }
 render -f "$CI/envoy-gateway.yaml" --show-only templates/rbac.yaml >"$OUT/rbac.txt"
 [[ $(secrets "$OUT/rbac.txt") == 'resourceNames: ["varco-authority", "varco-verifier-tls"] verbs: [get, update] ' ]] || fail "envoy-gateway: other permissions on Secrets: $(secrets "$OUT/rbac.txt")"
+proxies=$(awk '/^---/{r=""} {r=r $0 "\n"} /^kind: Role$/{role=1} /^kind: RoleBinding$/{role=0} /^  namespace: /{ns=$2} role && ns=="envoy-gateway-system" && /apiGroups|resources|verbs/{print $0}' "$OUT/rbac.txt" | tr -s ' ' | tr -d '\n')
+[[ $proxies == ' - apiGroups: [discovery.k8s.io] resources: [endpointslices] verbs: [list]' ]] || fail "envoy-gateway: other permissions where the proxies are: $proxies"
 render -f "$CI/envoy-gateway.yaml" --show-only templates/certificates.yaml >"$OUT/certificates.txt"
 [[ $(grep -c '^kind: Secret$' "$OUT/certificates.txt") -eq 2 ]] && ! grep -Eq '^(data|stringData):' "$OUT/certificates.txt" || fail "envoy-gateway: not two empty Secrets"
 render -f "$CI/envoy-gateway.yaml" --set verifier.certificateSecret=theirs >"$OUT/theirs.txt"
