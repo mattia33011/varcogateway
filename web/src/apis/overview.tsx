@@ -17,7 +17,7 @@ import { DeployButton } from "@/apis/deploy-actions";
 import { isStopped, shownSpec } from "@/apis/list";
 import { ApiPath } from "@/apis/path";
 import { ReasonDetails, ReasonList } from "@/apis/reasons";
-import { LimitNote } from "@/apis/rate-limit";
+import { LimitNote, SharedNote } from "@/apis/rate-limit";
 import { changedFields, gatewayKey, pathModes, toForm } from "@/apis/spec-form";
 import type { Deploy } from "@/apis/use-deploy";
 import type { DraftForm } from "@/apis/use-draft-form";
@@ -365,7 +365,9 @@ function Facts({ api, gateways }: Props) {
   const { address, backend, protection, rateLimit } = spec;
   const gateway = gatewayKey(address?.gateway);
   const offered = gateways && capabilitiesFor(gateways, gateway);
-  const replicas = gateways && findGateway(gateways, gateway)?.replicas;
+  const chosen = gateways && findGateway(gateways, gateway);
+  const replicas = chosen?.replicas;
+  const counting = chosen?.sharedLimitCounting;
   const paths = examplePaths(address?.pathPrefix ?? "/", spec.rewritePrefix);
   const limits = rateLimit || (offered && offered.rateLimitUnits.length > 0);
   return (
@@ -380,6 +382,13 @@ function Facts({ api, gateways }: Props) {
           {rateLimit
             ? `${rateLimit.requests} requests per ${rateLimit.unit}`
             : "No rate limit"}
+          {rateLimit && offered?.rateLimitShared && (
+            <span className={note}>
+              <SharedNote counting={counting}>
+                <LimitNote limit={rateLimit} replicas={replicas} />
+              </SharedNote>
+            </span>
+          )}
           {rateLimit && offered?.rateLimitPerReplica && (
             <span className={note}>
               <LimitNote limit={rateLimit} replicas={replicas} />

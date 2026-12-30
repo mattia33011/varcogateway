@@ -319,6 +319,9 @@ func (c *Config) validateGatewayClasses(p *problems) {
 		if c.Verifier.Port < 1 || c.Verifier.Port > 65535 {
 			p.add("verifier.port", "%d is not a port", c.Verifier.Port)
 		}
+		if c.Verifier.SharedLimit && (c.Verifier.HealthPort < 1 || c.Verifier.HealthPort > 65535) {
+			p.add("verifier.healthPort", "%d is not a port", c.Verifier.HealthPort)
+		}
 		p.resourceName("verifier.certificateSecret", c.Verifier.CertificateSecret)
 		if c.Verifier.AuthoritySecret != "" {
 			p.resourceName("verifier.authoritySecret", c.Verifier.AuthoritySecret)

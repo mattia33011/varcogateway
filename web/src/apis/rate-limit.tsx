@@ -1,6 +1,8 @@
 // Copyright Mattia Iaria
 // SPDX-License-Identifier: Apache-2.0
 
+import type { ReactNode } from "react";
+
 import type { Schemas } from "@/api/client";
 
 const written = (n: number) => n.toLocaleString("en-US");
@@ -19,6 +21,27 @@ export function LimitNote({
   return replicas === 1
     ? "On each proxy replica. There is 1 now, so this is also the total."
     : `On each proxy replica. There are ${replicas} now: up to ${written(replicas * requests)} per ${unit} in total.`;
+}
+
+/**
+ * What is said of a limit that is counted for all the replicas together. While
+ * nobody can count, what is left is the limit of each replica.
+ */
+export function SharedNote({
+  counting,
+  children,
+}: {
+  counting: boolean | undefined;
+  children: ReactNode;
+}) {
+  return counting === false ? (
+    <>
+      The total is not guaranteed now: the store that counts the requests does
+      not answer. {children}
+    </>
+  ) : (
+    "In total, for all the proxy replicas together."
+  );
 }
 
 /**

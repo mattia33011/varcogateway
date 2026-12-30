@@ -119,6 +119,13 @@ func (c *Counter) Take(ctx context.Context, route string, limit Limit) (over boo
 	return true, time.Duration(max(got[1], 1)) * time.Millisecond
 }
 
+// Answers asks the store, whatever happened before.
+func (c *Counter) Answers(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	return c.client.Ping(ctx).Err() == nil
+}
+
 // Available is false for a while after the store did not answer.
 func (c *Counter) Available() bool {
 	return c != nil && c.now().UnixNano() >= c.again.Load()

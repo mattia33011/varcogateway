@@ -28,11 +28,13 @@ func toGateway(g gateways.Gateway) Gateway {
 	out := Gateway{
 		Namespace: g.Namespace, Name: g.Name, GatewayClass: g.Class, Driver: g.Driver,
 		Available: g.Available, UnavailableReason: toReasonPointer(g.Reason), Environment: optional(g.Environment),
+		SharedLimitCounting: g.Counting,
 		Capabilities: Capabilities{
 			ProtectedApis:       g.Capabilities.ProtectedAPIs,
 			ExternalBackends:    g.Capabilities.ExternalBackends,
 			RateLimitUnits:      []RateLimitUnit{},
 			RateLimitPerReplica: g.Capabilities.RateLimitPerReplica,
+			RateLimitShared:     g.Capabilities.RateLimitShared,
 			TrafficMetrics:      g.Capabilities.Traffic != nil,
 			Cors:                g.Capabilities.CORS,
 		},

@@ -4,7 +4,7 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { LimitInTotal, LimitNote } from "@/apis/rate-limit";
+import { LimitInTotal, LimitNote, SharedNote } from "@/apis/rate-limit";
 
 const text = (requests: string, replicas?: number) =>
   render(<LimitInTotal requests={requests} unit="minute" replicas={replicas} />)
@@ -46,4 +46,18 @@ it("tells the total of a deployed limit in one line", () => {
   expect(note(4)).toContain("up to 20 per second in total");
   expect(note(1)).toContain("this is also the total");
   expect(note()).toContain("more get through in total");
+});
+
+describe("a limit that is counted for all the replicas", () => {
+  const shown = (counting?: boolean) =>
+    render(<SharedNote counting={counting}>One each.</SharedNote>).container
+      .textContent;
+
+  it("is the total, unless the store is known not to answer", () => {
+    expect(shown(true)).toBe("In total, for all the proxy replicas together.");
+    expect(shown()).toBe("In total, for all the proxy replicas together.");
+    expect(shown(false)).toBe(
+      "The total is not guaranteed now: the store that counts the requests does not answer. One each.",
+    );
+  });
 });

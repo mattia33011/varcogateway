@@ -31,6 +31,7 @@ data:
       certificateSecret: {{ include "varco.verifierCertificate" . }}
       {{- if .Values.verifier.store.address }}
       sharedLimit: true
+      healthPort: {{ .Values.verifier.port }}
       {{- end }}
       {{- if not .Values.verifier.certificateSecret }}
       authoritySecret: {{ include "varco.authority" . }}

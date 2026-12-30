@@ -105,3 +105,24 @@ func TestTheVerifiersCountTogether(t *testing.T) {
 		}
 	})
 }
+
+func TestTellsWhetherItCounts(t *testing.T) {
+	code := func(v *Verifier) int { // on the port that is not encrypted
+		w := httptest.NewRecorder()
+		v.plainly(w, httptest.NewRequestWithContext(t.Context(), "GET", CountingPath, nil))
+		return w.Code
+	}
+	v := New()
+	if got := code(v); got != 404 {
+		t.Errorf("without a store: %d", got)
+	}
+	store := miniredis.RunT(t)
+	counting(t, v, store.Addr())
+	if got := code(v); got != 200 {
+		t.Errorf("with a store: %d", got)
+	}
+	store.Close()
+	if got := code(v); got != 503 {
+		t.Errorf("with a store that is down: %d", got)
+	}
+}

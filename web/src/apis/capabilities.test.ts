@@ -37,6 +37,7 @@ describe("capabilities", () => {
         externalBackends: true,
         rateLimitUnits: ["second", "minute"],
         rateLimitPerReplica: true,
+        rateLimitShared: false,
         cors: true,
       });
     },

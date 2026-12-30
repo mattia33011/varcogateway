@@ -163,6 +163,9 @@ type Verifier struct {
 	// SharedLimit tells that the verifier has a store, and counts the rate limits in
 	// it for all the replicas of a Gateway together.
 	SharedLimit bool `json:"sharedLimit"`
+	// HealthPort is the one that is not encrypted, where the verifier says whether
+	// the store answers. Needed with SharedLimit.
+	HealthPort int `json:"healthPort"`
 }
 
 // Prometheus locates the Prometheus that scrapes the Gateways, for the traffic of

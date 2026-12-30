@@ -29,7 +29,7 @@ import {
   type FieldErrors,
   type FormValues,
 } from "@/apis/spec-form";
-import { LimitInTotal } from "@/apis/rate-limit";
+import { LimitInTotal, SharedNote } from "@/apis/rate-limit";
 import type { Deploy } from "@/apis/use-deploy";
 import type { DraftForm } from "@/apis/use-draft-form";
 import { problemCode, writeFailure } from "@/apis/writes";
@@ -637,10 +637,12 @@ function RateLimit({
   form,
   offered,
   replicas,
+  counting,
 }: {
   form: Fields;
   offered: Schemas["Capabilities"];
   replicas: number | undefined;
+  counting: boolean | undefined;
 }) {
   const { limitRequests, limitUnit } = form.values;
   const units = offered.rateLimitUnits;
@@ -695,6 +697,13 @@ function RateLimit({
         stranger="not offered here"
         options={units.map((unit) => ({ value: unit, label: `per ${unit}` }))}
       />
+      {offered.rateLimitShared && (
+        <p className="rounded-md bg-muted p-3 text-[13px] text-text-2 sm:col-span-2">
+          <SharedNote counting={counting}>
+            Until it does, each proxy replica counts on its own.
+          </SharedNote>
+        </p>
+      )}
       {offered.rateLimitPerReplica && (
         <LimitInTotal
           requests={limitRequests}
@@ -776,10 +785,12 @@ function Protection({
   form,
   offered,
   replicas,
+  counting,
 }: {
   form: Fields;
   offered: Schemas["Capabilities"];
   replicas: number | undefined;
+  counting: boolean | undefined;
 }) {
   const open = form.values.protection === "public";
   return (
@@ -818,7 +829,12 @@ function Protection({
           Public so that it answers anyone.
         </NotOffered>
       )}
-      <RateLimit form={form} offered={offered} replicas={replicas} />
+      <RateLimit
+        form={form}
+        offered={offered}
+        replicas={replicas}
+        counting={counting}
+      />
       <Browsers form={form} offered={offered} />
     </Grid>
   );
@@ -1056,6 +1072,7 @@ export function Configuration({
           form={shared}
           offered={offered}
           replicas={findGateway(gateways, values.gateway)?.replicas}
+          counting={findGateway(gateways, values.gateway)?.sharedLimitCounting}
         />
       </Box>
       <Box

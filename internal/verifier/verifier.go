@@ -62,6 +62,10 @@ const (
 	readyPath  = "/readyz"
 )
 
+// CountingPath tells whether the store of the shared limits answers: 200 or 503, and
+// 404 without a store. It is for Varco, which tells the panel.
+const CountingPath = "/counting"
+
 // Verifier holds the hashes of the Keys of every route.
 type Verifier struct {
 	mu     sync.RWMutex
@@ -275,6 +279,16 @@ func (v *Verifier) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(http.StatusOK)
 		return
+	case CountingPath:
+		switch {
+		case v.counter == nil:
+			w.WriteHeader(http.StatusNotFound)
+		case v.counter.Answers(r.Context()):
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+		return
 	}
 	if route, limit, ok := sharedlimit.Parse(r.URL.Path); ok {
 		// It passes unless it is over: that nobody can count is no reason to refuse.
@@ -442,7 +456,7 @@ func (v *Verifier) server(logger *slog.Logger, handler http.Handler) *http.Serve
 // plainly answers on the port that is not encrypted: nothing of this version
 // sends a Key there, and none that comes is looked at but for a policy of a route.
 func (v *Verifier) plainly(w http.ResponseWriter, r *http.Request) {
-	if _, _, ok := envoygateway.ParseCheckPath(r.URL.Path); !ok && r.URL.Path != healthPath && r.URL.Path != readyPath {
+	if _, _, ok := envoygateway.ParseCheckPath(r.URL.Path); !ok && !slices.Contains([]string{healthPath, readyPath, CountingPath}, r.URL.Path) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(envoygateway.UndecidedStatus)
 		return

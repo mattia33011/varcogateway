@@ -906,6 +906,8 @@ export interface components {
             unavailableReason?: components["schemas"]["Reason"];
             /** @description How many replicas of the proxy are ready, at the last check. With `rateLimitPerReplica`, a rate limit lets through up to this many times its requests in total. Absent when Varco cannot tell, or when no limit depends on it. */
             replicas?: number;
+            /** @description With `rateLimitShared`, whether the requests are being counted for all the replicas now. When false the store does not answer: requests pass, and only the limit of each replica is left. Absent when Varco cannot tell, or when no limit is shared. */
+            sharedLimitCounting?: boolean;
             environment?: components["schemas"]["Environment"];
             hosts: {
                 name: string;
@@ -928,6 +930,8 @@ export interface components {
             rateLimitUnits: components["schemas"]["RateLimitUnit"][];
             /** @description True when the limit is counted by each proxy replica on its own, so that with several replicas more requests than the limit get through in total. The panel says so next to the limit. */
             rateLimitPerReplica: boolean;
+            /** @description True when a limit is counted for all the proxy replicas together, in the store that the operator gave. `sharedLimitCounting` of the Gateway says whether it is now. */
+            rateLimitShared: boolean;
         };
         BackendService: {
             namespace: string;
