@@ -513,3 +513,48 @@ func TestAskPath(t *testing.T) {
 		}
 	}
 }
+
+// The verifier finds the limit of a Protected API beside its address, and that of a
+// Public one in the path: only the first closes when it does not answer.
+func TestTheLimitIsAskedForAllTheReplicas(t *testing.T) {
+	d := envoygateway.New(envoygateway.Options{Service: "varco-verifier", Port: 9443, SharedLimit: true})
+	if c := d.Capabilities(); !c.RateLimitShared || c.RateLimitPerReplica || newDriver().Capabilities().RateLimitShared {
+		t.Errorf("capabilities = %+v", c)
+	}
+	limit := &v1alpha1.RateLimit{Requests: 5, Unit: v1alpha1.RateLimitPerMinute}
+	for _, with := range []driver.Driver{d, newDriver()} {
+		shared := with.Capabilities().RateLimitShared
+		for _, protection := range []v1alpha1.Protection{v1alpha1.ProtectionProtected, v1alpha1.ProtectionPublic} {
+			a := api(protection)
+			a.RateLimit = limit
+			out, err := with.Generate(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			local := false
+			for _, r := range out.Resources {
+				switch r.Object.GetKind() {
+				case "BackendTrafficPolicy":
+					local = true
+				case "ConfigMap":
+					data, _, _ := unstructured.NestedStringMap(r.Object.Object, "data")
+					place, ok := keysmap.PlaceOf(data)
+					if !ok || (place.Limit != nil) != shared || shared && *place.Limit != *limit {
+						t.Errorf("shared %v: place = %+v", shared, place)
+					}
+				case "SecurityPolicy":
+					ask, asks, _ := unstructured.NestedMap(r.Object.Object, "spec", "extAuth")
+					if asks != shared {
+						t.Errorf("shared %v: %v", shared, ask)
+					}
+					if http, _ := ask["http"].(map[string]any); asks && (ask["failOpen"] != true || http["path"] != "/limit/"+a.Route+"/5/minute") {
+						t.Errorf("asks %v", ask)
+					}
+				}
+			}
+			if !local {
+				t.Errorf("%s: the limit of each replica is gone", protection)
+			}
+		}
+	}
+}

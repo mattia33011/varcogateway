@@ -265,7 +265,7 @@ func (r *TestResult) answered(a probe.Answer, t probe.Target, protected bool) {
 		return
 	}
 	r.AnsweredBy = new(TestResultAnsweredByOther)
-	if strings.TrimSpace(string(a.Body)) == known {
+	if strings.TrimSpace(string(a.Body)) == known || a.Status == http.StatusTooManyRequests && t.Throttles(a.Body) {
 		r.AnsweredBy = new(TestResultAnsweredByGateway)
 	}
 }

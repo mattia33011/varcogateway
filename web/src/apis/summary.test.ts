@@ -47,6 +47,7 @@ function gateway(
       trafficMetrics: false,
       cors: true,
       rateLimitPerReplica: perReplica,
+      rateLimitShared: false,
     },
     ...rest,
   };

@@ -129,6 +129,18 @@ verifier:
   # the name <Service of the verifier>.<namespace>.svc (see README.md). It is never
   # the certificate of a host of your APIs.
   certificateSecret: ""
+  # A store with the protocol of Redis (Valkey, Redis, Dragonfly) to count the rate
+  # limits in, for all the replicas of a Gateway together. It is yours: the chart
+  # installs none. With an address the verifier is installed whatever the driver.
+  store:
+    address: "" # host:port
+    username: ""
+    # A Secret of yours in this namespace. Empty when the store asks for no password.
+    passwordSecret: {name: "", key: password}
+    # Turn it off only for a store that is reached over a network you trust.
+    tls: true
+    # A Secret with the authority of its certificate. Empty: those of the system.
+    caSecret: {name: "", key: ca.crt}
   resources:
     requests:
       cpu: 25m

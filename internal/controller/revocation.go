@@ -133,7 +133,7 @@ func (r *reconciler) routeInEffect(ctx context.Context, api *v1alpha1.Api, route
 	}
 	var made []metav1.Object
 	for _, d := range candidates {
-		live, err := r.holds(ctx, api, d, host, route.Name, *address, keys)
+		live, err := r.holds(ctx, api, d, host, route, *address, keys)
 		if err != nil {
 			return false, err
 		}
@@ -158,7 +158,7 @@ func (r *reconciler) routeInEffect(ctx context.Context, api *v1alpha1.Api, route
 // for a Protected route with these Keys, accepted by the implementation as they
 // are; nil if they are not.
 func (r *reconciler) holds(ctx context.Context, api *v1alpha1.Api, d driver.Driver, host driver.Host,
-	route string, address v1alpha1.Address, keys []driver.Key) ([]metav1.Object, error) {
+	route *gatewayv1.HTTPRoute, address v1alpha1.Address, keys []driver.Key) ([]metav1.Object, error) {
 	output, err := d.Generate(protectedAt(api, host, route, address, keys))
 	if err != nil {
 		return nil, nil //nolint:nilerr // this driver did not generate what is there

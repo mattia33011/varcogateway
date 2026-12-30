@@ -134,7 +134,8 @@ to the new address: what it checks is the status of the Gateway and the 401 with
 with agentgateway 1.8.1, over 16 changes in two runs (prefix, host, both) with a valid Key sent every 5 ms to both addresses:
 the old address answered 200 until it was removed, and the new one 404 then 200; in 1 change out of 16 the new
 address answered 401 for about 30 ms before its first 200 (the route is in effect a moment before its policy,
-and the host refuses what has no policy), and never after. Several proxy replicas and a change of
+and the host refuses what has no policy), and never after. The old address can do the same as it goes: once, in about 30 runs of
+8 changes in CI, one request with a valid Key was answered 401 instead of 404, 5 ms before the first 404. Several proxy replicas and a change of
 Gateway on a real cluster were not tried. The protocol belongs to the host in the configuration, so an API that
 moves between an HTTP and an HTTPS host is a change of host like any other, with two versions.
 
@@ -192,9 +193,35 @@ counter was empty were all 401, and 40 of them did not take anything from the ne
 API answered 200 twice and then 429 in a burst of 8 (the counter was not new); removed, 60 requests in 68 ms
 were all 200 and the policy was gone; during an address change with 4 per second, requests every 5 ms to both
 addresses (about 21 to 27 seconds, three runs) each address answered 200 four times per second and 429 otherwise, and
-nothing without a Key was answered 200 or 429. Not tried: a global limit, a limit
+nothing without a Key was answered 200 or 429. Not tried: a limit
 per Consumer, a burst, and the moments after a deploy before the Gateway has applied the limit policy (a new
 route can answer for a short time without a limit).
+
+### In total, with a store
+
+With `verifier.store` in the [chart](../deploy/chart/README.md#a-store-for-the-rate-limits) the verifier counts the requests of
+an API in a store with the protocol of Redis, for all the replicas together, and the limit is a total. Every API with a limit
+uses it. `GET /api/v1/gateways` has the capability `rateLimitShared`, and `sharedLimitCounting`: false when the store does
+not answer now, absent when Varco cannot tell. The limit of each replica stays where it is, below the total.
+
+- **When the store or the verifier does not answer, requests pass** and each replica counts on its own, as without a store.
+  The panel says that the total is not guaranteed. A verifier waits 100 ms at most for the store, then does not ask it for a second;
+  the proxy waits 250 ms at most for the verifier.
+- **The window is fixed** and starts with its first request: `5 per minute` is 5 requests in the 60 seconds after the first. Around
+  the end of a window up to twice the limit can pass in a short time.
+- Only requests with a valid Key count. During an address change the two addresses count apart, and a limit that is changed starts
+  from zero.
+- A 429 has the body `varco: rate limit exceeded` and `Retry-After`. If the proxy's own limit is reached first, the answer is the one of the proxy.
+- Whoever reaches the verifier from inside the cluster can use up the count of an API, not open it.
+
+Measured on k3d with Valkey 9.2.2 (password and TLS), 3 proxy replicas and 2 of the verifier, on agentgateway 1.8.1 and on Envoy Gateway
+1.10.1 (`TestALimitIsSharedByTheReplicas`), with the same outcome: with 5 per minute, 60 requests in about 100 ms, each on a new
+connection, were answered 200 five times and 429 fifty-five, for a Protected and for a Public API, after 40 requests
+without a valid Key that did not count. A limit adds 0.16 ms to the median of a request and 0.8 ms to the 99th percentile (1,000 requests
+one after the other, all on one machine: a store that is farther adds its own distance). While the store was stopped, about 700 requests to an API with
+a limit it did not reach were all answered 200, and 90 requests with 5 per minute let 15 through, 5 for each replica; when the store came back the limit was
+a total again. Not tried: Redis, Dragonfly, a store in several nodes (Cluster and Sentinel are not supported), many
+requests at the same time.
 
 ## Calls from the browser (CORS)
 

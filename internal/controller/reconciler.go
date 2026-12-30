@@ -628,6 +628,9 @@ func (r *reconciler) generate(ctx context.Context, api *v1alpha1.Api, want *desi
 		return generation{}, refuse(err), nil
 	}
 	made := generation{reservation: reservation, common: common, resources: output.Resources}
+	if want.driver.Capabilities().RateLimitShared {
+		rememberLimit(want.route, api.Spec.Deployed.RateLimit)
+	}
 	switch {
 	case (output.BackendRef != nil) != (want.external != nil):
 		return generation{}, refuse(errors.New("the driver and the API disagree on the backend")), nil
@@ -713,7 +716,7 @@ func (r *reconciler) refreshProtection(ctx context.Context, api *v1alpha1.Api, r
 		if err != nil {
 			return false, err
 		}
-		output, err := d.Generate(protectedAt(api, host, route.Name, address, keys))
+		output, err := d.Generate(protectedAt(api, host, route, address, keys))
 		if err != nil {
 			return true, nil //nolint:nilerr // the route enforces what it did; nothing is brought up to date
 		}
@@ -729,10 +732,11 @@ func (r *reconciler) refreshProtection(ctx context.Context, api *v1alpha1.Api, r
 
 // protectedAt is what a driver is given for a Protected route that is there, to
 // generate again what follows the Consumers.
-func protectedAt(api *v1alpha1.Api, host driver.Host, route string, address v1alpha1.Address, keys []driver.Key) driver.API {
+func protectedAt(api *v1alpha1.Api, host driver.Host, route *gatewayv1.HTTPRoute, address v1alpha1.Address, keys []driver.Key) driver.API {
 	return driver.API{
-		Host: host, Name: api.Name, UID: string(api.UID), Route: route, Labels: managed(nil),
-		Hostname: string(address.Host), PathPrefix: string(address.PathPrefix),
+		Host: host, Name: api.Name, UID: string(api.UID), Route: route.Name, Labels: managed(nil),
+		RateLimit: limitOf(route),
+		Hostname:  string(address.Host), PathPrefix: string(address.PathPrefix),
 		Protection: v1alpha1.ProtectionProtected, Keys: keys,
 	}
 }

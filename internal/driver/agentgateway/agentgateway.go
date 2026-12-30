@@ -63,6 +63,7 @@ import (
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/driver"
 	"github.com/mattia33011/varcogateway/internal/driver/keysmap"
+	"github.com/mattia33011/varcogateway/internal/driver/sharedlimit"
 )
 
 const (
@@ -99,6 +100,8 @@ type Options struct {
 	// nobody knows when a Key was last used, and nothing else changes.
 	Service string
 	Port    int32
+	// SharedLimit tells that the verifier has a store to count the requests in.
+	SharedLimit bool
 }
 
 type agentgateway struct{ verifier Options }
@@ -118,12 +121,15 @@ const RefusalBody = "authentication failed"
 // content type, to a request that the rate limit refuses.
 const ThrottleBody = "rate limit exceeded"
 
+func (a agentgateway) sharesLimit() bool { return a.usesVerifier() && a.verifier.SharedLimit }
+
 func (a agentgateway) Capabilities() driver.Capabilities {
 	return driver.Capabilities{
 		ProtectedAPIs: true, ExternalBackends: true, RefusalBody: RefusalBody, ThrottleBody: ThrottleBody,
 		// A local limit: one counter per proxy replica, never shared.
 		RateLimitUnits:      []v1alpha1.RateLimitUnit{v1alpha1.RateLimitPerSecond, v1alpha1.RateLimitPerMinute},
-		RateLimitPerReplica: true,
+		RateLimitPerReplica: !a.sharesLimit(),
+		RateLimitShared:     a.sharesLimit(),
 		Traffic:             traffic(),
 		CORS:                true,
 		Recording:           true,
@@ -138,8 +144,10 @@ func traffic() *driver.TrafficMetrics {
 	return &driver.TrafficMetrics{
 		Requests: "agentgateway_requests_total", Duration: "agentgateway_request_duration_seconds",
 		RouteLabel: "route", GatewayLabel: "gateway", StatusLabel: "status", ReasonLabel: "reason",
-		Answered: "Upstream", RefusedKey: []string{"APIKeyAuth", "Authorization"}, RefusedRateLimit: "RateLimit",
-		NotReached: []string{"UpstreamFailure", "NoHealthyBackend", "Timeout"},
+		Answered: "Upstream", RefusedKey: []string{"APIKeyAuth", "Authorization"},
+		// ExtAuth is the verifier, which counts for all the replicas.
+		RefusedRateLimit: []string{"RateLimit", "ExtAuth"},
+		NotReached:       []string{"UpstreamFailure", "NoHealthyBackend", "Timeout"},
 	}
 }
 
@@ -246,6 +254,9 @@ func (a agentgateway) protect(api driver.API, namespace, name string, others []d
 
 	// Anything but an explicit choice to be public is protected.
 	if api.Protection == v1alpha1.ProtectionPublic {
+		if api.RateLimit != nil && a.sharesLimit() {
+			others = append(others, driver.Resource{Object: a.tellUse(namespace, api)})
+		}
 		// A Public API reads no Key, whoever has an Access: its policy accepts
 		// every request and selects nothing.
 		return driver.Output{Resources: append(
@@ -253,7 +264,7 @@ func (a agentgateway) protect(api driver.API, namespace, name string, others []d
 		)}, nil
 	}
 	if a.usesVerifier() {
-		others = append(others, driver.Resource{Object: a.tellUse(namespace, api.Route)})
+		others = append(others, driver.Resource{Object: a.tellUse(namespace, api)})
 	}
 	keys := keysmap.Build(namespace, api.Route, api.Keys, nil)
 	return driver.Output{Resources: append([]driver.Resource{
@@ -297,22 +308,33 @@ func ParseUsePath(path string) (string, bool) {
 // request that was let in: agentgateway checks the Key before, and takes it away
 // from the request. It asks for no permission: with the verifier gone, or with
 // any error, the request goes on.
-func (a agentgateway) tellUse(namespace, route string) *unstructured.Unstructured {
+//
+// Where the limit is counted for all the replicas together the verifier is asked
+// that too, and then at every request: the only answer that stops one is that it is
+// over the limit.
+func (a agentgateway) tellUse(namespace string, api driver.API) *unstructured.Unstructured {
+	route := api.Route
 	name := "apiKey." + keysmap.NameField
+	http := map[string]any{"path": strconv.Quote(UsePath(route))}
+	ask := map[string]any{
+		"backendRef":  map[string]any{"group": "", "kind": "Service", "name": a.verifier.Service, "port": int64(a.verifier.Port)},
+		"failureMode": "FailOpen",
+		"http":        http,
+	}
+	if api.Protection != v1alpha1.ProtectionPublic {
+		http["addRequestHeaders"] = map[string]any{KeyHeader: name}
+	}
+	if api.RateLimit != nil && a.sharesLimit() {
+		http["path"] = strconv.Quote(sharedlimit.Path(route, *api.RateLimit))
+	} else {
+		ask["cache"] = map[string]any{"key": []any{name}, "ttl": tellAgain}
+	}
 	return &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": PolicyGVK.GroupVersion().String(), "kind": PolicyKind,
 		"metadata": map[string]any{"name": UseName(route), "namespace": namespace},
 		"spec": map[string]any{
 			"targetRefs": []any{map[string]any{"group": gatewayAPI, "kind": routeKind, "name": route}},
-			"traffic": map[string]any{"extAuth": map[string]any{
-				"backendRef":  map[string]any{"group": "", "kind": "Service", "name": a.verifier.Service, "port": int64(a.verifier.Port)},
-				"failureMode": "FailOpen",
-				"http": map[string]any{
-					"path":              strconv.Quote(UsePath(route)),
-					"addRequestHeaders": map[string]any{KeyHeader: name},
-				},
-				"cache": map[string]any{"key": []any{name}, "ttl": tellAgain},
-			}},
+			"traffic":    map[string]any{"extAuth": ask},
 		},
 	}}
 }

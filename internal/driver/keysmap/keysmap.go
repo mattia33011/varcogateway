@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/driver"
 )
 
@@ -73,6 +74,8 @@ type Place struct {
 	PathPrefix string `json:"pathPrefix"`
 	// Pass is the value of the gate of the route (driver.Gate).
 	Pass string `json:"pass"`
+	// Limit is counted for all the replicas together, nil when it is not.
+	Limit *v1alpha1.RateLimit `json:"limit,omitempty"`
 }
 
 // PlaceOf reads the Place from a ConfigMap, false if it has none.

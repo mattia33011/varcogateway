@@ -1,0 +1,31 @@
+# The store of the shared rate limits for the end to end test (E2E_STORE=1): Valkey
+# with a password and TLS alone. e2e.sh makes the Secret. Nothing is kept on disk.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: store, namespace: apim}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: store}}
+  template:
+    metadata: {labels: {app: store}}
+    spec:
+      containers:
+        - name: valkey
+          image: valkey/valkey:9.2.2-alpine
+          command: [sh, -c]
+          args:
+            - >-
+              exec valkey-server --port 0 --tls-port 6379 --tls-auth-clients no --save "" --appendonly no
+              --tls-cert-file /store/ca.crt --tls-key-file /store/tls.key --tls-ca-cert-file /store/ca.crt
+              --requirepass "$(cat /store/password)"
+          ports: [{containerPort: 6379}]
+          readinessProbe: {tcpSocket: {port: 6379}, periodSeconds: 1}
+          volumeMounts: [{name: store, mountPath: /store, readOnly: true}]
+      volumes: [{name: store, secret: {secretName: store}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: store, namespace: apim}
+spec:
+  selector: {app: store}
+  ports: [{port: 6379}]

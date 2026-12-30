@@ -64,7 +64,7 @@ _Avoid_: rivale (è il nome nel codice del driver)
 Una funzione che un Driver offre oppure no, per esempio le API Protette.
 
 **Limite di richieste**:
-Un tetto facoltativo di richieste al secondo o al minuto per un'API intera, Protetta o Pubblica; di default non c'è. Oltre il tetto il Gateway risponde 429. Il conteggio è per replica del proxy, non per Consumatore e non condiviso tra le repliche: con più repliche passano in tutto più richieste del tetto. Su agentgateway una richiesta senza Chiave valida riceve 401 e non viene contata.
+Un tetto facoltativo di richieste al secondo o al minuto per un'API intera, Protetta o Pubblica; di default non c'è. Oltre il tetto il Gateway risponde 429. Il conteggio è dell'API, non del Consumatore. Di default ogni replica del proxy conta da sola, e con più repliche passano in tutto più richieste del tetto; se l'Operatore configura uno store il tetto è **in totale**, per tutte le repliche insieme. Una richiesta senza Chiave valida riceve 401 e non viene contata.
 _Avoid_: quota (è per Consumatore, non c'è), throttling
 
 **Certificato dell'host**:

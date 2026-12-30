@@ -49,6 +49,9 @@ type Gateway struct {
 	// Replicas is how many proxies are ready. It is only counted when the limits of
 	// requests depend on it, and zero when it cannot be told.
 	Replicas int
+	// Counting tells whether the limits that are shared are being counted for all the
+	// replicas. Nil when none is shared, or when it cannot be told.
+	Counting *bool
 }
 
 // Options configures a Checker.
@@ -63,6 +66,9 @@ type Options struct {
 	Cluster *Cluster
 	// Interval defaults to DefaultInterval.
 	Interval time.Duration
+	// Counting asks whether the store of the shared limits answers, an error when it
+	// cannot be told. Nil without a store.
+	Counting func(context.Context) (bool, error)
 }
 
 // Checker keeps the availability of the configured Gateways up to date.
@@ -135,12 +141,18 @@ func (c *Checker) Check(ctx context.Context) {
 	after := slices.Clone(before)
 	round := newRound(c.options)
 	failures := make([]error, len(after))
+	counting := c.counting(ctx, after)
 	for i := range after {
 		g := &after[i]
 		g.ControllerName, g.Reason, failures[i] = round.check(ctx, *g)
 		g.Available = g.Reason == nil
 		g.Replicas = 0
-		if g.Available && g.Capabilities.RateLimitPerReplica {
+		g.Counting = nil
+		if g.Capabilities.RateLimitShared {
+			g.Counting = counting
+		}
+		// A shared limit that is not being counted is again one of each replica.
+		if g.Available && (g.Capabilities.RateLimitPerReplica || g.Counting != nil && !*g.Counting) {
 			var err error
 			// Only shown: without it the Gateway works all the same.
 			if g.Replicas, err = round.replicas(ctx, *g); err != nil {
@@ -169,9 +181,22 @@ func (c *Checker) Check(ctx context.Context) {
 	}
 }
 
+// counting asks for the store of the shared limits, once for all the Gateways.
+func (c *Checker) counting(ctx context.Context, list []Gateway) *bool {
+	if c.options.Counting == nil || !slices.ContainsFunc(list, func(g Gateway) bool { return g.Capabilities.RateLimitShared }) {
+		return nil
+	}
+	is, err := c.options.Counting(ctx)
+	if err != nil {
+		c.options.Logger.DebugContext(ctx, "not known whether the shared limits are counted", "error", err)
+		return nil
+	}
+	return &is
+}
+
 // sameFinding tells whether two checks of a Gateway found the same.
 func sameFinding(a, b Gateway) bool {
-	return a.ControllerName == b.ControllerName && reflect.DeepEqual(a.Reason, b.Reason)
+	return a.ControllerName == b.ControllerName && reflect.DeepEqual(a.Reason, b.Reason) && reflect.DeepEqual(a.Counting, b.Counting)
 }
 
 // Checked tells whether every Gateway has been checked at least once. Until then

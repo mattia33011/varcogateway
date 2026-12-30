@@ -444,7 +444,7 @@ What Varco protects, what it does not, and what was tested. The measurements beh
 | What can happen | What to do |
 |---|---|
 | Someone else's policy can open a protected API for a few milliseconds, until Varco takes the route away. | Limit who can write policies on your Gateway. |
-| With several proxy replicas, more requests than the rate limit get through. | Each replica counts on its own: 5 per minute with 4 replicas is up to 20. The panel shows the sum; for a total, divide it by the replicas. |
+| With several proxy replicas, more requests than the rate limit get through. | Each replica counts on its own: 5 per minute with 4 replicas is up to 20. For a limit in total, give Varco a [store](deploy/chart/README.md#a-store-for-the-rate-limits), such as Valkey. |
 | An API with an external Backend makes the proxy open connections. | Limit what the proxy can reach with a NetworkPolicy. |
 | Not tried: Gateways other than agentgateway and Envoy Gateway, OIDC providers other than Dex, several proxy replicas. | Try your own setup before you depend on it. |
 
@@ -483,6 +483,10 @@ the 401 without a Key. [What we measured](docs/limits.md#changing-the-address).
 
 The limit is for the whole API, per second or per minute. After it, the Gateway answers 429. A request without a
 valid Key gets 401 and does not use the limit up. [What we measured](docs/limits.md#rate-limit).
+
+Each replica of the proxy counts on its own. For one limit in total, give the chart the address of a store with the protocol
+of Redis, such as Valkey ([how](deploy/chart/README.md#a-store-for-the-rate-limits)). When the store does not answer,
+requests pass and each replica counts on its own again. [In detail](docs/limits.md#in-total-with-a-store).
 
 ### External Backends
 

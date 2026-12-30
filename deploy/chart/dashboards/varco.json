@@ -537,7 +537,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(agentgateway_requests_total{route=~\"$namespace/varco-($api)([.]2)?\", reason=\"RateLimit\"}[$__rate_interval]))",
+          "expr": "sum(rate(agentgateway_requests_total{route=~\"$namespace/varco-($api)([.]2)?\", reason=~\"RateLimit|ExtAuth\", status=\"429\"}[$__rate_interval]))",
           "legendFormat": "Rate limit (429)"
         }
       ],

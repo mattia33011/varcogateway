@@ -5,18 +5,23 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
+	"os"
+	"strings"
 	"time"
 
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/mattia33011/varcogateway/internal/config"
+	"github.com/mattia33011/varcogateway/internal/counter"
 	"github.com/mattia33011/varcogateway/internal/verifier"
 )
 
@@ -33,6 +38,11 @@ func runVerifier(ctx context.Context, logger *slog.Logger, args []string, output
 	flags.StringVar(&o.secret, "certificate", "", "name of the Secret with the certificate (tls.crt and tls.key)")
 	flags.StringVar(&o.namespace, "namespace", "", "namespace of Varco (default: that of the pod)")
 	flags.DurationVar(&o.drain, "drain", verifier.DefaultDrain, "how long to go on answering after it is told to stop")
+	flags.StringVar(&o.store.address, "store", "", "address (host:port) of the store that counts the rate limits for all the replicas, with the protocol of Redis")
+	flags.BoolVar(&o.store.tls, "store-tls", true, "whether the store is asked over TLS")
+	flags.StringVar(&o.store.username, "store-username", "", "user of the store")
+	flags.StringVar(&o.store.passwordFile, "store-password-file", "", "file with the password of the store")
+	flags.StringVar(&o.store.caFile, "store-ca-file", "", "PEM file with the authority of the certificate of the store (default: those of the system)")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -58,9 +68,60 @@ type verifierOptions struct {
 	encrypted, plain  string
 	secret, namespace string
 	drain             time.Duration
+	store             storeOptions
+}
+
+type storeOptions struct {
+	address, username    string
+	passwordFile, caFile string
+	tls                  bool
+}
+
+// counter returns what counts in the store, nil without one. Nothing that is wrong
+// with the store keeps the verifier from starting: the Keys do not depend on it.
+func (o storeOptions) counter(logger *slog.Logger) *counter.Counter {
+	if o.address == "" {
+		return nil
+	}
+	options := counter.Options{Address: o.address, Username: o.username}
+	if o.passwordFile != "" {
+		options.Password = func() (string, error) {
+			text, err := os.ReadFile(o.passwordFile)
+			return strings.TrimSpace(string(text)), err
+		}
+	}
+	if o.tls {
+		options.TLS = o.trust
+	}
+	return counter.New(logger, options)
+}
+
+// trust is how the certificate of the store is checked.
+func (o storeOptions) trust() (*tls.Config, error) {
+	host, _, err := net.SplitHostPort(o.address)
+	if err != nil {
+		return nil, fmt.Errorf("the address of the store: %w", err)
+	}
+	trusted := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	if o.caFile == "" {
+		return trusted, nil
+	}
+	text, err := os.ReadFile(o.caFile)
+	if err != nil {
+		return nil, fmt.Errorf("the authority of the store: %w", err)
+	}
+	trusted.RootCAs = x509.NewCertPool()
+	if !trusted.RootCAs.AppendCertsFromPEM(text) {
+		return nil, errors.New("the authority of the store: no certificate in " + o.caFile)
+	}
+	return trusted, nil
 }
 
 func verify(ctx context.Context, logger *slog.Logger, o verifierOptions) error {
+	count := o.store.counter(logger)
+	if count != nil {
+		defer func() { _ = count.Close() }()
+	}
 	if o.namespace == "" {
 		var err error
 		if o.namespace, err = config.InClusterNamespace(); err != nil {
@@ -88,6 +149,7 @@ func verify(ctx context.Context, logger *slog.Logger, o verifierOptions) error {
 		return errors.Join(err, on.Plain.Close(), on.Encrypted.Close())
 	}
 	v := verifier.New()
+	v.Count(count)
 	writer, err := dynamic.NewForConfig(cluster)
 	if err != nil {
 		return errors.Join(fmt.Errorf("prepare the client of the Keys: %w", err), on.Plain.Close(), on.Encrypted.Close())

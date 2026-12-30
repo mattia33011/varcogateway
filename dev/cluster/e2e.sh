@@ -16,6 +16,9 @@
 #
 # E2E_RUN=<regexp> runs only the tests that match.
 # E2E_HOST is how the pods reach this machine, when the script does not guess it.
+# E2E_STORE=1 installs a Valkey, with a password and TLS, where the rate limits are
+# counted for all the replicas of the proxy (PROXY_REPLICAS in up.sh), and runs only
+# the test of that.
 # E2E_KEEP=1 keeps the cluster it created. The logs of a failure (Varco, pods,
 # events) are in E2E_LOGS, .local/e2e by default. The default kubeconfig and the
 # active Docker context are never touched.
@@ -154,12 +157,26 @@ fi
 arch=$(docker version -f '{{.Server.Arch}}')
 (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o "$WORK/image/varco" ./cmd/varco)
 printf 'FROM scratch\nCOPY varco /varco\nUSER 65532:65532\nENTRYPOINT ["/varco"]\n' >"$WORK/image/Dockerfile"
+store=()
+if [[ ${E2E_STORE:-0} == 1 ]]; then
+  # A certificate and a password of this run alone.
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -pkeyopt ec_param_enc:named_curve -nodes -days 2 -subj /CN=store \
+    -addext 'subjectAltName=DNS:store.apim.svc' -keyout "$WORK/store.key" -out "$WORK/store.crt" 2>/dev/null
+  (umask 077 && openssl rand -hex 16 | tr -d '\n' >"$WORK/store.password")
+  kubectl -n apim create secret generic store --from-file=tls.key="$WORK/store.key" --from-file=ca.crt="$WORK/store.crt" \
+    --from-file=password="$WORK/store.password" --dry-run=client -o yaml | kubectl apply -f -
+  kubectl apply -f "$DIR/store.yaml"
+  kubectl -n apim rollout restart deployment/store
+  kubectl -n apim rollout status deployment/store --timeout=300s
+  store=(--set verifier.store.address=store.apim.svc:6379 --set verifier.store.passwordSecret.name=store --set verifier.store.caSecret.name=store)
+  export VARCO_E2E_STORE=1
+fi
 # A tag of its own for each build, so that a cluster that stays takes the new one.
 tag=e2e-$(date +%s)
 docker build -q -t "varco:$tag" "$WORK/image"
 k3d image import "varco:$tag" -c "$CLUSTER"
 docker image rm "varco:$tag" >/dev/null
-helm template varco "$ROOT/deploy/chart" -n apim -f "$VALUES" --set image.repository=varco --set image.tag="$tag" \
+helm template varco "$ROOT/deploy/chart" -n apim -f "$VALUES" --set image.repository=varco --set image.tag="$tag" ${store[@]+"${store[@]}"} \
   --show-only templates/verifier.yaml --show-only templates/certificates.yaml | kubectl apply -n apim -f -
 # It is ready once Varco, which the test starts, has made its certificate.
 
@@ -183,5 +200,8 @@ if [[ $IMPLEMENTATION == envoy-gateway ]]; then
   tests+='|TestEnvoyGateway.*|TestTheKeysAreEncryptedOnEnvoyGateway|TestABadCertificateOnEnvoyGateway'
 else
   tests+='|TestRateLimitWithSeveralReplicas|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers|TestRecordingOnAgentgateway'
+fi
+if [[ ${E2E_STORE:-0} == 1 ]]; then
+  tests=TestALimitIsSharedByTheReplicas
 fi
 go test -tags cluster -count=1 -timeout 60m -v -run "${E2E_RUN:-^($tests)\$}" ./cmd/varco 2>&1 | tee "$LOGS/go-test.log"

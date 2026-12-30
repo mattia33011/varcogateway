@@ -43,7 +43,30 @@ const (
 	// brought to, so that a version that still answers while the API moves is
 	// known to be Protected or Public without asking the driver.
 	ProtectionAnnotation = "varcogateway.dev/protection"
+	// LimitAnnotation is set on a route to the rate limit it was last brought to,
+	// when that is counted for all the replicas together: then it is written beside
+	// the Keys, which are brought up to date without a deploy, and for a version that
+	// still answers too.
+	LimitAnnotation = "varcogateway.dev/shared-limit"
 )
+
+// rememberLimit sets LimitAnnotation, or takes it away.
+func rememberLimit(route *gatewayv1.HTTPRoute, l *v1alpha1.RateLimit) {
+	delete(route.Annotations, LimitAnnotation)
+	if l != nil {
+		route.Annotations[LimitAnnotation] = strconv.FormatInt(int64(l.Requests), 10) + "/" + string(l.Unit)
+	}
+}
+
+// limitOf is the limit a route remembers, nil if it has none.
+func limitOf(route *gatewayv1.HTTPRoute) *v1alpha1.RateLimit {
+	text, unit, ok := strings.Cut(route.Annotations[LimitAnnotation], "/")
+	requests, err := strconv.ParseInt(text, 10, 32)
+	if !ok || err != nil || requests < 1 {
+		return nil
+	}
+	return &v1alpha1.RateLimit{Requests: int32(requests), Unit: v1alpha1.RateLimitUnit(unit)}
+}
 
 // RouteName is the name of the HTTPRoute of an API, the first of the two it
 // can have: while a deploy moves an API, the new version is written under
@@ -302,6 +325,7 @@ func revertRoute(api *v1alpha1.Api, route, want *gatewayv1.HTTPRoute) bool {
 	protection, label := want.Annotations[ProtectionAnnotation], want.Labels[driver.RouteLabel]
 	if route.Labels[ManagedByLabel] == ManagedBy && equality.Semantic.DeepEqual(route.OwnerReferences, owners) &&
 		equality.Semantic.DeepEqual(route.Spec, want.Spec) && route.Annotations[ProtectionAnnotation] == protection &&
+		route.Annotations[LimitAnnotation] == want.Annotations[LimitAnnotation] &&
 		route.Labels[driver.RouteLabel] == label {
 		return false
 	}
@@ -314,6 +338,7 @@ func revertRoute(api *v1alpha1.Api, route, want *gatewayv1.HTTPRoute) bool {
 		route.Annotations = map[string]string{}
 	}
 	route.Annotations[ProtectionAnnotation] = protection
+	rememberLimit(route, limitOf(want))
 	return true
 }
 

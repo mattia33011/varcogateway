@@ -138,6 +138,36 @@ spec:
             - "-listen-tls=:{{ .Values.verifier.tlsPort }}"
             - "-listen=:{{ .Values.verifier.port }}"
             - "-certificate={{ include "varco.verifierCertificate" . }}"
+            {{- with .Values.verifier.store }}
+            {{- if .address }}
+            - {{ printf "-store=%s" .address | quote }}
+            - "-store-tls={{ .tls }}"
+            {{- with .username }}
+            - {{ printf "-store-username=%s" . | quote }}
+            {{- end }}
+            {{- if .passwordSecret.name }}
+            - "-store-password-file=/etc/varco/store/password"
+            {{- end }}
+            {{- if .caSecret.name }}
+            - "-store-ca-file=/etc/varco/store-ca/ca.crt"
+            {{- end }}
+            {{- end }}
+            {{- end }}
+          {{- $password := and .Values.verifier.store.address .Values.verifier.store.passwordSecret.name }}
+          {{- $ca := and .Values.verifier.store.address .Values.verifier.store.caSecret.name }}
+          {{- if or $password $ca }}
+          volumeMounts:
+            {{- if $password }}
+            - name: store-password
+              mountPath: /etc/varco/store
+              readOnly: true
+            {{- end }}
+            {{- if $ca }}
+            - name: store-ca
+              mountPath: /etc/varco/store-ca
+              readOnly: true
+            {{- end }}
+          {{- end }}
           ports:
             - name: https
               containerPort: {{ .Values.verifier.tlsPort }}
@@ -166,6 +196,21 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+      {{- if or $password $ca }}
+      volumes:
+        {{- if $password }}
+        - name: store-password
+          secret:
+            secretName: {{ $password }}
+            items: [{key: {{ .Values.verifier.store.passwordSecret.key }}, path: password}]
+        {{- end }}
+        {{- if $ca }}
+        - name: store-ca
+          secret:
+            secretName: {{ $ca }}
+            items: [{key: {{ .Values.verifier.store.caSecret.key }}, path: ca.crt}]
+        {{- end }}
+      {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

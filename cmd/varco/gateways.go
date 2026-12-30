@@ -5,7 +5,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -24,6 +28,7 @@ import (
 	"github.com/mattia33011/varcogateway/internal/httpapi"
 	"github.com/mattia33011/varcogateway/internal/live"
 	"github.com/mattia33011/varcogateway/internal/probe"
+	"github.com/mattia33011/varcogateway/internal/verifier"
 )
 
 // drivers returns those compiled into the binary, by configured name.
@@ -32,14 +37,47 @@ func drivers(verifier config.Verifier) map[string]driver.Driver {
 		config.DriverCore: core.New(),
 		config.DriverAgentgateway: agentgateway.New(agentgateway.Options{
 			Service: verifier.Service, Port: int32(verifier.Port), //nolint:gosec // a port, checked with the configuration
+			SharedLimit: verifier.SharedLimit,
 		}),
 		config.DriverEnvoyGateway: envoygateway.New(envoygateway.Options{
 			Service: verifier.Service, Port: int32(verifier.Port), //nolint:gosec // a port, checked with the configuration
+			SharedLimit: verifier.SharedLimit,
 		}),
 	}
 }
 
 // encryption is what the Gateways of those drivers call encrypted.
+// counting asks the verifier whether the store of the shared limits answers, nil
+// without a store.
+func counting(namespace string, v config.Verifier) func(context.Context) (bool, error) {
+	if !v.SharedLimit {
+		return nil
+	}
+	return askCounting("http://" + net.JoinHostPort(v.Service+"."+namespace+".svc", strconv.Itoa(v.HealthPort)) + verifier.CountingPath)
+}
+
+func askCounting(url string) func(context.Context) (bool, error) {
+	ask := &http.Client{Timeout: 3 * time.Second}
+	return func(ctx context.Context) (bool, error) {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return false, err
+		}
+		answer, err := ask.Do(request)
+		if err != nil {
+			return false, err
+		}
+		_ = answer.Body.Close()
+		switch answer.StatusCode {
+		case http.StatusOK:
+			return true, nil
+		case http.StatusServiceUnavailable:
+			return false, nil
+		}
+		return false, fmt.Errorf("the verifier answered %d", answer.StatusCode)
+	}
+}
+
 func encryption(verifier config.Verifier) *controller.Encryption {
 	if verifier.Service == "" {
 		return controller.NewEncryption()
@@ -77,7 +115,7 @@ func newWatching(ctx context.Context, logger *slog.Logger, cfg *config.Config, r
 	available := drivers(cfg.Verifier)
 	checker := gateways.NewChecker(gateways.Options{
 		Logger: logger, Namespace: cfg.Namespace, Classes: cfg.GatewayClasses,
-		Drivers: available, Cluster: cluster,
+		Drivers: available, Cluster: cluster, Counting: counting(cfg.Namespace, cfg.Verifier),
 	})
 	// Without a prober a Protected API only waits: nothing opens by mistake.
 	var prober probe.Prober

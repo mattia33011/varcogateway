@@ -102,6 +102,16 @@ jobs:
           - part: envoy-encryption
             implementation: envoy-gateway
             run: TestTheKeysAreEncryptedOnEnvoyGateway|TestABadCertificateOnEnvoyGateway
+          - part: shared-limit
+            implementation: agentgateway
+            run: TestALimitIsSharedByTheReplicas
+            store: 1
+            replicas: 3
+          - part: envoy-shared-limit
+            implementation: envoy-gateway
+            run: TestALimitIsSharedByTheReplicas
+            store: 1
+            replicas: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -130,6 +140,8 @@ jobs:
           E2E_LOGS: ${{ runner.temp }}/e2e
           E2E_RUN: ${{ matrix.run }}
           IMPLEMENTATION: ${{ matrix.implementation }}
+          E2E_STORE: ${{ matrix.store || 0 }}
+          PROXY_REPLICAS: ${{ matrix.replicas || 1 }}
         run: dev/cluster/e2e.sh
       - name: Logs of the test and of the cluster
         if: failure()

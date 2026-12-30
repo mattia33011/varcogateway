@@ -11,6 +11,10 @@ import (
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 )
 
+// SharedThrottleBody is the body of the 429 of the verifier of Varco, which counts
+// for all the replicas of a Gateway together. The Gateway passes it on as it is.
+const SharedThrottleBody = "varco: rate limit exceeded"
+
 // Capabilities is what a driver offers beyond Public APIs to a Service. The
 // panel hides a missing one and a deploy that needs it is refused.
 type Capabilities struct {
@@ -22,6 +26,10 @@ type Capabilities struct {
 	RateLimitUnits []v1alpha1.RateLimitUnit
 	// RateLimitPerReplica is true when each proxy replica counts on its own.
 	RateLimitPerReplica bool
+	// RateLimitShared is true when the verifier of Varco counts for all the replicas
+	// together. Each still counts on its own as well, which is all that is left while
+	// the verifier or its store does not answer.
+	RateLimitShared bool
 	// CORS tells whether the Gateway can answer the preflight of browsers before
 	// it asks for a Key.
 	CORS bool
@@ -68,11 +76,17 @@ type TrafficMetrics struct {
 	// Answered is the reason of what the backend answered itself.
 	Answered string
 	// RefusedKey are those of a request without a valid Key, an expired one
-	// included, and RefusedRateLimit that of one over the limit.
+	// included, and RefusedRateLimit those of one over the limit, when it was
+	// answered 429: a Gateway can have the same reason for other refusals.
 	RefusedKey       []string
-	RefusedRateLimit string
+	RefusedRateLimit []string
 	// NotReached are those of requests that got no answer from the backend.
 	NotReached []string
+}
+
+// OverLimit tells whether a request was refused by a rate limit.
+func (m *TrafficMetrics) OverLimit(reason, status string) bool {
+	return status == "429" && slices.Contains(m.RefusedRateLimit, reason)
 }
 
 // BackendFailed tells whether a request ended with an error of the backend: it
