@@ -34,9 +34,40 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- printf "%s-metrics" (include "varco.fullname" . | trunc 55 | trimSuffix "-") -}}
 {{- end -}}
 
-{{/* The Service that the recorded calls are sent to. */}}
-{{- define "varco.recordingName" -}}
-{{- printf "%s-recording" (include "varco.fullname" . | trunc 53 | trimSuffix "-") -}}
+{{/* What belongs to the recorder. Its labels are its own, like those of the verifier. */}}
+{{- define "varco.recorderName" -}}
+{{- printf "%s-recorder" (include "varco.fullname" . | trunc 54 | trimSuffix "-") -}}
+{{- end -}}
+
+{{/* The Secret with the certificate of the recorder, which Varco fills. */}}
+{{- define "varco.recorderCertificate" -}}
+{{- printf "%s-tls" (include "varco.recorderName" .) -}}
+{{- end -}}
+
+{{- define "varco.recorderSelectorLabels" -}}
+app.kubernetes.io/name: varco-recorder
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end -}}
+
+{{- define "varco.recorderLabels" -}}
+{{ include "varco.recorderSelectorLabels" . }}
+app.kubernetes.io/component: recorder
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+{{- end -}}
+
+{{/* The policies that stay on the Gateways of Envoy Gateway while recording is turned on, as a list. */}}
+{{- define "varco.recordingPolicies" -}}
+{{- $names := list -}}
+{{- range $class := .Values.config.gatewayClasses -}}
+{{- if eq $class.driver "envoy-gateway" -}}
+{{- range $class.gateways -}}
+{{- $names = append $names (printf "varco-recording-%s.%s" .namespace .name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $names | sortAlpha | uniq | toJson -}}
 {{- end -}}
 
 {{/* Claim of the database: the one given, or the one the chart creates. */}}

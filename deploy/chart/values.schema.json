@@ -230,6 +230,9 @@
       "properties": {
         "enabled": {"type": "boolean"},
         "port": {"type": "integer", "minimum": 1024, "maximum": 65535},
+        "panelPort": {"type": "integer", "minimum": 1024, "maximum": 65535},
+        "healthPort": {"type": "integer", "minimum": 1024, "maximum": 65535},
+        "resources": {"type": "object", "additionalProperties": false, "properties": {"requests": {"type": "object", "additionalProperties": {"$ref": "#/definitions/quantity"}}, "limits": {"type": "object", "additionalProperties": {"$ref": "#/definitions/quantity"}}}},
         "clusterDomain": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"}
       }
     },

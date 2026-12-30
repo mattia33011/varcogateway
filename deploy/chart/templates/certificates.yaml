@@ -1,9 +1,10 @@
-{{- if and (include "varco.usesVerifier" .) (not .Values.verifier.certificateSecret) }}
+{{- $verifier := and (include "varco.usesVerifier" .) (not .Values.verifier.certificateSecret) }}
+{{- if or $verifier .Values.recording.enabled }}
 {{- /*
 The Secrets of the certificates that Varco makes for its own services. They are
 empty here on purpose, and Helm leaves alone what Varco writes in them: Varco can
-only fill these two, because a permission to create Secrets cannot be limited to a
-name. Neither is ever the certificate of a host of an API.
+only fill these, because a permission to create Secrets cannot be limited to a
+name. None is ever the certificate of a host of an API.
 */ -}}
 # The authority: only Varco reads it.
 apiVersion: v1
@@ -13,6 +14,8 @@ metadata:
   labels:
     {{- include "varco.labels" . | nindent 4 }}
 type: Opaque
+{{- end }}
+{{- if $verifier }}
 ---
 # The certificate of the verifier, which reads it.
 apiVersion: v1
@@ -21,5 +24,16 @@ metadata:
   name: {{ include "varco.verifierCertificate" . }}
   labels:
     {{- include "varco.verifierLabels" . | nindent 4 }}
+type: Opaque
+{{- end }}
+{{- if .Values.recording.enabled }}
+---
+# The certificate of the recorder, which reads it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "varco.recorderCertificate" . }}
+  labels:
+    {{- include "varco.recorderLabels" . | nindent 4 }}
 type: Opaque
 {{- end }}
