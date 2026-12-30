@@ -88,6 +88,7 @@ APIs that a Developer sees is kept for `config.permissions.listCacheSeconds`.
 | `config.listenAddress` | `:8080` | Port of the container and of the probes. |
 | `config.backendNamespaces` | the release namespace | Namespaces whose Services may be backends. Each gets a Role to read Services and ReferenceGrants. |
 | `config.gatewayClasses` | `[]` | GatewayClasses, drivers, Gateways and hosts. Each Gateway namespace gets a Role to read that Gateway. |
+| `config.gatewayClasses[].proxyNamespace` | none | Where the proxies run, when it is not the namespace of the Gateway: `envoy-gateway-system` with Envoy Gateway. Varco [counts them](../../docs/limits.md#counting-the-replicas-of-the-proxy) there; it gets a Role with `endpointslices`: list. |
 | `config.gatewayClasses[].gateways[].hosts[]` | none | `name`, `protocol` (`HTTP` or `HTTPS`) and, for HTTPS, `certificateSecret`: a Secret of the release namespace that you create (cert-manager or your own tools: the chart installs neither), with `tls.crt` and `tls.key`. Varco does not read it, and the chart gives it no permission on Secrets. |
 | `config.environments` | none | Names of environments, in the order an API is promoted through them. With them every Gateway needs `environment`, one of these, and every Key made in the panel opens one alone. Keys that exist already go on opening all. |
 | `config.updates.check` | `true` | Once a day, ask `ghcr.io` for the versions of this chart, and tell Operators in the panel about a newer one. Nothing about the installation is sent. |

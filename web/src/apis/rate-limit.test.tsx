@@ -46,6 +46,7 @@ it("tells the total of a deployed limit in one line", () => {
   expect(note(4)).toContain("up to 20 per second in total");
   expect(note(1)).toContain("this is also the total");
   expect(note()).toContain("more get through in total");
+  expect(note()).toContain("Varco cannot tell how many this Gateway has. Why");
 });
 
 describe("a limit that is counted for all the replicas", () => {

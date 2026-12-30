@@ -89,7 +89,7 @@ jobs:
             run: TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS|TestKeysExpireWithoutVarco|TestTheLastUseOfAKey
           - part: envoy-keys
             implementation: envoy-gateway
-            run: TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestCORSOnAGateway
+            run: TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestRateLimitWithSeveralReplicas|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestCORSOnAGateway
           - part: envoy-others
             implementation: envoy-gateway
             run: TestChangingTheAddressOnAGateway|TestExternalBackendsOnAGateway|TestAccessRequestsOnAGateway|TestHTTPSOnAGateway|TestThePathTheBackendReceivesOnAGateway
@@ -138,6 +138,8 @@ jobs:
       - name: End to end test
         env:
           E2E_LOGS: ${{ runner.temp }}/e2e
+          # Before the job ends, so that what hangs is seen in the logs.
+          E2E_TIMEOUT: 18m
           E2E_RUN: ${{ matrix.run }}
           IMPLEMENTATION: ${{ matrix.implementation }}
           E2E_STORE: ${{ matrix.store || 0 }}

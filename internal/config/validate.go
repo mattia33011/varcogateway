@@ -292,6 +292,9 @@ func (c *Config) validateGatewayClasses(p *problems) {
 		if p.required(field+".driver", class.Driver) && !slices.Contains(knownDrivers, class.Driver) {
 			p.add(field+".driver", "%q is not one of %q", class.Driver, knownDrivers)
 		}
+		if class.ProxyNamespace != "" {
+			p.namespace(field+".proxyNamespace", class.ProxyNamespace)
+		}
 		usesVerifier = usesVerifier || class.Driver == DriverEnvoyGateway
 		for j, gw := range class.Gateways {
 			gwField := fmt.Sprintf("%s.gateways[%d]", field, j)

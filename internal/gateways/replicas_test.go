@@ -73,3 +73,47 @@ func TestReplicas(t *testing.T) {
 		t.Errorf("without limits per replica: available %v, replicas %d", g.Available, g.Replicas)
 	}
 }
+
+// The proxies can be in a namespace of the implementation, beside those of a Gateway
+// with the same name in another namespace.
+func TestReplicasElsewhere(t *testing.T) {
+	const label = "example.test/gateway-namespace"
+	createClass(t, kube, "elsewhere", metav1.ConditionTrue)
+	createGateway(t, kube, varcoNamespace, "elsewhere", "elsewhere", from(gatewayv1.NamespacesFromSame), metav1.ConditionTrue)
+	in := func(name, gatewayNamespace, pod string) {
+		slice := endpointSlice(otherNamespace, name, "elsewhere", discoveryv1.AddressTypeIPv4, proxy("10.0.1.1", pod, nil), proxy("10.0.1.2", pod+"2", nil))
+		if gatewayNamespace != "" {
+			slice.Labels[label] = gatewayNamespace
+		}
+		create(t, kube, slice)
+	}
+	in("elsewhere-mine", varcoNamespace, "a")
+	in("elsewhere-homonym", "another", "b")
+	in("elsewhere-shared", "", "c")
+	for _, test := range []struct {
+		name, namespace, label string
+		want                   int
+	}{
+		{"not configured", "", label, 0},
+		{"configured", otherNamespace, label, 2},
+		{"beside the Gateway", varcoNamespace, label, 0},
+		{"a driver that cannot tell whose they are", otherNamespace, "", 0},
+	} {
+		classes := configured("elsewhere", "counting", varcoNamespace, "elsewhere")
+		classes[0].ProxyNamespace = test.namespace
+		checker := newChecker(connect(t, restConfig), classes, map[string]driver.Driver{"counting": labelled{core.New(), test.label}})
+		checker.Check(t.Context())
+		if g := only(t, checker); !g.Available || g.Replicas != test.want {
+			t.Errorf("%s: available %v, replicas %d, want %d", test.name, g.Available, g.Replicas, test.want)
+		}
+	}
+}
+
+type labelled struct {
+	driver.Driver
+	label string
+}
+
+func (l labelled) Capabilities() driver.Capabilities {
+	return driver.Capabilities{RateLimitPerReplica: true, GatewayNamespaceLabel: l.label}
+}

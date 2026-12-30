@@ -7,21 +7,24 @@ A Role named like the release in each namespace that matters:
   - the release namespace: the resources of Varco and what the controller writes;
   - each namespace of a configured Gateway: that Gateway, and the policies of
     others that can prevail over those of Varco;
-  - each backend namespace: its Services and its ReferenceGrants.
+  - each backend namespace: its Services and its ReferenceGrants;
+  - the `proxyNamespace` of a class: how many proxies are ready there.
 */ -}}
 {{- $name := include "varco.fullname" . -}}
 {{- $release := .Release.Namespace -}}
 
 {{- $gateways := dict -}}
 {{- $classes := list -}}
+{{- $proxies := list -}}
 {{- range .Values.config.gatewayClasses -}}
   {{- $classes = append $classes .name -}}
+  {{- with .proxyNamespace }}{{ $proxies = append $proxies . }}{{ end -}}
   {{- range .gateways -}}
     {{- $_ := set $gateways .namespace (append (default list (get $gateways .namespace)) .name) -}}
   {{- end -}}
 {{- end -}}
 {{- $backends := default (list $release) .Values.config.backendNamespaces -}}
-{{- $namespaces := concat (list $release) (keys $gateways) $backends | uniq | sortAlpha -}}
+{{- $namespaces := concat (list $release) (keys $gateways) $backends $proxies | uniq | sortAlpha -}}
 
 {{- range $namespace := $namespaces }}
 ---
@@ -153,6 +156,12 @@ rules:
 {{- end }}
 {{- end }}
 {{- end }}
+{{- end }}
+{{- if and (has $namespace $proxies) (not (has $namespace (keys $gateways))) (not (has $namespace $backends)) }}
+  # How many replicas of the proxies of a class are ready: nothing else is read here.
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [list]
 {{- end }}
 {{- if has $namespace $backends }}
   # The check before a deploy and the suggestions of the panel.

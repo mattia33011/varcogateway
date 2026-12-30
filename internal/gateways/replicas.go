@@ -19,23 +19,35 @@ import (
 func (r *round) replicas(ctx context.Context, g Gateway) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	var list discoveryv1.EndpointSliceList
-	if err := r.options.Cluster.Objects.List(ctx, &list, client.InNamespace(g.Namespace),
-		client.MatchingLabels{gatewayv1.GatewayNameLabelKey: g.Name}); err != nil {
-		return 0, fmt.Errorf("list the EndpointSlices of the Gateway %s/%s: %w", g.Namespace, g.Name, err)
-	}
 	// The same proxy is in several slices with two families of addresses, or two
 	// Services.
 	found := map[string]bool{}
-	for _, slice := range list.Items {
-		for _, e := range slice.Endpoints {
-			switch {
-			case e.Conditions.Ready != nil && !*e.Conditions.Ready:
-			case e.TargetRef != nil:
-				found[e.TargetRef.Kind+"/"+e.TargetRef.Name] = true
-			case len(e.Addresses) > 0:
-				found[e.Addresses[0]] = true
+	count := func(namespace string, labels client.MatchingLabels) error {
+		var list discoveryv1.EndpointSliceList
+		if err := r.options.Cluster.Objects.List(ctx, &list, client.InNamespace(namespace), labels); err != nil {
+			return fmt.Errorf("list the EndpointSlices of the Gateway %s/%s in %s: %w", g.Namespace, g.Name, namespace, err)
+		}
+		for _, slice := range list.Items {
+			for _, e := range slice.Endpoints {
+				switch {
+				case e.Conditions.Ready != nil && !*e.Conditions.Ready:
+				case e.TargetRef != nil:
+					found[namespace+"/"+e.TargetRef.Kind+"/"+e.TargetRef.Name] = true
+				case len(e.Addresses) > 0:
+					found[e.Addresses[0]] = true
+				}
 			}
+		}
+		return nil
+	}
+	if err := count(g.Namespace, client.MatchingLabels{gatewayv1.GatewayNameLabelKey: g.Name}); err != nil {
+		return 0, err
+	}
+	// Elsewhere there can be those of a Gateway with the same name in another
+	// namespace: without a label that tells them apart nothing is counted.
+	if label := g.Capabilities.GatewayNamespaceLabel; label != "" && g.ProxyNamespace != "" && g.ProxyNamespace != g.Namespace {
+		if err := count(g.ProxyNamespace, client.MatchingLabels{gatewayv1.GatewayNameLabelKey: g.Name, label: g.Namespace}); err != nil {
+			return 0, err
 		}
 	}
 	return len(found), nil

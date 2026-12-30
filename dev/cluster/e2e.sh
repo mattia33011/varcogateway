@@ -127,8 +127,9 @@ fi
 # token of that ServiceAccount, for Varco alone: the test reads the cluster as
 # the administrator. The token is written to a file, not put on a command line.
 if [[ ${E2E_ADMIN:-0} != 1 ]]; then
-  helm template varco "$ROOT/deploy/chart" -n apim -f "$VALUES" \
-    --show-only templates/serviceaccount.yaml --show-only templates/rbac.yaml | kubectl apply -n apim -f -
+  # The ServiceAccount says no namespace, and the Roles are in more than one.
+  helm template varco "$ROOT/deploy/chart" -n apim -f "$VALUES" --show-only templates/serviceaccount.yaml | kubectl apply -n apim -f -
+  helm template varco "$ROOT/deploy/chart" -n apim -f "$VALUES" --show-only templates/rbac.yaml | kubectl apply -f -
   server=$(kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.server}')
   authority=$(kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')
   token=$(kubectl -n apim create token varco --duration=2h)
@@ -195,13 +196,13 @@ export VARCO_E2E_HOST=$E2E_HOST
 export VARCO_E2E_KUBECONFIG=$KUBECONFIG_FILE VARCO_E2E_GATEWAY_PORT=$port VARCO_E2E_LOG_DIR=$LOGS
 export VARCO_E2E_DRIVER=$IMPLEMENTATION
 # The scenarios of both, and those of each.
-tests='TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestHTTPSOnAGateway|TestExternalBackendsOnAGateway|TestChangingTheAddressOnAGateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAGateway|TestThePathTheBackendReceivesOnAGateway|TestCORSOnAGateway|TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS|TestKeysExpireWithoutVarco|TestTheLastUseOfAKey'
+tests='TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestRateLimitWithSeveralReplicas|TestHTTPSOnAGateway|TestExternalBackendsOnAGateway|TestChangingTheAddressOnAGateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAGateway|TestThePathTheBackendReceivesOnAGateway|TestCORSOnAGateway|TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS|TestKeysExpireWithoutVarco|TestTheLastUseOfAKey'
 if [[ $IMPLEMENTATION == envoy-gateway ]]; then
   tests+='|TestEnvoyGateway.*|TestTheKeysAreEncryptedOnEnvoyGateway|TestABadCertificateOnEnvoyGateway'
 else
-  tests+='|TestRateLimitWithSeveralReplicas|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers|TestRecordingOnAgentgateway'
+  tests+='|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers|TestRecordingOnAgentgateway'
 fi
 if [[ ${E2E_STORE:-0} == 1 ]]; then
   tests=TestALimitIsSharedByTheReplicas
 fi
-go test -tags cluster -count=1 -timeout 60m -v -run "${E2E_RUN:-^($tests)\$}" ./cmd/varco 2>&1 | tee "$LOGS/go-test.log"
+go test -tags cluster -count=1 -timeout "${E2E_TIMEOUT:-60m}" -v -run "${E2E_RUN:-^($tests)\$}" ./cmd/varco 2>&1 | tee "$LOGS/go-test.log"

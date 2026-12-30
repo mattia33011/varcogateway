@@ -11,6 +11,7 @@ config:
   gatewayClasses:
     - name: envoy
       driver: envoy-gateway
+      proxyNamespace: envoy-gateway-system
       gateways:
         - namespace: apim
           name: varco

@@ -30,6 +30,10 @@ type Capabilities struct {
 	// together. Each still counts on its own as well, which is all that is left while
 	// the verifier or its store does not answer.
 	RateLimitShared bool
+	// GatewayNamespaceLabel is the label with the namespace of the Gateway on what the
+	// implementation makes for it in another namespace, beside the standard one with
+	// its name. Empty when it makes nothing elsewhere.
+	GatewayNamespaceLabel string
 	// CORS tells whether the Gateway can answer the preflight of browsers before
 	// it asks for a Key.
 	CORS bool

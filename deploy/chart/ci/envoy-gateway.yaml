@@ -18,6 +18,7 @@ config:
               protocol: HTTP
     - name: envoy
       driver: envoy-gateway
+      proxyNamespace: envoy-gateway-system
       gateways:
         - namespace: edge
           name: public

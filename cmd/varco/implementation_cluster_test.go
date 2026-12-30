@@ -68,12 +68,15 @@ func implementationOf(t *testing.T) gatewayImplementation {
 	}
 }
 
+// envoyNamespace is where Envoy Gateway runs the proxies.
+const envoyNamespace = "envoy-gateway-system"
+
 // configure makes a configuration written for agentgateway one for this
 // implementation: the class of the Gateway of the cluster is named as in
 // dev/cluster/up.sh, and the verifier is what dev/cluster/e2e.sh installs.
 func (i gatewayImplementation) configure(gateways string) string {
 	if i.driver != config.DriverAgentgateway {
-		gateways = strings.NewReplacer("name: agentgateway", "name: envoy", "driver: agentgateway", "driver: "+i.driver).Replace(gateways)
+		gateways = strings.NewReplacer("name: agentgateway", "name: envoy", "driver: agentgateway", "driver: "+i.driver+"\n    proxyNamespace: "+envoyNamespace).Replace(gateways)
 	}
 	store := ""
 	if os.Getenv("VARCO_E2E_STORE") != "" {
@@ -89,7 +92,7 @@ func (i gatewayImplementation) proxy(t *testing.T, kubeconfig string) (namespace
 	if i.driver == config.DriverAgentgateway {
 		return e2eNamespace, "deployment/varco"
 	}
-	namespace = "envoy-gateway-system"
+	namespace = envoyNamespace
 	out, err := exec.CommandContext( //nolint:gosec // kubectl with the kubeconfig of this test
 		t.Context(), "kubectl", "--kubeconfig", kubeconfig, "-n", namespace, "get", "service", "-o", "name",
 		"-l", "gateway.envoyproxy.io/owning-gateway-name=varco").Output()

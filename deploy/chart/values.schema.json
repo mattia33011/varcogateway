@@ -68,6 +68,7 @@
       "properties": {
         "name": {"$ref": "#/definitions/resourceName"},
         "driver": {"enum": ["agentgateway", "envoy-gateway", "core"]},
+        "proxyNamespace": {"type": "string", "maxLength": 63, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "description": "Where the proxies of these Gateways run, when it is not the namespace of each Gateway: Varco counts them there."},
         "gateways": {"type": "array", "items": {"$ref": "#/definitions/gateway"}}
       },
       "if": {"properties": {"driver": {"enum": ["agentgateway", "envoy-gateway"]}}},

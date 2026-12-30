@@ -164,6 +164,8 @@ func (e envoyGateway) Capabilities() driver.Capabilities {
 		RateLimitUnits:      []v1alpha1.RateLimitUnit{v1alpha1.RateLimitPerSecond, v1alpha1.RateLimitPerMinute},
 		RateLimitPerReplica: !e.sharesLimit(),
 		RateLimitShared:     e.sharesLimit(),
+
+		GatewayNamespaceLabel: "gateway.envoyproxy.io/owning-gateway-namespace",
 	}
 }
 

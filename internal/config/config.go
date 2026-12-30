@@ -221,9 +221,12 @@ const (
 
 // GatewayClass binds a GatewayClass to a driver and lists its allowed Gateways.
 type GatewayClass struct {
-	Name     string    `json:"name"`
-	Driver   string    `json:"driver"`
-	Gateways []Gateway `json:"gateways"`
+	Name   string `json:"name"`
+	Driver string `json:"driver"`
+	// ProxyNamespace is where the proxies of these Gateways run, when it is not the
+	// namespace of each Gateway. Optional: only to count them.
+	ProxyNamespace string    `json:"proxyNamespace"`
+	Gateways       []Gateway `json:"gateways"`
 }
 
 // Gateway is a Gateway that APIs may be exposed on.

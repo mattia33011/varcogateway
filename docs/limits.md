@@ -197,6 +197,22 @@ nothing without a Key was answered 200 or 429. Not tried: a limit
 per Consumer, a burst, and the moments after a deploy before the Gateway has applied the limit policy (a new
 route can answer for a short time without a limit).
 
+### Counting the replicas of the proxy
+
+Varco counts them where the Gateway is, which is where agentgateway runs them. Envoy Gateway runs them in its own namespace: write it
+in the class, and the chart grants `list` on `endpointslices` there, and nothing else.
+
+```yaml
+gatewayClasses:
+  - name: envoy
+    driver: envoy-gateway
+    proxyNamespace: envoy-gateway-system
+```
+
+It is not there by default, because it is a permission in a namespace that is not of Varco: whoever has it can see the addresses of the pods
+behind the Services there. The namespace must exist when the chart is installed. Without it, without the permission, or when several Gateways share their proxies
+(`mergeGateways` of Envoy Gateway), Varco cannot tell how many there are and says so: it never shows a number it is not sure of.
+
 ### In total, with a store
 
 With `verifier.store` in the [chart](../deploy/chart/README.md#a-store-for-the-rate-limits) the verifier counts the requests of
@@ -320,8 +336,7 @@ k3d with Envoy Gateway 1.10.1 (`IMPLEMENTATION=envoy-gateway dev/cluster/e2e.sh`
 - **The route holds the value that opens it.** Who can read the `HTTPRoute`s of the namespace of Varco can learn it. Envoy
   asks for a Key all the same, except on a connection left from before one of the changes above.
 - **A certificate that is expired is not served at all**: a client that does not verify cannot connect either.
-- **Replicas of the proxy are not counted**: they live in another namespace, so the panel shows only that the rate limit is
-  per replica.
+- **Replicas of the proxy** are counted only with `proxyNamespace` ([why](#counting-the-replicas-of-the-proxy)).
 - **No recording of calls and no traffic** in the panel.
 - **Policies of others.** Three are conflicts: a `SecurityPolicy` on the route or the `ListenerSet` that takes the place of
   the one of Varco, a `ClientTrafficPolicy` that writes the `Authorization` header before it is read, and every

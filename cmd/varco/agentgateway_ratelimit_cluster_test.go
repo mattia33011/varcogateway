@@ -12,6 +12,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -23,6 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/mattia33011/varcogateway/internal/controller"
 	"github.com/mattia33011/varcogateway/internal/driver/agentgateway"
@@ -372,6 +374,10 @@ func TestRateLimitWithSeveralReplicas(t *testing.T) {
 		return *list.Items[0].Replicas
 	}
 	scale := func(ctx context.Context, n int) {
+		if onEnvoy() {
+			e.scaleEnvoy(ctx, n)
+			return
+		}
 		proxy := &unstructured.Unstructured{}
 		proxy.SetAPIVersion("apps/v1")
 		proxy.SetKind("Deployment")
@@ -419,4 +425,38 @@ func TestRateLimitWithSeveralReplicas(t *testing.T) {
 			return slices.Equal(before, after), fmt.Sprintf("before %v, now %v", before, after)
 		})
 	})
+}
+
+// scaleEnvoy sets the replicas as an Operator does, with an EnvoyProxy of the class.
+func (e *e2e) scaleEnvoy(ctx context.Context, n int) {
+	e.t.Helper()
+	settings := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "gateway.envoyproxy.io/v1alpha1", "kind": "EnvoyProxy",
+		"metadata": map[string]any{"name": "replicas", "namespace": envoyNamespace},
+		"spec": map[string]any{"provider": map[string]any{
+			"type": "Kubernetes", "kubernetes": map[string]any{"envoyDeployment": map[string]any{"replicas": int64(n)}},
+		}},
+	}}
+	patch := fmt.Appendf(nil, `{"spec":%s}`, mustJSON(settings.Object["spec"]))
+	err := e.kube.Create(ctx, settings.DeepCopy())
+	if apierrors.IsAlreadyExists(err) {
+		err = e.kube.Patch(ctx, settings, client.RawPatch(types.MergePatchType, patch))
+	}
+	if err != nil {
+		e.t.Errorf("scale the proxy to %d: %v", n, err)
+	}
+	class := &gatewayv1.GatewayClass{}
+	class.Name = "envoy"
+	if err := e.kube.Patch(ctx, class, client.RawPatch(types.MergePatchType, []byte(
+		`{"spec":{"parametersRef":{"group":"gateway.envoyproxy.io","kind":"EnvoyProxy","name":"replicas","namespace":"`+envoyNamespace+`"}}}`))); err != nil {
+		e.t.Errorf("the settings of the class: %v", err)
+	}
+}
+
+func mustJSON(v any) []byte {
+	text, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return text
 }
