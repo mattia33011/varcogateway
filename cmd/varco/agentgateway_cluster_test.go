@@ -385,8 +385,9 @@ func (e *e2e) inventory() []string {
 			if err != nil {
 				e.t.Fatal(err)
 			}
-			// The authority to trust stays with the verifier, whatever APIs there are.
-			if name := o.GetName(); name != "varco-verifier-ca" {
+			// The authorities to trust stay with the verifier and the recorder, whatever
+			// APIs there are.
+			if name := o.GetName(); name != "varco-verifier-ca" && name != "varco-recorder-ca" {
 				found = append(found, kind+"/"+name)
 			}
 		}

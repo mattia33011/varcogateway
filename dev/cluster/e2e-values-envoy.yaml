@@ -24,3 +24,5 @@ config:
               certificateSecret: e2e-tls
 oidcClientSecret:
   name: varco-oidc
+recording:
+  enabled: true

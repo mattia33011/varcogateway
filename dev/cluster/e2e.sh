@@ -15,7 +15,6 @@
 # the chart lacks fails the test. E2E_ADMIN=1 runs it as the administrator.
 #
 # E2E_RUN=<regexp> runs only the tests that match.
-# E2E_HOST is how the pods reach this machine, when the script does not guess it.
 # E2E_STORE=1 installs a Valkey, with a password and TLS, where the rate limits are
 # counted for all the replicas of the proxy (PROXY_REPLICAS in up.sh), and runs only
 # the tests of that.
@@ -63,8 +62,9 @@ collect() {
   kubectl describe pods -A >"$LOGS/pods-describe.txt" 2>&1
   kubectl -n agentgateway-system logs deployment/agentgateway --tail=500 >"$LOGS/controller.log" 2>&1
   kubectl -n apim logs deployment/varco --tail=500 >"$LOGS/proxy.log" 2>&1
+  kubectl -n apim logs -l app.kubernetes.io/name=varco-recorder --tail=200 --prefix >"$LOGS/recorder.log" 2>&1
   if [[ $IMPLEMENTATION == envoy-gateway ]]; then
-    kubectl get securitypolicies,backendtrafficpolicies,backends,backendtlspolicies -A -o yaml >"$LOGS/policies.yaml.txt" 2>&1
+    kubectl get securitypolicies,backendtrafficpolicies,backends,backendtlspolicies,envoyextensionpolicies -A -o yaml >"$LOGS/policies.yaml.txt" 2>&1
     kubectl -n envoy-gateway-system logs deployment/envoy-gateway --tail=500 >"$LOGS/controller.log" 2>&1
     kubectl -n envoy-gateway-system logs -l app.kubernetes.io/component=proxy -c envoy --tail=500 >"$LOGS/proxy.log" 2>&1
     kubectl -n apim logs -l app.kubernetes.io/name=varco-verifier --tail=200 --prefix >"$LOGS/verifier.log" 2>&1
@@ -153,7 +153,7 @@ KUBECONFIG
   export VARCO_E2E_VARCO_KUBECONFIG=$VARCO_KUBECONFIG
 fi
 
-# The verifier runs in the cluster, from the chart, on an image with this code: both
+# The verifier and the recorder run in the cluster, from the chart, on an image with this code: both
 # implementations have it, though agentgateway does not need it.
 arch=$(docker version -f '{{.Server.Arch}}')
 (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o "$WORK/image/varco" ./cmd/varco)
@@ -178,29 +178,21 @@ docker build -q -t "varco:$tag" "$WORK/image"
 k3d image import "varco:$tag" -c "$CLUSTER"
 docker image rm "varco:$tag" >/dev/null
 helm template varco "$ROOT/deploy/chart" -n apim -f "$VALUES" --set image.repository=varco --set image.tag="$tag" ${store[@]+"${store[@]}"} \
-  --show-only templates/verifier.yaml --show-only templates/certificates.yaml | kubectl apply -n apim -f -
-# It is ready once Varco, which the test starts, has made its certificate.
-
-# Where the pods reach Varco, which runs on this machine: the Gateway sends the
-# recorded calls there. On Linux it is the bridge of the cluster, elsewhere the
-# name that Colima gives to the machine.
-if [[ -z ${E2E_HOST:-} ]]; then
-  E2E_HOST=host.lima.internal
-  if [[ $(uname) == Linux ]]; then
-    E2E_HOST=$(docker network inspect "k3d-$CLUSTER" -f '{{(index .IPAM.Config 0).Gateway}}')
-  fi
-fi
+  --show-only templates/recorder.yaml --show-only templates/verifier.yaml --show-only templates/certificates.yaml | kubectl apply -n apim -f -
+# They are ready once Varco, which the test starts, has made their certificates.
 
 cd "$ROOT"
-export VARCO_E2E_HOST=$E2E_HOST
+# The nodes, to stop a process of the cluster as a fault would.
+VARCO_E2E_NODES=$(docker ps --filter "label=k3d.cluster=$CLUSTER" --format '{{.Names}}' | grep -E -- '-(server|agent)-[0-9]+$' | tr '\n' ' ')
+export VARCO_E2E_NODES
 export VARCO_E2E_KUBECONFIG=$KUBECONFIG_FILE VARCO_E2E_GATEWAY_PORT=$port VARCO_E2E_LOG_DIR=$LOGS
 export VARCO_E2E_DRIVER=$IMPLEMENTATION
 # The scenarios of both, and those of each.
-tests='TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestRateLimitWithSeveralReplicas|TestHTTPSOnAGateway|TestExternalBackendsOnAGateway|TestChangingTheAddressOnAGateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAGateway|TestThePathTheBackendReceivesOnAGateway|TestCORSOnAGateway|TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS|TestKeysExpireWithoutVarco|TestTheLastUseOfAKey|TestTheTrafficOfAnAPIOnAGateway'
+tests='TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestRateLimitWithSeveralReplicas|TestHTTPSOnAGateway|TestExternalBackendsOnAGateway|TestChangingTheAddressOnAGateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAGateway|TestThePathTheBackendReceivesOnAGateway|TestCORSOnAGateway|TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS|TestKeysExpireWithoutVarco|TestTheLastUseOfAKey|TestTheTrafficOfAnAPIOnAGateway|TestRecordingOnAGateway|TestARecordingDisturbsNobody'
 if [[ $IMPLEMENTATION == envoy-gateway ]]; then
   tests+='|TestEnvoyGateway.*|TestTheKeysAreEncryptedOnEnvoyGateway|TestABadCertificateOnEnvoyGateway'
 else
-  tests+='|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers|TestRecordingOnAgentgateway'
+  tests+='|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers'
 fi
 if [[ ${E2E_STORE:-0} == 1 ]]; then
   tests='TestALimitIsSharedByTheReplicas|TestTheTrafficOfAnAPIOnAGateway'
