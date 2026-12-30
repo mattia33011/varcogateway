@@ -1,0 +1,49 @@
+# The PostgreSQL of the end to end test (E2E_POSTGRESQL=1), with a password and TLS
+# alone. e2e.sh makes the Secret. Its files are on a volume: the test stops it.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: postgresql, namespace: apim}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: postgresql, namespace: apim}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: postgresql}}
+  template:
+    metadata: {labels: {app: postgresql}}
+    spec:
+      containers:
+        - name: postgresql
+          image: postgres:18-alpine
+          command: [sh, -c]
+          # The server wants a key that is its own and that nobody else reads. No
+          # connection without TLS is accepted.
+          args:
+            - >-
+              install -d -o postgres -m 700 /run/tls && install -o postgres -m 600 /postgresql/* /run/tls &&
+              printf 'local all all trust\nhostssl all all all scram-sha-256\n' >/run/tls/hba && chown postgres /run/tls/hba &&
+              exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/run/tls/ca.crt -c ssl_key_file=/run/tls/tls.key
+              -c hba_file=/run/tls/hba
+          env:
+            - {name: POSTGRES_USER, value: varco}
+            - {name: POSTGRES_PASSWORD_FILE, value: /postgresql/password}
+          ports: [{containerPort: 5432}]
+          readinessProbe: {exec: {command: [pg_isready, -q, -h, 127.0.0.1, -U, varco]}, periodSeconds: 1}
+          volumeMounts:
+            - {name: postgresql, mountPath: /postgresql, readOnly: true}
+            - {name: data, mountPath: /var/lib/postgresql}
+      volumes:
+        - {name: postgresql, secret: {secretName: postgresql}}
+        - {name: data, persistentVolumeClaim: {claimName: postgresql}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: postgresql, namespace: apim}
+spec:
+  selector: {app: postgresql}
+  ports: [{port: 5432}]
