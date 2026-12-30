@@ -84,6 +84,22 @@ if [[ ${WITH_DEX:-1} != 0 ]]; then
 fi
 "$DIR/permissions.sh"
 
+# PROXY_REPLICAS: several replicas of the proxy, 1 by default.
+if [[ ${PROXY_REPLICAS:-1} != 1 ]]; then
+  if [[ $IMPLEMENTATION == agentgateway ]]; then
+    kubectl -n apim wait gateway/varco --for=condition=Programmed --timeout=300s
+    kubectl -n apim scale deployment/varco --replicas="$PROXY_REPLICAS"
+  else
+    kubectl apply -f - <<EOF
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata: {name: replicas, namespace: envoy-gateway-system}
+spec: {provider: {type: Kubernetes, kubernetes: {envoyDeployment: {replicas: $PROXY_REPLICAS}}}}
+EOF
+    kubectl patch gatewayclass envoy --type=merge -p '{"spec":{"parametersRef":{"group":"gateway.envoyproxy.io","kind":"EnvoyProxy","name":"replicas","namespace":"envoy-gateway-system"}}}'
+  fi
+fi
+
 kubectl -n apim rollout status deployment/echo --timeout=300s
 kubectl -n outside rollout status deployment/echo --timeout=300s
 kubectl -n apim wait gateway/varco --for=condition=Programmed --timeout=300s

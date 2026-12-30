@@ -75,8 +75,12 @@ func (i gatewayImplementation) configure(gateways string) string {
 	if i.driver != config.DriverAgentgateway {
 		gateways = strings.NewReplacer("name: agentgateway", "name: envoy", "driver: agentgateway", "driver: "+i.driver).Replace(gateways)
 	}
+	store := ""
+	if os.Getenv("VARCO_E2E_STORE") != "" {
+		store = ", sharedLimit: true, healthPort: 9090"
+	}
 	return gateways +
-		"verifier: {service: varco-verifier, port: 9443, certificateSecret: varco-verifier-tls, authoritySecret: varco-authority}\n"
+		"verifier: {service: varco-verifier, port: 9443, certificateSecret: varco-verifier-tls, authoritySecret: varco-authority" + store + "}\n"
 }
 
 // proxy is the namespace of the proxy of the Gateway, and what to forward a port to.
