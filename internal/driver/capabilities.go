@@ -38,6 +38,12 @@ type Capabilities struct {
 	CORS bool
 	// Recording tells whether the driver is a Recorder.
 	Recording bool
+	// RecordingCanStall is true when the proxy sends the copies while the call passes: a
+	// recorder that stops reading holds back a large answer, until Varco finds out.
+	RecordingCanStall bool
+	// RecordingByPolicy is true when the proxy finds the recorder by its Service, so
+	// that a BackendTLSPolicy is what encrypts the copies.
+	RecordingByPolicy bool
 	// RefusalBody is the body of the 401 the Gateway answers to a request
 	// without a Key, empty when it is not known. A route that is open to a
 	// backend that answers 401 by itself looks refused to a request that only

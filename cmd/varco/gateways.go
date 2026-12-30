@@ -46,7 +46,6 @@ func drivers(verifier config.Verifier) map[string]driver.Driver {
 	}
 }
 
-// encryption is what the Gateways of those drivers call encrypted.
 // counting asks the verifier whether the store of the shared limits answers, nil
 // without a store.
 func counting(namespace string, v config.Verifier) func(context.Context) (bool, error) {
@@ -78,14 +77,19 @@ func askCounting(url string) func(context.Context) (bool, error) {
 	}
 }
 
-func encryption(verifier config.Verifier) *controller.Encryption {
-	if verifier.Service == "" {
-		return controller.NewEncryption()
+// encryption is what the Gateways call encrypted.
+func encryption(cfg *config.Config, available map[string]driver.Driver) *controller.Encryption {
+	var services []controller.Secured
+	if v := cfg.Verifier; v.Service != "" {
+		services = append(services, controller.Secured{
+			Service: v.Service, Port: int32(v.Port), //nolint:gosec // a port, checked with the configuration
+			Certificate: v.CertificateSecret, Authority: v.AuthoritySecret,
+		})
 	}
-	return controller.NewEncryption(controller.Secured{
-		Service: verifier.Service, Port: int32(verifier.Port), //nolint:gosec // a port, checked with the configuration
-		Certificate: verifier.CertificateSecret, Authority: verifier.AuthoritySecret,
-	})
+	if cfg.Recording.Enabled() {
+		services = append(services, recorderOf(cfg, available))
+	}
+	return controller.NewEncryption(services...)
 }
 
 // watching is what looks after the cluster, and what the panel asks it.
@@ -133,7 +137,7 @@ func newWatching(ctx context.Context, logger *slog.Logger, cfg *config.Config, r
 			Gateways: checker, Drivers: available, Confirmations: controller.NewConfirmations(),
 			Probe: prober, Certificates: controller.NewCertificateChecks(time.Duration(cfg.Probe.CertificateIntervalSeconds) * time.Second), Settle: controller.DefaultSettle, Handover: controller.DefaultHandover, OrphanGrace: controller.DefaultOrphanGrace,
 			RequestRetention: time.Duration(cfg.Requests.RetentionDays) * 24 * time.Hour, Changes: controller.NewChanges(),
-			Encryption: encryption(cfg.Verifier),
+			Encryption: encryption(cfg, available),
 			Live:       live.NewHub(),
 		},
 	}

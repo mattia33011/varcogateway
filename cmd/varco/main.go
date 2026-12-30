@@ -84,6 +84,9 @@ func run(ctx context.Context, args []string, output io.Writer) int {
 		if flags.Arg(0) == "verifier" {
 			return runVerifier(ctx, logger, flags.Args()[1:], output)
 		}
+		if flags.Arg(0) == "recorder" {
+			return runRecorder(ctx, logger, flags.Args()[1:], output)
+		}
 		logger.ErrorContext(ctx, "unexpected arguments", "arguments", flags.Args())
 		return 2
 	}
@@ -157,7 +160,7 @@ func serve(ctx context.Context, logger *slog.Logger, configPath string) error {
 		return err
 	}
 
-	recorder, err := newRecorder(logger, cfg, cluster, watched)
+	recordings, err := newRecordings(logger, cfg, cluster, watched)
 	if err != nil {
 		return err
 	}
@@ -195,7 +198,7 @@ func serve(ctx context.Context, logger *slog.Logger, configPath string) error {
 		Sender:             watched.sender(),
 		Traffic:            prometheus,
 		Live:               watched.controller.Live,
-		Recorder:           recorder,
+		Recordings:         recordings,
 	})
 	if err != nil {
 		return err
@@ -212,11 +215,6 @@ func serve(ctx context.Context, logger *slog.Logger, configPath string) error {
 		return errors.Join(err, listener.Close())
 	}
 
-	copies, err := listenRecording(ctx, logger, cfg, recorder)
-	if err != nil {
-		return errors.Join(err, listener.Close(), exposed.close())
-	}
-
 	// A database that cannot be opened does not prevent startup.
 	ctx, stopBackground := context.WithCancel(ctx)
 	var background sync.WaitGroup
@@ -226,8 +224,7 @@ func serve(ctx context.Context, logger *slog.Logger, configPath string) error {
 	})
 	background.Go(func() { watched.run(ctx) })
 	background.Go(func() { exposed.serve(ctx) })
-	background.Go(func() { copies.serve(ctx) })
-	background.Go(func() { recorder.Run(ctx) })
+	background.Go(func() { recordings.Run(ctx) })
 	background.Go(func() { newer.Run(ctx) })
 	err = srv.Serve(ctx, listener)
 	stopBackground()

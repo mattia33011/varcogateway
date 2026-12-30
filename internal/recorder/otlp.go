@@ -1,7 +1,7 @@
 // Copyright Mattia Iaria
 // SPDX-License-Identifier: Apache-2.0
 
-package recording
+package recorder
 
 import (
 	"cmp"
@@ -21,13 +21,15 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/mattia33011/varcogateway/internal/driver"
+	"github.com/mattia33011/varcogateway/internal/recording"
 )
 
 const (
-	// maxHeaders and maxText bound what is kept of the headers of a message, and of
-	// each text of a call that is not a body.
-	maxHeaders = 100
-	maxText    = 4 << 10
+	// maxHeaders and maxText bound what is kept of the headers of a message, and
+	// of each text of a call that is not a body.
+	maxHeaders     = 100
+	maxHeaderBytes = 32 << 10
+	maxText        = 4 << 10
 	// hiddenValue stands for a value that is not shown in a path.
 	hiddenValue = "hidden"
 )
@@ -35,55 +37,21 @@ const (
 // keyValue is the value of a Key, wherever it is written.
 var keyValue = regexp.MustCompile(`vk_[A-Za-z0-9_-]+`)
 
-// Header is a header of a call. Hidden is set when only its name is known.
-type Header struct {
-	Name   string
-	Value  string
-	Hidden bool
-}
-
-// Message is a request or a response.
-type Message struct {
-	Headers []Header
-	// Size is that of the body, as far as the Gateway read it: up to 2 MB.
-	Size int
-	// Body is the beginning of the body when it is text.
-	Body string
-	// Text tells that Body holds the text, all of it unless Cut.
-	Text bool
-	Cut  bool
-}
-
-// Call is one call, as the Gateway saw it.
-type Call struct {
-	ID       int64
-	Time     time.Time
-	Duration time.Duration
-	Method   string
-	// Path is that of the request, with the query; BackendPath that of what was
-	// forwarded, without it, when the two differ.
-	Path        string
-	BackendPath string
-	// Status is zero when nothing was answered.
-	Status   int
-	Consumer string
-	// Error is what the Gateway says of a call it could not serve.
-	Error    string
-	Request  Message
-	Response Message
-
+// copied is a call with the route that its Gateway says it is of.
+type copied struct {
+	recording.Call
 	route string
 }
 
 // decode reads the calls of an export of logs. What is not a call is skipped.
-func decode(data []byte) ([]Call, error) {
+func decode(data []byte) ([]copied, error) {
 	// ExportLogsServiceRequest and LogsData are the same on the wire; the first is in
 	// a package that brings gRPC.
 	var export logspb.LogsData
 	if err := proto.Unmarshal(data, &export); err != nil {
 		return nil, fmt.Errorf("read the logs: %w", err)
 	}
-	var calls []Call
+	var calls []copied
 	for _, resource := range export.GetResourceLogs() {
 		for _, scope := range resource.GetScopeLogs() {
 			for _, record := range scope.GetLogRecords() {
@@ -96,7 +64,7 @@ func decode(data []byte) ([]Call, error) {
 	return calls, nil
 }
 
-func callOf(attributes []*commonpb.KeyValue) (Call, bool) {
+func callOf(attributes []*commonpb.KeyValue) (copied, bool) {
 	values := make(map[string]string, len(attributes))
 	for _, a := range attributes {
 		if strings.HasPrefix(a.GetKey(), "varco.") || a.GetKey() == driver.CallURLPath || a.GetKey() == driver.CallURLQuery {
@@ -105,19 +73,19 @@ func callOf(attributes []*commonpb.KeyValue) (Call, bool) {
 	}
 	start, err := time.Parse(time.RFC3339Nano, values[driver.CallStart])
 	if err != nil || values[driver.CallRoute] == "" {
-		return Call{}, false
+		return copied{}, false
 	}
 	forwarded, query, _ := strings.Cut(values[driver.CallPath], "?")
 	path := cmp.Or(values[driver.CallURLPath], forwarded)
-	call := Call{
-		Time: start, route: values[driver.CallRoute],
+	call := copied{route: values[driver.CallRoute], Call: recording.Call{
+		Time:   start,
 		Method: short(values[driver.CallMethod]), Path: hidePath(path, cmp.Or(values[driver.CallURLQuery], query)),
 		Consumer: short(values[driver.CallConsumer]), Error: short(values[driver.CallError]),
 		Request: message(values[driver.CallRequestHeaders], values[driver.CallRequestHidden],
 			values[driver.CallRequestSize], values[driver.CallRequestBody]),
 		Response: message(values[driver.CallResponseHeaders], values[driver.CallResponseHidden],
 			values[driver.CallResponseSize], values[driver.CallResponseBody]),
-	}
+	}}
 	call.Status, _ = strconv.Atoi(values[driver.CallStatus])
 	if forwarded != "" && forwarded != path {
 		call.BackendPath = hidePath(forwarded, "")
@@ -141,14 +109,23 @@ func textOf(v *commonpb.AnyValue) string {
 	}
 }
 
-func message(headers, hidden, size, body string) Message {
-	m := Message{Headers: headersOf(headers, hidden)}
-	m.Size, _ = strconv.Atoi(size)
+func message(headers, hidden, size, body string) recording.Message {
+	m := recording.Message{Headers: headersOf(headers, hidden)}
+	n, _ := strconv.Atoi(size)
 	data, err := base64.StdEncoding.DecodeString(body)
-	if err != nil || (len(data) == 0 && m.Size > 0) {
+	if err != nil || (len(data) == 0 && n > 0) {
+		// Not sent: it is not text.
+		m.Size = n
 		return m
 	}
-	m.Cut = m.Size > len(data)
+	setBody(&m, data, n)
+	return m
+}
+
+// setBody shows a body, of which data is the beginning, when it is text.
+func setBody(m *recording.Message, data []byte, size int) {
+	m.Size = size
+	m.Cut = size > len(data)
 	if len(data) > driver.MaxRecordedBody {
 		data, m.Cut = data[:driver.MaxRecordedBody], true
 	}
@@ -158,41 +135,54 @@ func message(headers, hidden, size, body string) Message {
 	}
 	if !utf8.Valid(data) || slices.Contains(data, 0) {
 		m.Cut = false
-		return m
+		return
 	}
 	m.Text, m.Body = true, hideKeys(string(data))
-	return m
 }
 
-// headersOf joins the headers with a value and those of which only the name was
-// sent, sorted. The Gateway has left the secret ones out: this is a second time.
-func headersOf(shown, hidden string) []Header {
+// headersOf joins the headers with a value and those of which only the name was sent.
+func headersOf(shown, hidden string) []recording.Header {
 	var values, names map[string]any
 	_ = json.Unmarshal([]byte(shown), &values)
 	_ = json.Unmarshal([]byte(hidden), &names)
-	var out []Header
+	var out []recording.Header
 	for name, value := range values {
-		name = short(strings.ToLower(name))
-		if driver.SecretName(name) {
-			out = append(out, Header{Name: name, Hidden: true})
-			continue
-		}
 		list, ok := value.([]any)
 		if !ok {
 			list = []any{value}
 		}
 		for _, v := range list {
 			if text, ok := v.(string); ok {
-				out = append(out, Header{Name: name, Value: short(hideKeys(text))})
+				out = append(out, headerOf(name, text))
 			}
 		}
 	}
 	for name := range names {
-		out = append(out, Header{Name: short(strings.ToLower(name)), Hidden: true})
+		out = append(out, recording.Header{Name: short(strings.ToLower(name)), Hidden: true})
 	}
-	slices.SortStableFunc(out, func(a, b Header) int { return strings.Compare(a.Name, b.Name) })
-	out = slices.CompactFunc(out, func(a, b Header) bool { return a.Hidden && b.Hidden && a.Name == b.Name })
-	return out[:min(len(out), maxHeaders)]
+	return tidy(out)
+}
+
+// headerOf is a header as it is shown, whatever the Gateway left out before.
+func headerOf(name, value string) recording.Header {
+	name = strings.ToLower(name)
+	if driver.SecretName(name) {
+		return recording.Header{Name: short(name), Hidden: true}
+	}
+	return recording.Header{Name: short(name), Value: short(hideKeys(value))}
+}
+
+// tidy sorts the headers of a message, and keeps no more than is allowed.
+func tidy(out []recording.Header) []recording.Header {
+	slices.SortStableFunc(out, func(a, b recording.Header) int { return strings.Compare(a.Name, b.Name) })
+	out = slices.CompactFunc(out, func(a, b recording.Header) bool { return a.Hidden && b.Hidden && a.Name == b.Name })
+	size := 0
+	for i, h := range out {
+		if size += len(h.Name) + len(h.Value); i == maxHeaders || size > maxHeaderBytes {
+			return slices.Clip(out[:i])
+		}
+	}
+	return out
 }
 
 // hidePath hides the values of the parameters that hold a secret, and leaves the rest

@@ -5,6 +5,7 @@ package controller_test
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -340,5 +341,83 @@ func TestTheCertificateOfTheOperator(t *testing.T) {
 	}
 	if s := f.pair(authoritySecret); len(s.Certificate) != 0 {
 		t.Error("Varco made an authority that nobody asked for")
+	}
+}
+
+// The recorder answers only Varco: it finds in its Secret the authority of who may ask.
+func TestAServiceThatAnswersOnlyVarco(t *testing.T) {
+	f := newBareEnvoyFixture(t)
+	now := time.Now()
+	f.options.Now = func() time.Time { return now }
+	service := controller.Secured{
+		Service: verifierName, Port: 9443, Certificate: verifierSecret, Authority: authoritySecret, Sent: "Copies", Callers: true,
+	}
+	lost := 0
+	use := func(s controller.Secured) {
+		f.options.Encryption = controller.NewEncryption(s)
+		f.options.Encryption.WhenLost(verifierName, func(context.Context) { lost++ })
+		f.use(kube)
+	}
+	inPlace := func(s controller.Secured) bool {
+		ok, err := s.InPlace(t.Context(), kube, f.namespace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	callers := func() []byte {
+		var secret corev1.Secret
+		f.get(verifierSecret, &secret)
+		return secret.Data["ca.crt"]
+	}
+	use(service)
+	if inPlace(service) {
+		t.Error("in place before anybody looked")
+	}
+	f.encrypt()
+	now = now.Add(time.Minute)
+	f.encrypt()
+	if !inPlace(service) || !bytes.Equal(callers(), f.pair(authoritySecret).Certificate) || lost != 0 {
+		t.Errorf("in place %v, lost %d, callers = %s", inPlace(service), lost, callers())
+	}
+	kept := f.pair(verifierSecret)
+
+	// With another authority both are trusted for a while.
+	var secret corev1.Secret
+	f.get(authoritySecret, &secret)
+	secret.Data = nil
+	f.update(&secret)
+	f.encrypt()
+	if !bytes.Equal(callers(), f.trusted()) || bytes.Count(callers(), []byte("BEGIN")) != 2 || bytes.Equal(f.pair(verifierSecret).Certificate, kept.Certificate) {
+		t.Errorf("callers = %s", callers())
+	}
+	kept = f.pair(verifierSecret)
+	now = now.Add(2 * time.Hour)
+	f.encrypt()
+	f.encrypt()
+	if bytes.Count(callers(), []byte("BEGIN")) != 1 || !bytes.Equal(f.pair(verifierSecret).Certificate, kept.Certificate) {
+		t.Errorf("after a while: %s", callers())
+	}
+
+	f.remove(f.tlsPolicy())
+	if inPlace(service) {
+		t.Error("in place without the policy")
+	}
+	f.encrypt()
+	if lost != 1 || !inPlace(service) {
+		t.Errorf("lost %d, in place %v", lost, inPlace(service))
+	}
+
+	// For a Gateway that is told of the encryption elsewhere.
+	f.remove(f.tlsPolicy())
+	service.NoPolicy = true
+	use(service)
+	f.encrypt()
+	var policies gatewayv1.BackendTLSPolicyList
+	if err := kube.List(t.Context(), &policies, client.InNamespace(f.namespace)); err != nil || len(policies.Items) != 0 {
+		t.Errorf("policies = %v, %v", policies.Items, err)
+	}
+	if lost != 1 || !inPlace(service) {
+		t.Errorf("lost %d, in place %v", lost, inPlace(service))
 	}
 }

@@ -6,6 +6,7 @@ package verifier
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -25,8 +26,8 @@ import (
 // at the latest after half a minute, and until then they would refuse it.
 const SwitchAfter = 2 * time.Minute
 
-// Certificate is the one the verifier answers with, taken from a Secret and
-// changed while it runs.
+// Certificate is the one the verifier, or another service of Varco, answers with,
+// taken from a Secret and changed while it runs.
 type Certificate struct {
 	logger *slog.Logger
 	now    func() time.Time
@@ -35,6 +36,8 @@ type Certificate struct {
 	current *tls.Certificate
 	next    *tls.Certificate
 	from    time.Time // when next takes the place of current
+	// callers is the authority of who may ask, for a service that asks who it is.
+	callers *x509.CertPool
 }
 
 // NewCertificate returns one that has none yet.
@@ -51,6 +54,7 @@ func (c *Certificate) Watch(ctx context.Context, client kubernetes.Interface, na
 	take := func(o any) {
 		// Empty until Varco has written it. Deleted, what was read stays in use.
 		if s, ok := o.(*corev1.Secret); ok && s.Name == secret && len(s.Data[corev1.TLSCertKey]) > 0 {
+			c.trust(s.Data[corev1.ServiceAccountRootCAKey])
 			if err := c.set(s.Data[corev1.TLSCertKey], s.Data[corev1.TLSPrivateKeyKey]); err != nil {
 				c.logger.ErrorContext(ctx, "the certificate cannot be used: the one before stays", "secret", secret, "error", err)
 			}
@@ -122,6 +126,45 @@ func (c *Certificate) TLS() *tls.Config {
 				return pair, nil
 			}
 			return nil, errors.New("no certificate yet")
+		},
+	}
+}
+
+// trust takes the authority of who may ask.
+func (c *Certificate) trust(bundle []byte) {
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(bundle) {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.callers = pool
+}
+
+// Callers is as TLS, for a service that only one with a certificate of the authority in
+// the ca.crt of the Secret may ask, and with the common name given.
+func (c *Certificate) Callers(name string) *tls.Config {
+	return &tls.Config{
+		MinVersion: tls.VersionTLS13,
+		GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+			c.mu.Lock()
+			callers := c.callers
+			c.mu.Unlock()
+			if callers == nil {
+				return nil, errors.New("no authority of who may ask yet")
+			}
+			config := c.TLS()
+			config.MinVersion = tls.VersionTLS13
+			config.ClientAuth, config.ClientCAs = tls.RequireAndVerifyClientCert, callers
+			// A session of before would not be looked at again with a new authority.
+			config.SessionTicketsDisabled = true
+			config.VerifyConnection = func(state tls.ConnectionState) error {
+				if len(state.VerifiedChains) == 0 || state.VerifiedChains[0][0].Subject.CommonName != name {
+					return errors.New("the certificate is not of one who may ask")
+				}
+				return nil
+			}
+			return config, nil
 		},
 	}
 }

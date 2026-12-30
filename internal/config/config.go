@@ -133,18 +133,31 @@ type Metrics struct {
 	ListenAddress string `json:"listenAddress"`
 }
 
-// Recording lets a person see the calls of an API for a few minutes. Off when
-// both fields are empty.
+// Recording lets a person see the calls of an API for a few minutes. It says where the
+// recorder is, which the chart installs when recording is turned on; off when Service
+// is empty.
 type Recording struct {
-	// ListenAddress is where the Gateways send the copies of the calls. It cannot
-	// be the address of the panel, nor that of the metrics.
-	ListenAddress string `json:"listenAddress"`
-	// URL is where the Gateways reach ListenAddress, without a path.
-	URL string `json:"url"`
+	// Service is the name of its Service, in the namespace of Varco.
+	Service string `json:"service"`
+	// Port is where the Gateways send the copies of the calls, and PanelPort where the
+	// panel asks for them. Both are encrypted.
+	Port      int `json:"port"`
+	PanelPort int `json:"panelPort"`
+	// Address is another host and port where the panel finds PanelPort, for a Varco that
+	// runs outside the cluster.
+	Address string `json:"address"`
+	// ClusterDomain is the DNS domain of the cluster, for the Gateways that need a whole
+	// name. Without it the name ends in .svc.
+	ClusterDomain string `json:"clusterDomain"`
+	// CertificateSecret is the Secret, there too, that the recorder takes its
+	// certificate from, and AuthoritySecret the one with the authority of Varco that
+	// makes it.
+	CertificateSecret string `json:"certificateSecret"`
+	AuthoritySecret   string `json:"authoritySecret"`
 }
 
 // Enabled tells whether calls can be recorded.
-func (r Recording) Enabled() bool { return r.ListenAddress != "" }
+func (r Recording) Enabled() bool { return r.Service != "" }
 
 // Verifier says where the Gateways of the driver envoy-gateway ask whether a Key
 // is valid. The chart installs it, and writes this, when a class uses that driver,

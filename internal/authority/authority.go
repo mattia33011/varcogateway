@@ -33,6 +33,8 @@ const (
 	// CertificateRenew is how long before its end it is replaced: Varco can be off
 	// for that long. No Gateway has to be told of a new one.
 	CertificateRenew = 60 * 24 * time.Hour
+	// clientLife is how long the certificate of a caller lasts.
+	clientLife = 24 * time.Hour
 	// skew is how far behind the clock of a Gateway may be.
 	skew = time.Hour
 )
@@ -93,6 +95,17 @@ func Load(pair Pair, now time.Time) (*Authority, error) {
 
 // Issue makes the certificate of a service, for the names it is called by.
 func (a *Authority) Issue(now time.Time, names ...string) (Pair, error) {
+	return a.issue(now, CertificateLife, x509.ExtKeyUsageServerAuth, "Varco", names)
+}
+
+// IssueClient makes the certificate with which one who has the authority proves it to
+// a service of Varco. It is kept in memory, and lasts little. The certificate of a
+// service is not good for that.
+func (a *Authority) IssueClient(now time.Time, name string) (Pair, error) {
+	return a.issue(now, clientLife, x509.ExtKeyUsageClientAuth, name, nil)
+}
+
+func (a *Authority) issue(now time.Time, life time.Duration, use x509.ExtKeyUsage, name string, names []string) (Pair, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return Pair{}, fmt.Errorf("make the key of a certificate: %w", err)
@@ -102,9 +115,9 @@ func (a *Authority) Issue(now time.Time, names ...string) (Pair, error) {
 		return Pair{}, err
 	}
 	return sign(&x509.Certificate{
-		SerialNumber: number, Subject: pkix.Name{CommonName: "Varco"}, DNSNames: names,
-		NotBefore: now.Add(-skew), NotAfter: now.Add(CertificateLife),
-		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		SerialNumber: number, Subject: pkix.Name{CommonName: name}, DNSNames: names,
+		NotBefore: now.Add(-skew), NotAfter: now.Add(life),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{use},
 	}, a.certificate, key, a.key)
 }
 

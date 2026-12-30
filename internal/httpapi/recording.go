@@ -30,35 +30,54 @@ func (o operations) GetRecording(ctx context.Context, request GetRecordingReques
 	if err != nil {
 		return nil, err
 	}
+	shown, err := o.recordingOf(ctx, api)
+	if err != nil {
+		return nil, err
+	}
 	return GetRecording200JSONResponse{
-		Body: o.recordingOf(api), Headers: GetRecording200ResponseHeaders{CacheControl: new("no-store")},
+		Body: shown, Headers: GetRecording200ResponseHeaders{CacheControl: new("no-store")},
 	}, nil
 }
 
-func (o operations) recordingOf(api *v1alpha1.Api) Recording {
+func (o operations) recordingOf(ctx context.Context, api *v1alpha1.Api) (Recording, error) {
 	out := Recording{State: RecordingStateNone, Calls: []RecordedCall{}}
-	if view, ok := o.recorder.View(api.UID); ok {
+	var g gateways.Gateway
+	configured := false
+	if api.Spec.Deployed != nil {
+		if g, configured = o.chosenGateway(*api.Spec.Deployed); g.Capabilities.RecordingCanStall {
+			out.CanStall = new(true)
+		}
+	}
+	view, ok, err := o.recordings.View(ctx, api.UID)
+	if errors.Is(err, recording.ErrAway) {
+		out.State = RecordingStateUnavailable
+	} else if err != nil {
+		return out, err
+	}
+	if ok {
 		out.State = RecordingStateEnded
 		if view.Active {
 			out.State = RecordingStateRecording
+		}
+		if view.Why != "" {
+			out.EndedBecause = new(RecordingEndedBecause(view.Why))
 		}
 		out.StartedBy, out.StartedAt, out.EndsAt, out.Total = &view.By, &view.Started, &view.Ends, view.Total
 		for _, call := range view.Calls {
 			out.Calls = append(out.Calls, toRecordedCall(call))
 		}
-		return out
+		return out, nil
 	}
 	if api.Spec.Deployed == nil {
-		return out
+		return out, nil
 	}
-	g, configured := o.chosenGateway(*api.Spec.Deployed)
-	switch err := o.recorder.Supported(g); {
+	switch err := o.recordings.Supported(g); {
 	case !configured, errors.Is(err, recording.ErrUnsupported):
 		out.State = RecordingStateUnsupported
 	case err != nil:
 		out.State = RecordingStateDisabled
 	}
-	return out
+	return out, nil
 }
 
 // StartRecording records the calls of a deployed API from now on.
@@ -74,16 +93,20 @@ func (o operations) StartRecording(ctx context.Context, request StartRecordingRe
 	if !configured {
 		return nil, refuse(http.StatusConflict, ProblemCodeRecordingRefused, "The Gateway is not in the configuration of Varco.")
 	}
-	err = o.recorder.Start(ctx, recording.API{
-		Name: api.Name, UID: api.UID,
+	err = o.recordings.Start(ctx, recording.API{
+		UID: api.UID, ListenerSet: controller.ListenerSetName(g.Namespace, g.Name, string(api.Spec.Deployed.Address.Host)),
 		// Both names: an API that moves answers on either.
 		Routes: []string{controller.RouteName(api.Name), controller.SpareRouteName(api.Name)},
 	}, g, admissionFrom(ctx).who.User)
 	if err != nil {
 		return nil, recordingRefusal(err, g)
 	}
+	shown, err := o.recordingOf(ctx, api)
+	if err != nil {
+		return nil, err
+	}
 	return StartRecording200JSONResponse{
-		Body: o.recordingOf(api), Headers: StartRecording200ResponseHeaders{CacheControl: new("no-store")},
+		Body: shown, Headers: StartRecording200ResponseHeaders{CacheControl: new("no-store")},
 	}, nil
 }
 
@@ -100,9 +123,13 @@ func recordingRefusal(err error, g gateways.Gateway) error {
 	case errors.Is(err, recording.ErrTooMany):
 		detail = "Too many APIs are being recorded: stop another recording first."
 	case errors.Is(err, recording.ErrForbidden):
-		detail = fmt.Sprintf("Varco may not write in the namespace %s of the Gateway: its permissions come from recording.enabled of the chart.", g.Namespace)
+		detail = fmt.Sprintf("Varco may not write what makes the Gateway %s send the calls: its permissions come from recording.enabled of the chart.", g.Name)
 	case errors.As(err, &rival):
-		detail = fmt.Sprintf("The policy %s already configures the access log of this Gateway, and only one can: Varco leaves it as it is.", rival.Name)
+		detail = fmt.Sprintf("The policy %s is in the way: the Gateway applies only one of its kind here. Varco leaves it as it is.", rival.Name)
+	case errors.Is(err, recording.ErrAway):
+		detail = "The recorder of Varco does not answer. Try again in a while; its log and that of Varco say more."
+	case errors.Is(err, recording.ErrNotSecure):
+		detail = "What encrypts the copies of the calls is not in place yet. Try again in a while; the log of Varco says more."
 	default:
 		return clusterFailure("start the recording", err)
 	}
@@ -115,7 +142,7 @@ func (o operations) StopRecording(ctx context.Context, request StopRecordingRequ
 	if err != nil {
 		return nil, err
 	}
-	o.recorder.Stop(ctx, api.UID)
+	o.recordings.Stop(ctx, api.UID)
 	return StopRecording204Response{}, nil
 }
 
@@ -125,7 +152,13 @@ func (o operations) GetRecordedCall(ctx context.Context, request GetRecordedCall
 	if err != nil {
 		return nil, err
 	}
-	call, ok := o.recorder.Call(api.UID, request.CallId)
+	call, ok, err := o.recordings.Call(ctx, api.UID, request.CallId)
+	if errors.Is(err, recording.ErrAway) {
+		return nil, refuse(http.StatusConflict, ProblemCodeRecordingRefused, "The recorder of Varco does not answer.")
+	}
+	if err != nil {
+		return nil, err
+	}
 	if !ok {
 		return nil, refuse(http.StatusNotFound, ProblemCodeNotFound, "This call is no longer kept.")
 	}
@@ -150,6 +183,9 @@ func toRecordedCall(c recording.Call) RecordedCall {
 
 func toRecordedMessage(m recording.Message) RecordedMessage {
 	out := RecordedMessage{BodySize: m.Size, BodyCut: m.Cut}
+	if m.Unseen {
+		out.Unseen = &m.Unseen
+	}
 	if m.Text {
 		out.Body = &m.Body
 	}

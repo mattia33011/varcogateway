@@ -20,10 +20,13 @@ var _ driver.Recorder = agentgateway{}
 // and nothing else: the log on the standard output stays as it is. The filter lets
 // out the calls of the recorded routes alone, each until its end.
 //
+// The address and its TLS are in a backend of their own. With one deleted there is
+// nowhere to send to; a BackendTLSPolicy that is deleted would leave clear HTTP.
+//
 // Expressions of the log alone make the proxy keep a copy of the bodies as they
 // pass, without holding them back, but for every route of the Gateway: the filter is
 // applied at the end. That is why a recording is short.
-func (agentgateway) Record(r driver.Recording) *unstructured.Unstructured {
+func (agentgateway) Record(r driver.Recording) []driver.RecordResource {
 	routes := make([]string, len(r.Routes))
 	for i, route := range r.Routes {
 		routes[i] = fmt.Sprintf("(proxy.route.name == %s && timestamp(request.startTime) < timestamp(%s))",
@@ -63,18 +66,37 @@ func (agentgateway) Record(r driver.Recording) *unstructured.Unstructured {
 	} {
 		add = append(add, map[string]any{"name": pair[0], "expression": pair[1]})
 	}
-	return &unstructured.Unstructured{Object: map[string]any{
+	backend := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": BackendGVK.GroupVersion().String(), "kind": BackendGVK.Kind,
+		"metadata": map[string]any{"name": r.LocalName, "namespace": r.Namespace},
+		"spec": map[string]any{
+			"static": map[string]any{"host": r.To.Host, "port": int64(r.To.Port)},
+			"policies": map[string]any{"tls": map[string]any{
+				"caCertificateRefs":     []any{map[string]any{"kind": "ConfigMap", "name": r.To.Trust}},
+				"sni":                   r.To.Certified,
+				"verifySubjectAltNames": []any{r.To.Certified},
+			}},
+		},
+	}}
+	policy := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": PolicyGVK.GroupVersion().String(), "kind": PolicyKind,
 		"metadata": map[string]any{"name": r.Name, "namespace": r.Gateway.Namespace},
 		"spec": map[string]any{
 			"targetRefs": []any{map[string]any{"group": gatewayAPI, "kind": gatewayKind, "name": r.Gateway.Name}},
 			"frontend": map[string]any{"accessLog": map[string]any{"otlp": map[string]any{
-				"url": r.URL, "protocol": "HTTP", "filter": filter,
+				"backendRef": map[string]any{
+					"group": BackendGVK.Group, "kind": BackendGVK.Kind, "name": r.LocalName, "namespace": r.Namespace,
+				},
+				"path": r.To.Path, "protocol": "HTTP", "filter": filter,
 				"attributes": map[string]any{"add": add},
 			}}},
 		},
 	}}
+	return []driver.RecordResource{{Object: backend}, {Object: policy}}
 }
+
+// CopiedRoute is the name of the route, as proxy.route.name says it.
+func (agentgateway) CopiedRoute(_, route string) string { return route }
 
 // RecordRival returns a policy of others with an access log on the Gateway: only
 // one of the two would be applied. A selector is taken to select the Gateway.

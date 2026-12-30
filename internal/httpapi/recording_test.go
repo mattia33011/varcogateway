@@ -38,7 +38,7 @@ func TestWhyARecordingIsRefused(t *testing.T) {
 	g := gateways.Gateway{Namespace: "infra", Name: "public"}
 	seen := map[string]bool{}
 	for _, err := range []error{
-		recording.ErrDisabled, recording.ErrUnsupported, recording.ErrTooMany, recording.ErrForbidden,
+		recording.ErrDisabled, recording.ErrUnsupported, recording.ErrTooMany, recording.ErrForbidden, recording.ErrAway, recording.ErrNotSecure,
 		&recording.RivalError{Name: "infra/logs"},
 	} {
 		var r *refusal

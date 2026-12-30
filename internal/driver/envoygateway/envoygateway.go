@@ -164,7 +164,8 @@ func (e envoyGateway) Capabilities() driver.Capabilities {
 		RateLimitUnits:      []v1alpha1.RateLimitUnit{v1alpha1.RateLimitPerSecond, v1alpha1.RateLimitPerMinute},
 		RateLimitPerReplica: !e.sharesLimit(),
 		RateLimitShared:     e.sharesLimit(),
-		Traffic:             e.traffic,
+		Recording:           true, RecordingCanStall: true, RecordingByPolicy: true,
+		Traffic: e.traffic,
 
 		GatewayNamespaceLabel: "gateway.envoyproxy.io/owning-gateway-namespace",
 	}
@@ -265,7 +266,7 @@ func (e envoyGateway) hold(host driver.Host) []driver.Resource {
 			"backendRefs": []any{e.backendRef()},
 		}},
 	})
-	route.SetLabels(map[string]string{driver.RouteLabel: GatewayID(host.Gateway)})
+	route.SetLabels(map[string]string{driver.RouteLabel: GatewayID(host.Gateway), HoldLabel: GatewayID(host.Gateway)})
 	return []driver.Resource{{Object: route}, {Object: limitOf(host.Namespace, name, 1, "Second")}}
 }
 

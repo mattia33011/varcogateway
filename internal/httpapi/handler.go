@@ -74,8 +74,8 @@ type Options struct {
 	Traffic TrafficReader
 	// Live tells what changes. When nil nothing is ever told.
 	Live *live.Hub
-	// Recorder records the calls of APIs; nil when that is off.
-	Recorder *recording.Recorder
+	// Recordings records the calls of APIs; nil when that is off.
+	Recordings *recording.Keeper
 	// Now is the clock, that of the machine when nil.
 	Now func() time.Time
 }
