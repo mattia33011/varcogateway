@@ -343,6 +343,9 @@ func TestEnvoyGatewayPoliciesOfOthers(t *testing.T) {
 	key := e.createKey("/api/v1/apis/orders/keys", `{"name":"web-shop"}`)
 	e.awaitStatus("/orders", key.Value, http.StatusOK)
 	route, host := controller.RouteName("orders"), controller.ListenerSetName("apim", "varco", e2eHost)
+	// The time of a creation is in whole seconds, and a policy made in the same second as
+	// the one of Varco is not newer: Varco takes the route away. These are to be newer.
+	time.Sleep(time.Second)
 	section := func(kind, name, section string) map[string]any {
 		x := target(kind, name)
 		x["sectionName"] = section
@@ -463,13 +466,18 @@ func TestEnvoyGatewayPoliciesOfOthers(t *testing.T) {
 }
 
 // Each replica of the proxy counts on its own, and Varco knows how many there are
-// from the namespace of the proxies.
+// from the namespace of the proxies. The replicas are in the settings of the Gateway
+// here, and in those of its class in TestRateLimitWithSeveralReplicas.
 func TestEnvoyGatewayRateLimitWithSeveralReplicas(t *testing.T) {
 	e, before := newEnvoyE2E(t)
+	from, to := e.proxies(), 3
+	if from == to {
+		to = 2
+	}
 	proxies := schema.GroupVersionKind{Group: envoygateway.Group, Version: "v1alpha1", Kind: "EnvoyProxy"}
 	gateway := schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway"}
 	e.theirs(proxies, "e2e-replicas", map[string]any{"provider": map[string]any{
-		"type": "Kubernetes", "kubernetes": map[string]any{"envoyDeployment": map[string]any{"replicas": int64(3)}},
+		"type": "Kubernetes", "kubernetes": map[string]any{"envoyDeployment": map[string]any{"replicas": int64(to)}},
 	}})
 	running := func(n int) {
 		e.eventually(fmt.Sprintf("%d proxies", n), func() (bool, string) {
@@ -489,17 +497,17 @@ func TestEnvoyGatewayRateLimitWithSeveralReplicas(t *testing.T) {
 			return ready == n && len(pods.Items) == n, fmt.Sprintf("%d ready of %d", ready, len(pods.Items))
 		})
 	}
-	single := `{"spec":{"infrastructure":null}}`
-	t.Cleanup(func() { e.patch(gateway, "varco", single) })
+	ofTheClass := `{"spec":{"infrastructure":null}}`
+	t.Cleanup(func() { e.patch(gateway, "varco", ofTheClass) })
 	e.patch(gateway, "varco", `{"spec":{"infrastructure":{"parametersRef":{"group":"gateway.envoyproxy.io","kind":"EnvoyProxy","name":"e2e-replicas"}}}}`)
-	running(3)
+	running(to)
 	e.deployLimited("spread", "public", "/spread", `{"requests":5,"unit":"minute"}`)
 	e.awaitReady("spread")
 	time.Sleep(3 * time.Second)
 	statuses, took := e.burst(e2eHost, "/spread", "", 90)
 	passed, refused := tally(statuses, http.StatusOK), tally(statuses, http.StatusTooManyRequests)
-	t.Logf("5 per minute, 3 replicas, 90 requests in %s: %d x 200, %d x 429", took.Round(time.Millisecond), passed, refused)
-	if passed <= 5 || passed > 15 || passed+refused != 90 {
+	t.Logf("5 per minute, %d replicas, 90 requests in %s: %d x 200, %d x 429", to, took.Round(time.Millisecond), passed, refused)
+	if passed <= 5 || passed > 5*to || passed+refused != 90 {
 		t.Errorf("%d x 200 and %d x 429 of 90", passed, refused)
 	}
 	counted := func(n int) {
@@ -512,10 +520,10 @@ func TestEnvoyGatewayRateLimitWithSeveralReplicas(t *testing.T) {
 			return got != nil && *got == n, fmt.Sprintf("%+v", list.Items[0])
 		})
 	}
-	counted(3)
-	e.patch(gateway, "varco", single)
-	running(1)
-	counted(1)
+	counted(to)
+	e.patch(gateway, "varco", ofTheClass)
+	running(from)
+	counted(from)
 	e.leave(before, []string{"spread"}, nil)
 }
 

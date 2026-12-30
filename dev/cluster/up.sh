@@ -28,10 +28,13 @@ mkdir -p "$LOCAL"
 chmod 700 "$LOCAL"
 export KUBECONFIG=${KUBECONFIG_FILE:-$LOCAL/kubeconfig}
 
+# From 1.37 k3s installs a Gateway API of its own, as Helm charts, a moment after it
+# starts: it would take the place of the version below, or refuse it.
 if ! k3d cluster list "$CLUSTER" >/dev/null 2>&1; then
   k3d cluster create "$CLUSTER" \
     --image "$K3S_IMAGE" \
     --k3s-arg '--disable=traefik@server:*' \
+    --k3s-arg '--disable=gateway-api-crd@server:*' \
     --port "127.0.0.1:${HTTP_PORT}:80@loadbalancer" \
     --kubeconfig-update-default=false \
     --kubeconfig-switch-context=false \

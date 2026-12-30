@@ -57,9 +57,14 @@ func TestTheLastUseOfAKey(t *testing.T) {
 			return (seen == start || seen == today()) && k.UseKnownSince != nil, fmt.Sprintf("last used %s, known since %s", seen, day(k.UseKnownSince))
 		})
 		t.Logf("told %s after the first request", time.Since(from).Round(10*time.Millisecond))
-		if k := key(idle.Key.Id); k.LastUsedOn != nil || k.UseKnownSince == nil {
-			t.Errorf("a Key that nobody used: last used %s, known since %s", day(k.LastUsedOn), day(k.UseKnownSince))
-		}
+		// Each Key is reported in a round of its own.
+		e.eventually("the other Key to be known as not used", func() (bool, string) {
+			k := key(idle.Key.Id)
+			if k.LastUsedOn != nil {
+				t.Errorf("a Key that nobody used: last used %s", day(k.LastUsedOn))
+			}
+			return k.UseKnownSince != nil, "known since " + day(k.UseKnownSince)
+		})
 	})
 	e.step("refusals are no use, and many requests are one write", func() {
 		var k v1alpha1.Key
