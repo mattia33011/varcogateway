@@ -79,6 +79,10 @@ see an API can see its traffic. The names of the metrics are those of agentgatew
 may change them, and the panel then says that there are no metrics. The requests that Varco sends to
 check a Protected API are counted among those without a valid Key, about two a minute.
 
+Prometheus does not count what a series already has when it first sees it. A series starts with the first answer of a kind
+(a status, a reason) from each replica of the proxy: that one, and those before the next scrape, are missing from the figures. With 3
+replicas just started, 11 of 30 errors of a Backend were shown; once each replica had answered with one, all were. It is so with every Gateway.
+
 ## Recorded calls
 
 A recording is an access log of the Gateway, sent to Varco over OTLP by a policy that exists only meanwhile. See

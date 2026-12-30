@@ -170,7 +170,10 @@ func TestTheTrafficOfAnAPIOnAGateway(t *testing.T) {
 		})
 	})
 
-	// Prometheus sees nothing of the first of a series: one of each before the count.
+	// Prometheus does not count what a series has when it first sees it, and each
+	// replica of the proxy has its own: enough of each kind to reach them all come
+	// before the count.
+	const first = 25
 	ask := func(name string, a asked) {
 		key := keys[name]
 		for range a.requests - a.backendErrors {
@@ -194,8 +197,11 @@ func TestTheTrafficOfAnAPIOnAGateway(t *testing.T) {
 	}
 	e.step("what was asked is what the tab says", func() {
 		for name, a := range each {
-			first := asked{requests: 1 + min(a.backendErrors, 1), backendErrors: min(a.backendErrors, 1), refusedNoKey: min(a.refusedNoKey, 1)}
-			ask(name, first)
+			some := asked{requests: 2 * first, backendErrors: first}
+			if a.refusedNoKey > 0 {
+				some.refusedNoKey = first
+			}
+			ask(name, some)
 		}
 		time.Sleep(3 * scrapeEvery)
 		dump("before")
@@ -268,12 +274,15 @@ func TestTheTrafficOfAnAPIOnAGateway(t *testing.T) {
 		}
 		limited := []string{"catalog", "guarded"}
 		for _, name := range limited {
-			over(name, 20)
+			over(name, 2*first)
 		}
 		time.Sleep(3 * scrapeEvery)
 		was, refused := map[string]httpapi.Traffic{}, map[string]int{}
 		for _, name := range limited {
 			was[name] = traffic(name)
+			if was[name].Figures == nil {
+				was[name] = httpapi.Traffic{Figures: &httpapi.TrafficFigures{}}
+			}
 			refused[name] = over(name, 60)
 		}
 		time.Sleep(3 * scrapeEvery)
