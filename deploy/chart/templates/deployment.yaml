@@ -9,7 +9,7 @@
 {{- /* An old pod knows nothing of the Lease, and a rolling update would leave it running beside the new ones. */ -}}
 {{- $old := lookup "apps/v1" "Deployment" .Release.Namespace (include "varco.fullname" .) -}}
 {{- if and $old (eq (dig "spec" "strategy" "type" "" $old) "Recreate") (or (dig "spec" "replicas" 1 $old) (dig "status" "replicas" 0 $old)) -}}
-{{- fail (printf "Varco runs on SQLite: stop it before moving to PostgreSQL, with 'kubectl -n %s scale deployment/%s --replicas=0', and then upgrade with --force-conflicts" .Release.Namespace (include "varco.fullname" .)) -}}
+{{- fail (printf "Varco runs on SQLite: stop it before moving to PostgreSQL, with 'kubectl -n %s scale deployment/%s --replicas=0', and then upgrade (Helm 4 also needs --force-conflicts)" .Release.Namespace (include "varco.fullname" .)) -}}
 {{- end -}}
 {{- end -}}
 apiVersion: apps/v1

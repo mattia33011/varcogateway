@@ -325,10 +325,10 @@ while it runs; **a tool that only renders the chart (Argo CD, `helm template`) c
 kubectl -n varco scale deployment/varco --replicas=0
 kubectl -n varco wait pod -l app.kubernetes.io/name=varco,app.kubernetes.io/instance=varco --for=delete
 helm upgrade varco oci://ghcr.io/mattia33011/charts/varco --version <version> -n varco -f values.yaml \
-  --set postgresql.copyHistory=true --force-conflicts
+  --set postgresql.copyHistory=true
 ```
 
-- `values.yaml` has the `postgresql` section. `--force-conflicts` is for Helm 4: the number of replicas was changed by `kubectl`.
+- `values.yaml` has the `postgresql` section. **With Helm 4 add `--force-conflicts`**: the number of replicas was changed by `kubectl`. Helm 3 does not have it, nor need it.
 - With `copyHistory` a Job copies the history before the new version starts, all or nothing, and only onto an empty one. Leave it
   out to start from an empty history. **Turn it off after**: another upgrade with it stops, because the history is no longer empty.
 - Sessions are not copied: everybody signs in again.

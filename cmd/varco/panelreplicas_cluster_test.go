@@ -127,8 +127,14 @@ func (p *panelE2E) kubectl(args ...string) string {
 
 // upgrade installs the chart with more values, or changes them.
 func (p *panelE2E) upgrade(values string, args ...string) (string, error) {
+	// Helm 4 does not take back by itself the number of replicas that kubectl changed.
+	if version, err := p.command("", "helm", "version", "--short"); err != nil {
+		return version, err
+	} else if !strings.HasPrefix(version, "v3.") {
+		args = append(args, "--force-conflicts")
+	}
 	return p.command(panelValues+values, "helm", append([]string{
-		"upgrade", "--install", panelRelease, "../../deploy/chart", "-n", "apim", "-f", "-", "--take-ownership", "--force-conflicts",
+		"upgrade", "--install", panelRelease, "../../deploy/chart", "-n", "apim", "-f", "-", "--take-ownership",
 		"--set", "image.tag=" + os.Getenv("VARCO_E2E_IMAGE_TAG"), "--wait", "--timeout", "3m",
 	}, args...)...)
 }
