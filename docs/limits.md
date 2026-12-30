@@ -168,20 +168,21 @@ With a [PostgreSQL](../deploy/chart/README.md#more-than-one-replica) all the rep
   after the recordings, not only the one that leads.
 - Each replica checks the Gateways every 15 seconds and looks for a new version once a day: two replicas ask twice.
 
-Measured on k3d, one node, agentgateway 1.8.1, PostgreSQL 18 with TLS and a password (`TestThePanelInSeveralReplicas`, two runs unless said otherwise
-on 2026-12-30), with 8 readers and one writer through the Gateway:
+Measured on k3d, one node, agentgateway 1.8.1, PostgreSQL 18 with TLS and a password (`TestThePanelInSeveralReplicas`, three runs unless said otherwise
+on 2026-12-30, the last with a recording on), with 8 readers and one writer through the Gateway:
 
 | What | Without the panel, or until it was applied |
 |---|---|
 | An update with SQLite, for comparison | 2.8 to 2.9 s without an answer |
-| An update with PostgreSQL | none of 1,224 requests failed; at most 0.6 s between two answers |
-| The leader killed, a Key revoked at once on the other replica | off the Gateway after 19 to 22 s in five runs, with another leading after 17 and 18 s in the two where it was noted. In a trial with the recorder installed, 37 to 38 s in three runs: in the one that was looked into 16 s to lead, then 14 drafts looked at before its API |
-| The leader deleted | another leads after 1.1 and 2.2 s |
-| The leader suspended, a Key revoked at once | off the Gateway after 19 and 20 s; the suspended one ended when it went on |
-| PostgreSQL stopped | 503 from the panel; a Key deleted in the cluster off the Gateway after 0.8 and 2.1 s; the panel back 1 to 2 s after PostgreSQL |
-| The move from SQLite, 20,000 entries of history | 6.4 and 8.0 s, the start of Varco included |
+| An update with PostgreSQL | none of 1,830 requests failed; at most 0.6 s between two answers |
+| The leader killed, a Key revoked at once on the other replica | off the Gateway after 19 to 22 s in five runs, with another leading after 17 and 18 s in the two where it was noted. With the recorder installed, 34 to 38 s in four runs: in the one that was looked into 16 s to lead, then 14 drafts looked at before its API |
+| A recording, seen on both replicas | a call is shown after 0.8 to 1.1 s on the first one asked; also after an update, while nobody leads, and with the next leader. Stopped on the replica that did not start it: over on both, and off the Gateway after 0.2 and 0.6 s (one run) |
+| The leader deleted | another leads after 0.2 to 2.2 s |
+| The leader suspended, a Key revoked at once | off the Gateway after 16 to 20 s; the suspended one ended when it went on |
+| PostgreSQL stopped | 503 from the panel; a Key deleted in the cluster off the Gateway after 0.4 to 2.1 s; the panel back 1 to 2 s after PostgreSQL |
+| The move from SQLite, 20,000 entries of history | 6.4 to 8.8 s, the start of Varco included |
 
-Not tried: a PostgreSQL that fails over to another machine, a pooler, managed PostgreSQL services, more than one node, Envoy Gateway as the proxy in front of the panel, a change of leader with hundreds of APIs. The API server cut off from the one that leads was tried with a real API server, not on a cluster (`TestReplicasTakeTurns`).
+Not tried: a PostgreSQL that fails over to another machine, a pooler, managed PostgreSQL services, more than one node, Envoy Gateway as the proxy in front of the panel, a change of leader with hundreds of APIs, recordings on Envoy Gateway with several replicas of the panel. The API server cut off from the one that leads was tried with a real API server, not on a cluster (`TestReplicasTakeTurns`).
 
 ## Changing the address
 
