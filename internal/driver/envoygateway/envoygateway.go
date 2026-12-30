@@ -49,6 +49,7 @@ import (
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/driver"
 	"github.com/mattia33011/varcogateway/internal/driver/keysmap"
+	"github.com/mattia33011/varcogateway/internal/driver/sharedlimit"
 )
 
 const (
@@ -142,12 +143,16 @@ type Options struct {
 	// that (driver.Capabilities.Service).
 	Service string
 	Port    int32
+	// SharedLimit tells that the verifier has a store to count the requests in.
+	SharedLimit bool
 }
 
 type envoyGateway struct{ verifier Options }
 
 // New returns the driver.
 func New(o Options) driver.Driver { return envoyGateway{verifier: o} }
+
+func (e envoyGateway) sharesLimit() bool { return e.usesVerifier() && e.verifier.SharedLimit }
 
 func (e envoyGateway) Capabilities() driver.Capabilities {
 	return driver.Capabilities{
@@ -157,7 +162,8 @@ func (e envoyGateway) Capabilities() driver.Capabilities {
 		RefusalBody: RefusalBody, ThrottleBody: ThrottleBody, UndecidedStatus: UndecidedStatus,
 		// A local limit: one counter per proxy replica, never shared.
 		RateLimitUnits:      []v1alpha1.RateLimitUnit{v1alpha1.RateLimitPerSecond, v1alpha1.RateLimitPerMinute},
-		RateLimitPerReplica: true,
+		RateLimitPerReplica: !e.sharesLimit(),
+		RateLimitShared:     e.sharesLimit(),
 	}
 }
 
@@ -291,6 +297,9 @@ func (e envoyGateway) Generate(api driver.API) (driver.Output, error) {
 		spec := map[string]any{
 			"targetRefs": targetRefs(routeKind, api.Route), "authorization": map[string]any{"defaultAction": "Allow"},
 		}
+		if api.RateLimit != nil && e.sharesLimit() {
+			spec["extAuth"] = e.askLimit(sharedlimit.Path(api.Route, *api.RateLimit))
+		}
 		// On a route that was Protected it opens nothing, because of the gate.
 		out.Resources = append(out.Resources, driver.Resource{
 			Object: object(SecurityPolicyGVK, api.Host.Namespace, PolicyName(api.Route), spec), Early: true,
@@ -316,10 +325,14 @@ func (e envoyGateway) protect(out *driver.Output, api driver.API) error {
 		return fmt.Errorf("API %s has no address", api.Name)
 	}
 	pass := passOf(api.UID, api.Route)
+	var limit *v1alpha1.RateLimit
+	if e.sharesLimit() {
+		limit = api.RateLimit
+	}
 	id := GatewayID(api.Host.Gateway)
 	out.Resources = append(out.Resources, driver.Resource{
 		Object: keysmap.Build(api.Host.Namespace, api.Route, api.Keys, &keysmap.Place{
-			Gateway: id, Host: api.Hostname, PathPrefix: api.PathPrefix, Pass: pass,
+			Gateway: id, Host: api.Hostname, PathPrefix: api.PathPrefix, Pass: pass, Limit: limit,
 		}), Early: true,
 	})
 	out.RouteLabel = id
@@ -362,6 +375,16 @@ func (e envoyGateway) extAuth(gateway string) map[string]any {
 				"timeout": map[string]any{"tcp": map[string]any{"connectTimeout": "500ms"}},
 			},
 		},
+	}
+}
+
+// askLimit asks the verifier whether a request to a Public API is over the limit.
+// It is not asked for a Key, and with no answer the request goes on: the limit of
+// each replica is left.
+func (e envoyGateway) askLimit(path string) map[string]any {
+	return map[string]any{
+		"failOpen": true, "recomputeRoute": false, "timeout": "250ms",
+		"http": map[string]any{"backendRefs": []any{e.backendRef()}, "path": path},
 	}
 }
 

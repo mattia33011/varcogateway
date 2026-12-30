@@ -11,6 +11,10 @@ import (
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 )
 
+// SharedThrottleBody is the body of the 429 of the verifier of Varco, which counts
+// for all the replicas of a Gateway together. The Gateway passes it on as it is.
+const SharedThrottleBody = "varco: rate limit exceeded"
+
 // Capabilities is what a driver offers beyond Public APIs to a Service. The
 // panel hides a missing one and a deploy that needs it is refused.
 type Capabilities struct {
@@ -22,6 +26,10 @@ type Capabilities struct {
 	RateLimitUnits []v1alpha1.RateLimitUnit
 	// RateLimitPerReplica is true when each proxy replica counts on its own.
 	RateLimitPerReplica bool
+	// RateLimitShared is true when the verifier of Varco counts for all the replicas
+	// together. Each still counts on its own as well, which is all that is left while
+	// the verifier or its store does not answer.
+	RateLimitShared bool
 	// CORS tells whether the Gateway can answer the preflight of browsers before
 	// it asks for a Key.
 	CORS bool

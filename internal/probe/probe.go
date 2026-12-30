@@ -34,6 +34,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mattia33011/varcogateway/internal/driver"
 )
 
 // Timeout bounds a whole request: connecting, handshaking and the answer.
@@ -367,12 +369,19 @@ func (p *HTTP) send(ctx context.Context, scheme, hostPort string, t Target) Resu
 	// backend, and it could be large: no more than the refusal is read.
 	var body []byte
 	if known := t.knownBody(response.StatusCode); known != "" {
-		body, _ = io.ReadAll(io.LimitReader(response.Body, int64(len(known))+16))
+		body, _ = io.ReadAll(io.LimitReader(response.Body, int64(max(len(known), len(driver.SharedThrottleBody)))+16))
 	}
 	_ = response.Body.Close()
 	result := classify(response.StatusCode, body, t)
 	result.Certificate, result.Validity = found.fault, found.validity
 	return result
+}
+
+// Throttles tells whether the body of a 429 is that of a limit of the Gateway: its
+// own, or the one that the verifier of Varco counts for it.
+func (t Target) Throttles(body []byte) bool {
+	text := strings.TrimSpace(string(body))
+	return text != "" && (text == t.ThrottleBody || text == driver.SharedThrottleBody)
 }
 
 // knownBody is the body of the Gateway for a status, "" if there is none.
@@ -387,14 +396,14 @@ func (t Target) knownBody(status int) string {
 }
 
 func classify(status int, body []byte, t Target) Result {
-	refusal, throttle := t.RefusalBody, t.ThrottleBody
+	refusal := t.RefusalBody
 	switch {
 	case status == http.StatusUnauthorized && refusal != "" && strings.TrimSpace(string(body)) != refusal:
 		// Not the refusal of the Gateway: the answer of whatever is behind it.
 		return Result{Outcome: Unexpected, Status: status, ForeignRefusal: true}
 	case status == http.StatusUnauthorized:
 		return Result{Outcome: Refused, Status: status}
-	case status == http.StatusTooManyRequests && throttle != "" && strings.TrimSpace(string(body)) == throttle:
+	case status == http.StatusTooManyRequests && t.Throttles(body):
 		return Result{Outcome: Throttled, Status: status}
 	case t.UndecidedStatus != 0 && status == t.UndecidedStatus:
 		return Result{Outcome: Undecided, Status: status}

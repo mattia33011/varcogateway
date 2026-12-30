@@ -10,6 +10,7 @@
 // with would be that of another route, and open nothing.
 //
 //   - 200, with the header that opens the gate of the route: the Key is valid;
+//   - 429: it is, and the API is over the limit that is counted for all the replicas;
 //   - 401: it is not, or there is none;
 //   - 503: it cannot say. The proxy refuses the request.
 //
@@ -31,6 +32,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -42,9 +44,12 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
 
+	"github.com/mattia33011/varcogateway/api/v1alpha1"
+	"github.com/mattia33011/varcogateway/internal/counter"
 	"github.com/mattia33011/varcogateway/internal/driver/agentgateway"
 	"github.com/mattia33011/varcogateway/internal/driver/envoygateway"
 	"github.com/mattia33011/varcogateway/internal/driver/keysmap"
+	"github.com/mattia33011/varcogateway/internal/driver/sharedlimit"
 )
 
 // DefaultDrain is how long a verifier that is told to stop goes on answering:
@@ -70,6 +75,8 @@ type Verifier struct {
 	now         func() time.Time
 	// uses keeps the days on which the Keys were used, nil for nobody.
 	uses *Uses
+	// counter counts the requests of the APIs with a limit, nil without a store.
+	counter *counter.Counter
 }
 
 // record is what a ConfigMap says of a route. It does not change.
@@ -79,6 +86,9 @@ type record struct {
 	// prefix has no trailing slash: it is empty for the whole host.
 	prefix string
 	pass   string
+	// route is its name, and limit what is counted for all the replicas, nil if nothing is.
+	route string
+	limit *v1alpha1.RateLimit
 }
 
 type hostKey struct{ gateway, host string }
@@ -92,18 +102,22 @@ func New() *Verifier {
 // serves.
 func (v *Verifier) Record(uses *Uses) { v.uses = uses }
 
+// Count makes it count the requests in a store. It is called before it serves.
+func (v *Verifier) Count(c *counter.Counter) { v.counter = c }
+
 // set replaces what is known of the route of a ConfigMap.
 func (v *Verifier) set(m *corev1.ConfigMap) {
 	route, ok := routeOf(m)
 	if !ok {
 		return
 	}
-	now := &record{hashes: keysmap.Hashes(m.Data)}
+	now := &record{route: route, hashes: keysmap.Hashes(m.Data)}
 	// One written before 0.6.0 has no place: only its own policy asks about it.
 	place, placed := keysmap.PlaceOf(m.Data)
 	if placed {
 		now.at = hostKey{place.Gateway, strings.ToLower(place.Host)}
 		now.prefix, now.pass = strings.TrimSuffix(place.PathPrefix, "/"), place.Pass
+		now.limit = place.Limit
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -184,7 +198,7 @@ func (r *record) judge(authorization []string, now time.Time) (verdict, string) 
 // ask judges a request by its address, and returns what opens its route. While an
 // API takes the address of one that goes there may be two routes for a moment: a
 // Key opens only one it is of.
-func (v *Verifier) ask(gateway, host, path string, authorization []string) (answer verdict, pass, key string) {
+func (v *Verifier) ask(gateway, host, path string, authorization []string) (answer verdict, key string, of *record) {
 	v.mu.RLock()
 	defer v.mu.RUnlock()
 	result, prefix, now := unknown, "", v.now()
@@ -197,10 +211,10 @@ func (v *Verifier) ask(gateway, host, path string, authorization []string) (answ
 		}
 		result, key = r.judge(authorization, now)
 		if prefix = r.prefix; result == valid {
-			return valid, r.pass, key
+			return valid, key, r
 		}
 	}
-	return result, "", ""
+	return result, "", nil
 }
 
 // used tells whether a name is that of a Key a route accepts now: a Gateway that
@@ -262,6 +276,16 @@ func (v *Verifier) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
+	if route, limit, ok := sharedlimit.Parse(r.URL.Path); ok {
+		// It passes unless it is over: that nobody can count is no reason to refuse.
+		if name := r.Header.Get(agentgateway.KeyHeader); v.used(route, name) {
+			v.uses.Saw(name)
+		}
+		if !v.over(w, r, route, limit) {
+			w.WriteHeader(http.StatusOK)
+		}
+		return
+	}
 	if route, ok := agentgateway.ParseUsePath(r.URL.Path); ok {
 		// Always yes: this Gateway has checked the Key, and asks for nothing.
 		if name := r.Header.Get(agentgateway.KeyHeader); v.used(route, name) {
@@ -279,7 +303,15 @@ func (v *Verifier) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	answer, pass, key := unknown, "", ""
 	authorization := r.Header.Values("Authorization")
 	if gateway, path, ok := envoygateway.ParseAskPath(r.RequestURI); ok {
-		answer, pass, key = v.ask(gateway, r.Host, path, authorization)
+		var of *record
+		if answer, key, of = v.ask(gateway, r.Host, path, authorization); of != nil {
+			pass = of.pass
+			// Only what has a valid Key is counted.
+			if of.limit != nil && v.over(w, r, of.route, *of.limit) {
+				v.uses.Saw(key)
+				return
+			}
+		}
 	} else if route, value, ok := envoygateway.ParseCheckPath(r.URL.Path); ok {
 		answer, key = v.check(route, authorization)
 		pass = value
@@ -297,6 +329,19 @@ func (v *Verifier) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.WriteHeader(envoygateway.UndecidedStatus)
 	}
+}
+
+// over counts a request, and refuses it if it is over the limit.
+func (v *Verifier) over(w http.ResponseWriter, r *http.Request, route string, l v1alpha1.RateLimit) bool {
+	over, wait := v.counter.Take(r.Context(), route, counter.Limit{Requests: int64(l.Requests), Per: sharedlimit.Per(l)})
+	if !over {
+		return false
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Retry-After", strconv.FormatInt(int64((wait+time.Second-1)/time.Second), 10))
+	w.WriteHeader(http.StatusTooManyRequests)
+	_, _ = io.WriteString(w, sharedlimit.Body+"\n")
+	return true
 }
 
 // Watch keeps the Keys up to date until ctx is done. It returns once they were

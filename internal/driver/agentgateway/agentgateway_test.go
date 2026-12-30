@@ -29,6 +29,9 @@ func TestContract(t *testing.T) {
 	t.Run("with the verifier", func(t *testing.T) {
 		drivertest.Run(t, agentgateway.New(agentgateway.Options{Service: "varco-verifier", Port: 9443}), rivals()...)
 	})
+	t.Run("with a store", func(t *testing.T) {
+		drivertest.Run(t, agentgateway.New(agentgateway.Options{Service: "varco-verifier", Port: 9443, SharedLimit: true}), rivals()...)
+	})
 }
 
 func host() driver.Host { return drivertest.Host() }
@@ -243,6 +246,52 @@ func TestTheUseOfAKeyIsTold(t *testing.T) {
 	api.Protection = v1alpha1.ProtectionPublic
 	if public, err := d.Generate(api); err != nil || len(public.Resources) != 1 {
 		t.Errorf("a Public API tells a use: %+v, %v", public, err)
+	}
+}
+
+// With a store the verifier is asked at every request, and the limit of each replica
+// stays beside it.
+func TestTheLimitIsAskedForAllTheReplicas(t *testing.T) {
+	d := agentgateway.New(agentgateway.Options{Service: "varco-verifier", Port: 9443, SharedLimit: true})
+	if c := d.Capabilities(); !c.RateLimitShared || c.RateLimitPerReplica {
+		t.Errorf("capabilities = %+v", c)
+	}
+	if c := agentgateway.New(agentgateway.Options{SharedLimit: true}).Capabilities(); c.RateLimitShared || !c.RateLimitPerReplica {
+		t.Errorf("without the verifier: %+v", c)
+	}
+	for _, protection := range []v1alpha1.Protection{v1alpha1.ProtectionProtected, v1alpha1.ProtectionPublic} {
+		api := driver.API{Host: host(), Name: "orders", Route: "varco-orders", Protection: protection}
+		for _, limited := range []bool{false, true} {
+			if limited {
+				api.RateLimit = &v1alpha1.RateLimit{Requests: 5, Unit: v1alpha1.RateLimitPerMinute}
+			}
+			out, err := d.Generate(api)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := map[string]*unstructured.Unstructured{}
+			for _, r := range out.Resources {
+				found[r.Object.GetName()] = r.Object
+			}
+			use := found[agentgateway.UseName(api.Route)]
+			if found[agentgateway.LimitName(api.Route)] != nil != limited || use != nil != (limited || protection == v1alpha1.ProtectionProtected) {
+				t.Errorf("%s, limited %v: %v", protection, limited, found)
+			}
+			if use == nil {
+				continue
+			}
+			ask, _, _ := unstructured.NestedMap(use.Object, "spec", "traffic", "extAuth")
+			http, _ := ask["http"].(map[string]any)
+			want := `"/used/varco-orders"`
+			if limited {
+				want = `"/limit/varco-orders/5/minute"`
+			}
+			_, cached := ask["cache"]
+			_, told := http["addRequestHeaders"]
+			if http["path"] != want || cached == limited || told != (protection == v1alpha1.ProtectionProtected) || ask["failureMode"] != "FailOpen" {
+				t.Errorf("%s, limited %v: %v", protection, limited, ask)
+			}
+		}
 	}
 }
 
