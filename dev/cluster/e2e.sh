@@ -175,16 +175,28 @@ fi
 # A tag of its own for each build, so that a cluster that stays takes the new one.
 tag=e2e-$(date +%s)
 docker build -q -t "varco:$tag" "$WORK/image"
-k3d image import "varco:$tag" -c "$CLUSTER"
+# The nodes, also for the tests that stop a process of the cluster as a fault would.
+VARCO_E2E_NODES=$(docker ps --filter "label=k3d.cluster=$CLUSTER" --format '{{.Names}}' | grep -E -- '-(server|agent)-[0-9]+$' | tr '\n' ' ')
+export VARCO_E2E_NODES
+# k3d says that it imported an image also when it could not.
+imported() {
+  local node
+  for node in $VARCO_E2E_NODES; do
+    docker exec "$node" ctr -n k8s.io images ls -q | grep -q "/varco:$tag\$" || return 1
+  done
+}
+for attempt in 1 2 3; do
+  k3d image import "varco:$tag" -c "$CLUSTER"
+  if imported; then break; fi
+  echo "the image is not on every node (attempt $attempt)" >&2
+  ((attempt < 3)) || exit 1
+done
 docker image rm "varco:$tag" >/dev/null
 helm template varco "$ROOT/deploy/chart" -n apim -f "$VALUES" --set image.repository=varco --set image.tag="$tag" ${store[@]+"${store[@]}"} \
   --show-only templates/recorder.yaml --show-only templates/verifier.yaml --show-only templates/certificates.yaml | kubectl apply -n apim -f -
 # They are ready once Varco, which the test starts, has made their certificates.
 
 cd "$ROOT"
-# The nodes, to stop a process of the cluster as a fault would.
-VARCO_E2E_NODES=$(docker ps --filter "label=k3d.cluster=$CLUSTER" --format '{{.Names}}' | grep -E -- '-(server|agent)-[0-9]+$' | tr '\n' ' ')
-export VARCO_E2E_NODES
 export VARCO_E2E_KUBECONFIG=$KUBECONFIG_FILE VARCO_E2E_GATEWAY_PORT=$port VARCO_E2E_LOG_DIR=$LOGS
 export VARCO_E2E_DRIVER=$IMPLEMENTATION
 # The scenarios of both, and those of each.
