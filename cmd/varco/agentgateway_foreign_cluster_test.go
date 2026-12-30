@@ -142,7 +142,7 @@ func (l *lab) create(o client.Object) {
 func (l *lab) build(rules []gatewayv1.HTTPRouteRule) {
 	t := l.e.t
 	t.Helper()
-	d := agentgateway.New()
+	d := agentgateway.New(agentgateway.Options{})
 	l.create(&gatewayv1.ListenerSet{
 		ObjectMeta: metav1.ObjectMeta{Namespace: e2eNamespace, Name: l.name},
 		Spec: gatewayv1.ListenerSetSpec{
@@ -333,7 +333,7 @@ func (ls *labs) rule(l *lab, theirs *unstructured.Unstructured) bool {
 			existing = append(existing, &list.Items[i])
 		}
 	}
-	return len(agentgateway.New().Conflicts(l.api, existing)) > 0
+	return len(agentgateway.New(agentgateway.Options{}).Conflicts(l.api, existing)) > 0
 }
 
 func policyOf(name string, spec map[string]any) *unstructured.Unstructured {

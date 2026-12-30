@@ -38,7 +38,7 @@ import (
 )
 
 var public = gateways.Gateway{
-	Namespace: "infra", Name: "public", Driver: "agentgateway", Capabilities: agentgateway.New().Capabilities(),
+	Namespace: "infra", Name: "public", Driver: "agentgateway", Capabilities: agentgateway.New(agentgateway.Options{}).Capabilities(),
 }
 
 type fixture struct {
@@ -73,7 +73,7 @@ func newFixture(t *testing.T, objects ...client.Object) *fixture {
 	})
 	f.Recorder = recording.New(recording.Options{
 		Logger: slog.New(slog.DiscardHandler), Namespace: "varco", URL: "http://varco-recording.varco.svc:4318",
-		Drivers:  map[string]driver.Driver{"agentgateway": agentgateway.New(), "core": core.New()},
+		Drivers:  map[string]driver.Driver{"agentgateway": agentgateway.New(agentgateway.Options{}), "core": core.New()},
 		Gateways: func() []gateways.Gateway { return []gateways.Gateway{public} },
 		Cluster:  f.kube, Changed: func() { f.changed++ }, Now: func() time.Time { return f.now },
 	})
@@ -343,7 +343,7 @@ func TestWhatKeepsARecordingFromStarting(t *testing.T) {
 }
 
 func TestTheGatewayIsLeftAsItWas(t *testing.T) {
-	left := agentgateway.New().(driver.Recorder).Record(driver.Recording{
+	left := agentgateway.New(agentgateway.Options{}).(driver.Recorder).Record(driver.Recording{
 		Gateway: driver.Gateway{Namespace: "infra", Name: "public"}, Name: "varco-recording-varco-public",
 	})
 	left.SetLabels(map[string]string{"varcogateway.dev/recording": "true"})

@@ -13,8 +13,10 @@
 //   - 401: it is not, or there is none;
 //   - 503: it cannot say. The proxy refuses the request.
 //
-// It knows only the hashes that Varco wrote in the ConfigMaps of its namespace,
-// watches them, and neither writes anything nor logs a request. It does not need
+// It knows only the hashes that Varco wrote in the ConfigMaps of its namespace
+// and watches them. It logs no request, and writes only the last day each Key was
+// used (docs/adr/0009), which a Gateway that checks the Keys by itself tells it at
+// /used/<route>: there it always answers 200. It does not need
 // the panel: the APIs go on while the panel is down. If the API server cannot be
 // reached it goes on with what it last read, as a Gateway does.
 package verifier
@@ -40,6 +42,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
 
+	"github.com/mattia33011/varcogateway/internal/driver/agentgateway"
 	"github.com/mattia33011/varcogateway/internal/driver/envoygateway"
 	"github.com/mattia33011/varcogateway/internal/driver/keysmap"
 )
@@ -65,11 +68,13 @@ type Verifier struct {
 	// certificate is set before it serves, and nil when nobody serves.
 	certificate *Certificate
 	now         func() time.Time
+	// uses keeps the days on which the Keys were used, nil for nobody.
+	uses *Uses
 }
 
 // record is what a ConfigMap says of a route. It does not change.
 type record struct {
-	hashes map[string]keysmap.Expiry
+	hashes map[string]keysmap.Held
 	at     hostKey
 	// prefix has no trailing slash: it is empty for the whole host.
 	prefix string
@@ -82,6 +87,10 @@ type hostKey struct{ gateway, host string }
 func New() *Verifier {
 	return &Verifier{routes: map[string]*record{}, hosts: map[hostKey][]*record{}, now: time.Now}
 }
+
+// Record makes it keep the last day each Key was used. It is called before it
+// serves.
+func (v *Verifier) Record(uses *Uses) { v.uses = uses }
 
 // set replaces what is known of the route of a ConfigMap.
 func (v *Verifier) set(m *corev1.ConfigMap) {
@@ -147,34 +156,35 @@ const (
 )
 
 // check judges a request to a route that is known by name.
-func (v *Verifier) check(route string, authorization []string) verdict {
+func (v *Verifier) check(route string, authorization []string) (verdict, string) {
 	v.mu.RLock()
 	defer v.mu.RUnlock()
 	known, ok := v.routes[route]
 	if !ok {
 		// Not read yet, or gone: the proxy knows of the route before this does.
-		return unknown
+		return unknown, ""
 	}
 	return known.judge(authorization, v.now())
 }
 
 // judge refuses a Key from the moment it expires, whether or not Varco is there to
-// take it away.
-func (r *record) judge(authorization []string, now time.Time) verdict {
+// take it away. It returns the name of one that is valid.
+func (r *record) judge(authorization []string, now time.Time) (verdict, string) {
 	key, ok := bearer(authorization)
 	if !ok {
-		return refused
+		return refused, ""
 	}
-	if expiry, known := r.hashes[keysmap.Hash(key)]; !known || expiry.Passed(now) {
-		return refused
+	held, known := r.hashes[keysmap.Hash(key)]
+	if !known || held.Passed(now) {
+		return refused, ""
 	}
-	return valid
+	return valid, held.Name
 }
 
 // ask judges a request by its address, and returns what opens its route. While an
 // API takes the address of one that goes there may be two routes for a moment: a
 // Key opens only one it is of.
-func (v *Verifier) ask(gateway, host, path string, authorization []string) (verdict, string) {
+func (v *Verifier) ask(gateway, host, path string, authorization []string) (answer verdict, pass, key string) {
 	v.mu.RLock()
 	defer v.mu.RUnlock()
 	result, prefix, now := unknown, "", v.now()
@@ -185,11 +195,30 @@ func (v *Verifier) ask(gateway, host, path string, authorization []string) (verd
 		if !under(path, r.prefix) {
 			continue
 		}
-		if result, prefix = r.judge(authorization, now), r.prefix; result == valid {
-			return valid, r.pass
+		result, key = r.judge(authorization, now)
+		if prefix = r.prefix; result == valid {
+			return valid, r.pass, key
 		}
 	}
-	return result, ""
+	return result, "", ""
+}
+
+// used tells whether a name is that of a Key a route accepts now: a Gateway that
+// checks the Keys by itself says which it let in, and could be somebody else.
+func (v *Verifier) used(route, name string) bool {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	known, ok := v.routes[route]
+	if !ok || name == "" {
+		return false
+	}
+	now := v.now()
+	for _, held := range known.hashes {
+		if held.Name == name {
+			return !held.Passed(now)
+		}
+	}
+	return false
 }
 
 // under tells whether a path is under a prefix as the Gateway API matches it: by
@@ -233,21 +262,31 @@ func (v *Verifier) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
+	if route, ok := agentgateway.ParseUsePath(r.URL.Path); ok {
+		// Always yes: this Gateway has checked the Key, and asks for nothing.
+		if name := r.Header.Get(agentgateway.KeyHeader); v.used(route, name) {
+			v.uses.Saw(name)
+		}
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	if !v.synced.Load() {
 		w.WriteHeader(envoygateway.UndecidedStatus)
 		return
 	}
 	// What is not a question is a request that nobody checked, on its way to a
 	// backend it does not reach: it is unknown.
-	answer, pass := unknown, ""
+	answer, pass, key := unknown, "", ""
 	authorization := r.Header.Values("Authorization")
 	if gateway, path, ok := envoygateway.ParseAskPath(r.RequestURI); ok {
-		answer, pass = v.ask(gateway, r.Host, path, authorization)
+		answer, pass, key = v.ask(gateway, r.Host, path, authorization)
 	} else if route, value, ok := envoygateway.ParseCheckPath(r.URL.Path); ok {
-		answer, pass = v.check(route, authorization), value
+		answer, key = v.check(route, authorization)
+		pass = value
 	}
 	switch answer {
 	case valid:
+		v.uses.Saw(key)
 		w.Header().Set(envoygateway.PassHeader, pass)
 		w.WriteHeader(http.StatusOK)
 	case refused:

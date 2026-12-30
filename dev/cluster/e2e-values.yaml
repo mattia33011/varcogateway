@@ -22,3 +22,6 @@ config:
               certificateSecret: e2e-tls
 oidcClientSecret:
   name: varco-oidc
+# So that the last use of the Keys is known.
+verifier:
+  enabled: true

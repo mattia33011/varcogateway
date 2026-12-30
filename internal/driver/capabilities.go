@@ -50,6 +50,9 @@ type Capabilities struct {
 	// whether they are valid; empty for one that checks them itself. Nothing is
 	// written that calls it before the call can be encrypted.
 	Service string
+	// LastUse tells whether the verifier of Varco learns which Key every request
+	// that is let in has: it then keeps the last day each was used.
+	LastUse bool
 	// Traffic names the metrics that tell the traffic of a route, nil when the
 	// implementation has none that Varco can read.
 	Traffic *TrafficMetrics

@@ -19,6 +19,7 @@ import { ChangeExpiry } from "@/consumers/change-expiry";
 import { Tag } from "@/components/tag";
 import { useEnvironments } from "@/environments/use-environments";
 import { ReplaceKey, type KeyPlace } from "@/consumers/replace-key";
+import { lastUse } from "@/consumers/last-use";
 import { RevokeKey } from "@/consumers/revoke-key";
 import { atMoment, onDay, timeLeft } from "@/hooks/dates";
 import type { Gate } from "@/session/permissions";
@@ -94,6 +95,7 @@ export function KeyRow({
   held?: string | undefined;
 }) {
   const gone = item.status === "revoking" || revoking;
+  const used = lastUse(item);
   const environments = useEnvironments();
   return (
     <li
@@ -117,6 +119,7 @@ export function KeyRow({
           Created {onDay(item.createdAt)}
           {item.createdBy && ` by ${item.createdBy}`}
         </span>
+        {used && <span className="text-muted-foreground">{used}</span>}
         <KeyEnd item={item} />
         {item.status === "revoking" && <RevokingNote />}
         {item.reason && item.status !== "active" && (

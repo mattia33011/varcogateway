@@ -86,7 +86,7 @@ jobs:
             run: TestChangingTheAddressOnAGateway|TestPoliciesOfOthersOnAgentgateway|TestAnOlderPolicyOfOthersWinsTheTie|TestTheProbeOnARouteWhoseBackendAnswers401|TestTheWindowOfAPolicyOfOthers|TestHTTPSOnAGateway|TestThePathTheBackendReceivesOnAGateway|TestCORSOnAGateway|TestRecordingOnAgentgateway
           - part: connections
             implementation: agentgateway
-            run: TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS|TestKeysExpireWithoutVarco
+            run: TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS|TestKeysExpireWithoutVarco|TestTheLastUseOfAKey
           - part: envoy-keys
             implementation: envoy-gateway
             run: TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestCORSOnAGateway
@@ -98,7 +98,7 @@ jobs:
             run: TestEnvoyGateway
           - part: envoy-connections
             implementation: envoy-gateway
-            run: TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS|TestKeysExpireWithoutVarco
+            run: TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS|TestKeysExpireWithoutVarco|TestTheLastUseOfAKey
           - part: envoy-encryption
             implementation: envoy-gateway
             run: TestTheKeysAreEncryptedOnEnvoyGateway|TestABadCertificateOnEnvoyGateway

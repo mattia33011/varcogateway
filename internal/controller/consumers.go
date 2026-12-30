@@ -48,11 +48,12 @@ func (r *reconciler) reconcileKey(ctx context.Context, request reconcile.Request
 	if err := r.setFinalizer(ctx, &key, KeyFinalizer, true); err != nil {
 		return reconcile.Result{}, err
 	}
-	state, reason, orphan, err := r.stateOfKey(ctx, &key)
+	since := key.Status.UseKnownSince
+	state, reason, orphan, err := r.stateOfKey(ctx, &key, &since)
 	if err != nil {
 		return reconcile.Result{}, err
 	}
-	if err := r.reportKey(ctx, &key, state, reason); err != nil {
+	if err := r.reportKey(ctx, &key, state, reason, since); err != nil {
 		return retryOnConflict(err)
 	}
 	if orphan {
@@ -82,8 +83,9 @@ func retryOnConflict(err error) (reconcile.Result, error) {
 // the Gateway does; waiting until every API that gives its Consumer an Access
 // has been given it; active after.
 //
-// The last result is true for a Key whose Consumer does not exist.
-func (r *reconciler) stateOfKey(ctx context.Context, key *v1alpha1.Key) (v1alpha1.KeyState, *v1alpha1.Reason, bool, error) {
+// It writes in since the day from which the use of the Key is known. The last
+// result is true for a Key whose Consumer does not exist.
+func (r *reconciler) stateOfKey(ctx context.Context, key *v1alpha1.Key, since *string) (v1alpha1.KeyState, *v1alpha1.Reason, bool, error) {
 	var consumer v1alpha1.Consumer
 	switch found, err := r.find(ctx, string(key.Spec.ConsumerName), &consumer); {
 	case err != nil:
@@ -131,6 +133,7 @@ func (r *reconciler) stateOfKey(ctx context.Context, key *v1alpha1.Key) (v1alpha
 		return v1alpha1.KeyStateError, because(v1alpha1.ReasonInvalidResource, "",
 			"The environment %s of this Key is not in the configuration of Varco: no API accepts it.", name), false, nil
 	}
+	*since = r.useKnownSince(key, apis)
 	for i := range apis {
 		// Those of another environment never have the Key.
 		if e := apis[i].Spec.Deployed; e != nil && !key.Opens(r.environmentOf(e.Address)) {
@@ -148,6 +151,27 @@ func (r *reconciler) stateOfKey(ctx context.Context, key *v1alpha1.Key) (v1alpha
 		}
 	}
 	return v1alpha1.KeyStateActive, nil, false, nil
+}
+
+// useKnownSince is the first day from which every Gateway that accepts a Key tells
+// its use, empty when one of them does not. The first day is that of the round
+// that finds it so.
+func (r *reconciler) useKnownSince(key *v1alpha1.Key, apis []v1alpha1.Api) string {
+	for i := range apis {
+		e := apis[i].Spec.Deployed
+		if e == nil || e.Address == nil || e.Address.Gateway == nil || e.Protection == v1alpha1.ProtectionPublic ||
+			!key.Opens(r.environmentOf(e.Address)) {
+			continue
+		}
+		g, ok := r.options.Gateways.Get(string(e.Address.Gateway.Namespace), e.Address.Gateway.Name)
+		if !ok || !g.Capabilities.LastUse {
+			return ""
+		}
+	}
+	if key.Status.UseKnownSince != "" {
+		return key.Status.UseKnownSince
+	}
+	return r.now().UTC().Format(time.DateOnly)
 }
 
 // settledWithout tells whether every API that may have accepted a Key that has
@@ -208,8 +232,10 @@ func (r *reconciler) accessing(ctx context.Context, consumer v1alpha1.ConsumerNa
 	}), nil
 }
 
-func (r *reconciler) reportKey(ctx context.Context, key *v1alpha1.Key, state v1alpha1.KeyState, reason *v1alpha1.Reason) error {
-	status := v1alpha1.KeyStatus{State: state, Reason: reason}
+// reportKey writes what was found, and leaves the last use to the verifier: a Key
+// that it wrote meanwhile is read again.
+func (r *reconciler) reportKey(ctx context.Context, key *v1alpha1.Key, state v1alpha1.KeyState, reason *v1alpha1.Reason, since string) error {
+	status := v1alpha1.KeyStatus{State: state, Reason: reason, LastUsedOn: key.Status.LastUsedOn, UseKnownSince: since}
 	if equality.Semantic.DeepEqual(key.Status, status) {
 		return nil
 	}
@@ -235,7 +261,7 @@ func (r *reconciler) revoke(ctx context.Context, key *v1alpha1.Key) (reconcile.R
 		gone = gone && effective
 	}
 	if !gone {
-		if err := r.reportKey(ctx, key, v1alpha1.KeyStateRevoking, nil); err != nil {
+		if err := r.reportKey(ctx, key, v1alpha1.KeyStateRevoking, nil, key.Status.UseKnownSince); err != nil {
 			return retryOnConflict(err)
 		}
 		return reconcile.Result{RequeueAfter: again}, nil

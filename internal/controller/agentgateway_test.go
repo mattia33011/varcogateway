@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -22,6 +23,7 @@ import (
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/config"
 	"github.com/mattia33011/varcogateway/internal/controller"
+	"github.com/mattia33011/varcogateway/internal/driver"
 	"github.com/mattia33011/varcogateway/internal/driver/agentgateway"
 )
 
@@ -33,14 +35,50 @@ var (
 // withAgentgateway makes the Gateway of the fixture one of the driver of
 // agentgateway.
 func withAgentgateway(f *fixture) *fixture {
-	f.options.Drivers[config.DriverAgentgateway] = agentgateway.New()
+	f.options.Drivers[config.DriverAgentgateway] = agentgateway.New(agentgateway.Options{})
 	f.gateways.list[0].Driver = config.DriverAgentgateway
-	f.gateways.list[0].Capabilities = agentgateway.New().Capabilities()
+	f.gateways.list[0].Capabilities = agentgateway.New(agentgateway.Options{}).Capabilities()
 	f.use(kube)
 	return f
 }
 
 func newAgentgatewayFixture(t *testing.T) *fixture { return withAgentgateway(newFixture(t)) }
+
+// The policy on the Service of the verifier is of the kind of those of a route, but
+// takes the place of none: what an API no longer has goes at once.
+func TestWhatIsRemovedDoesNotWaitForTheCommonPolicy(t *testing.T) {
+	f := newAgentgatewayFixture(t)
+	d := agentgateway.New(agentgateway.Options{Service: verifierName, Port: 9443})
+	f.options.Drivers[config.DriverAgentgateway] = d
+	f.gateways.list[0].Capabilities = d.Capabilities()
+	f.options.Handover = time.Hour
+	f.use(kube)
+	e := protectedExposure("/orders")
+	e.CORS = &v1alpha1.CORS{AllowedOrigins: []v1alpha1.CORSOrigin{"https://app.example.com"}}
+	f.api("orders", e)
+	f.mustReconcile("orders")
+	f.acceptListenerSet(string(e.Address.Host))
+	settle := func() *v1alpha1.Api {
+		for range 3 {
+			f.mustReconcile("orders")
+			f.acceptEveryPolicy()
+			if _, there := f.object(policyGVK, policyOf("orders")); there {
+				f.routeStatus("orders", controllerName, goodRoute)
+			}
+		}
+		return f.mustReconcile("orders")
+	}
+	expectState(t, settle(), v1alpha1.ApiStateReady, "")
+	f.mustObject(policyGVK, agentgateway.CORSName(f.route("orders").Name))
+	f.mustObject(policyGVK, agentgateway.PatienceName(driver.Gateway{Namespace: gatewayNamespace, Name: gatewayName}))
+	api := f.getAPI("orders")
+	api.Spec.Deployed = protectedExposure("/orders")
+	f.update(api)
+	expectState(t, settle(), v1alpha1.ApiStateReady, "")
+	if _, there := f.object(policyGVK, agentgateway.CORSName(f.route("orders").Name)); there {
+		t.Error("the answers to browsers are left")
+	}
+}
 
 func protectedExposure(prefix string) *v1alpha1.Exposure {
 	e := publicExposure(prefix)

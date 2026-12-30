@@ -554,8 +554,9 @@ func firstNonEmpty(values ...string) string {
 // another resource still cites is left for a later round. The other route of
 // the Api, if there is one, is not touched.
 //
-// common is what takes the place of a policy that a version before wrote for
-// this route alone, nil if nothing does. Such a policy stays until the common one
+// common is what the routes share, nil if this one was not closed. What of it
+// takes over a policy that a version before wrote for this route alone is told by
+// the driver (TakesOver). Such a policy stays until the common one
 // has been there for Handover, and it is told: the older one is in effect
 // meanwhile, and what checks the Keys may be updated after this process.
 func (r *reconciler) pruneGenerated(ctx context.Context, api *v1alpha1.Api, route string, keep, common []driver.Resource) (held bool, err error) {
@@ -565,7 +566,7 @@ func (r *reconciler) pruneGenerated(ctx context.Context, api *v1alpha1.Api, rout
 	}
 	young := func(kind schema.GroupVersionKind) bool {
 		return slices.ContainsFunc(common, func(res driver.Resource) bool {
-			return res.Object.GroupVersionKind() == kind && slices.ContainsFunc(existing, func(o *unstructured.Unstructured) bool {
+			return res.TakesOver && res.Object.GroupVersionKind() == kind && slices.ContainsFunc(existing, func(o *unstructured.Unstructured) bool {
 				return o.GroupVersionKind() == kind && o.GetName() == res.Object.GetName() &&
 					time.Since(o.GetCreationTimestamp().Time) < r.options.Handover
 			})

@@ -34,6 +34,10 @@
 // while Varco is stopped. Until then the answer to it is 403 and not 401. It adds
 // a condition and never lets in what the authentication refuses.
 //
+// With the verifier of Varco, which is optional here, a Protected API also tells it
+// the name of the Key of each request, so that the last day it was used is known.
+// Nothing depends on the answer.
+//
 // An API to a host outside the cluster also gets an AgentgatewayBackend with a
 // static host and port, which the route reaches by reference. It holds no
 // credentials; TLS is the policy tls of the backend.
@@ -44,8 +48,11 @@
 package agentgateway
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -86,10 +93,20 @@ var BackendGVK = schema.GroupVersionKind{Group: Group, Version: "v1alpha1", Kind
 // ConfigMapGVK is the kind of the ConfigMaps that hold the Keys.
 var ConfigMapGVK = keysmap.GVK
 
-type agentgateway struct{}
+// Options is what the driver needs to know of Varco.
+type Options struct {
+	// Service and Port are those of the verifier, which is optional: without it
+	// nobody knows when a Key was last used, and nothing else changes.
+	Service string
+	Port    int32
+}
+
+type agentgateway struct{ verifier Options }
 
 // New returns the driver.
-func New() driver.Driver { return agentgateway{} }
+func New(o Options) driver.Driver { return agentgateway{verifier: o} }
+
+func (a agentgateway) usesVerifier() bool { return a.verifier.Service != "" && a.verifier.Port > 0 }
 
 // RefusalBody is what agentgateway 1.8.1 answers, with 401 and a plain text
 // content type, to a request without a Key, with a wrong one and to a policy
@@ -101,7 +118,7 @@ const RefusalBody = "authentication failed"
 // content type, to a request that the rate limit refuses.
 const ThrottleBody = "rate limit exceeded"
 
-func (agentgateway) Capabilities() driver.Capabilities {
+func (a agentgateway) Capabilities() driver.Capabilities {
 	return driver.Capabilities{
 		ProtectedAPIs: true, ExternalBackends: true, RefusalBody: RefusalBody, ThrottleBody: ThrottleBody,
 		// A local limit: one counter per proxy replica, never shared.
@@ -110,6 +127,7 @@ func (agentgateway) Capabilities() driver.Capabilities {
 		Traffic:             traffic(),
 		CORS:                true,
 		Recording:           true,
+		LastUse:             a.usesVerifier(),
 	}
 }
 
@@ -138,6 +156,16 @@ func LimitName(route string) string { return route + "-limit" }
 // CORSName is the name of the policy with the answers to browsers of a route.
 func CORSName(route string) string { return route + "-cors" }
 
+// UseName is the name of the policy that tells the verifier which Key was used.
+func UseName(route string) string { return route + "-use" }
+
+// PatienceName is the name of the policy with how long a Gateway waits for the
+// verifier.
+func PatienceName(g driver.Gateway) string {
+	digest := sha256.Sum256([]byte(g.Namespace + "/" + g.Name))
+	return "varco-" + hex.EncodeToString(digest[:])[:16] + "-verifier"
+}
+
 // ExpiryName is the name of the policy that refuses the expired Keys of a route.
 func ExpiryName(route string) string { return route + "-expiry" }
 
@@ -162,7 +190,7 @@ func (agentgateway) Reservation(host driver.Host) ([]driver.Resource, error) {
 	return []driver.Resource{{Object: policy}}, nil
 }
 
-func (agentgateway) Generate(api driver.API) (driver.Output, error) {
+func (a agentgateway) Generate(api driver.API) (driver.Output, error) {
 	if api.Route == "" {
 		return driver.Output{}, fmt.Errorf("API %s has no route", api.Name)
 	}
@@ -175,7 +203,7 @@ func (agentgateway) Generate(api driver.API) (driver.Output, error) {
 	if err != nil {
 		return driver.Output{}, err
 	}
-	out, err := protect(api, namespace, name, append(limit, corsPolicies(api)...))
+	out, err := a.protect(api, namespace, name, append(limit, corsPolicies(api)...))
 	out.Resources = append(backend, out.Resources...)
 	out.BackendRef = ref
 	return out, err
@@ -214,7 +242,7 @@ func externalBackend(api driver.API) ([]driver.Resource, *gatewayv1.BackendObjec
 }
 
 // protect returns the policies of a route: what lets requests in, and the others.
-func protect(api driver.API, namespace, name string, others []driver.Resource) (driver.Output, error) {
+func (a agentgateway) protect(api driver.API, namespace, name string, others []driver.Resource) (driver.Output, error) {
 
 	// Anything but an explicit choice to be public is protected.
 	if api.Protection == v1alpha1.ProtectionPublic {
@@ -223,6 +251,9 @@ func protect(api driver.API, namespace, name string, others []driver.Resource) (
 		return driver.Output{Resources: append(
 			[]driver.Resource{{Object: policy(namespace, name, "HTTPRoute", api.Route, "Permissive", NoKeys)}}, others...,
 		)}, nil
+	}
+	if a.usesVerifier() {
+		others = append(others, driver.Resource{Object: a.tellUse(namespace, api.Route)})
 	}
 	keys := keysmap.Build(namespace, api.Route, api.Keys, nil)
 	return driver.Output{Resources: append([]driver.Resource{
@@ -239,6 +270,52 @@ func protect(api driver.API, namespace, name string, others []driver.Resource) (
 // all are, and for one whose expiry is after the start of the request. An error,
 // such as an expiry that cannot be read, counts as false: with Require it refuses.
 const notExpired = "!has(apiKey." + keysmap.ExpiryField + ") || timestamp(request.startTime) < timestamp(apiKey." + keysmap.ExpiryField + ")"
+
+const (
+	// KeyHeader is where the verifier is told the name of the Key.
+	KeyHeader = "x-varco-key"
+
+	usePath = "/used/"
+	// patience is how long a request waits for a verifier that does not answer. Then
+	// it goes on, and the use is not known.
+	patience = "250ms"
+	// tellAgain is how long a proxy does not tell the use of the same Key again:
+	// only the day matters.
+	tellAgain = "10m"
+)
+
+// UsePath is where the verifier is told the use of a Key of a route.
+func UsePath(route string) string { return usePath + route }
+
+// ParseUsePath is the route of a UsePath.
+func ParseUsePath(path string) (string, bool) {
+	route, ok := strings.CutPrefix(path, usePath)
+	return route, ok && route != "" && !strings.Contains(route, "/")
+}
+
+// tellUse returns the policy that tells the verifier the name of the Key of a
+// request that was let in: agentgateway checks the Key before, and takes it away
+// from the request. It asks for no permission: with the verifier gone, or with
+// any error, the request goes on.
+func (a agentgateway) tellUse(namespace, route string) *unstructured.Unstructured {
+	name := "apiKey." + keysmap.NameField
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": PolicyGVK.GroupVersion().String(), "kind": PolicyKind,
+		"metadata": map[string]any{"name": UseName(route), "namespace": namespace},
+		"spec": map[string]any{
+			"targetRefs": []any{map[string]any{"group": gatewayAPI, "kind": routeKind, "name": route}},
+			"traffic": map[string]any{"extAuth": map[string]any{
+				"backendRef":  map[string]any{"group": "", "kind": "Service", "name": a.verifier.Service, "port": int64(a.verifier.Port)},
+				"failureMode": "FailOpen",
+				"http": map[string]any{
+					"path":              strconv.Quote(UsePath(route)),
+					"addRequestHeaders": map[string]any{KeyHeader: name},
+				},
+				"cache": map[string]any{"key": []any{name}, "ttl": tellAgain},
+			}},
+		},
+	}}
+}
 
 // expiryPolicy returns the policy that refuses the expired Keys of a route.
 func expiryPolicy(namespace, route string) *unstructured.Unstructured {
@@ -356,8 +433,21 @@ func policy(namespace, name, targetKind, target, mode, selector string) *unstruc
 	}}
 }
 
-// Common is nothing: each route has a policy of its own.
-func (agentgateway) Common(driver.Host) ([]driver.Resource, error) { return nil, nil }
+// Common is how long the Gateway waits for the verifier, if there is one. Each
+// route has a policy of its own for the rest.
+func (a agentgateway) Common(host driver.Host) ([]driver.Resource, error) {
+	if !a.usesVerifier() {
+		return nil, nil
+	}
+	return []driver.Resource{{Object: &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": PolicyGVK.GroupVersion().String(), "kind": PolicyKind,
+		"metadata": map[string]any{"name": PatienceName(host.Gateway), "namespace": host.Namespace},
+		"spec": map[string]any{
+			"targetRefs": []any{map[string]any{"group": "", "kind": "Service", "name": a.verifier.Service}},
+			"backend":    map[string]any{"http": map[string]any{"requestTimeout": patience}},
+		},
+	}}}}, nil
+}
 
 // Enforced tells whether the route has the policy of a Protected API in effect:
 // exactly as Varco writes it, in Strict mode and accepted as it is now, and no

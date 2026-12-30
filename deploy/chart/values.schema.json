@@ -228,6 +228,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "enabled": {"type": "boolean"},
         "replicas": {"type": "integer", "minimum": 1},
         "tlsPort": {"type": "integer", "minimum": 1024, "maximum": 65535},
         "port": {"type": "integer", "minimum": 1024, "maximum": 65535},

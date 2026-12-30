@@ -1328,6 +1328,17 @@ export interface components {
             expiringSoon?: boolean;
             replacedBy?: components["schemas"]["KeyReplacement"];
             environment?: components["schemas"]["KeyEnvironment"];
+            /**
+             * @description The last day, in UTC, on which a Gateway let a request with the key in.
+             *     Absent when none was seen.
+             */
+            lastUsedOn?: string;
+            /**
+             * @description The day, in UTC, from which every Gateway that accepts the key tells
+             *     its use. Absent when one does not: the key may then be in use whatever
+             *     `lastUsedOn` says.
+             */
+            useKnownSince?: string;
         };
         /**
          * @description The name of an environment of the configuration.
@@ -1459,6 +1470,17 @@ export interface components {
             expiringSoon?: boolean;
             replacedBy?: components["schemas"]["KeyReplacement"];
             environment?: components["schemas"]["KeyEnvironment"];
+            /**
+             * @description The last day, in UTC, on which a Gateway let a request with the key in.
+             *     Absent when none was seen.
+             */
+            lastUsedOn?: string;
+            /**
+             * @description The day, in UTC, from which every Gateway that accepts the key tells
+             *     its use. Absent when one does not: the key may then be in use whatever
+             *     `lastUsedOn` says.
+             */
+            useKnownSince?: string;
         };
         /**
          * @description As the controller confirmed it, so an approval, a rejection or a

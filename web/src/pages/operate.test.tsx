@@ -532,6 +532,12 @@ describe("the life of a Key", () => {
     expect(
       (await row("vk_Ab12")).getByText(/^Expires on .*, in [45] days$/),
     ).toBeVisible();
+    expect(
+      (await row("vk_Ab12")).getByText("Last used on Dec 28, 2026"),
+    ).toBeVisible();
+    expect(
+      (await keys()).getByText("No use seen since Dec 1, 2026"),
+    ).toBeVisible();
     const replaced = await row("vk_Cd34");
     expect(replaced.getByText(/^Replaced by/)).toHaveTextContent(
       /vk_Ef56… on .*, still works/,

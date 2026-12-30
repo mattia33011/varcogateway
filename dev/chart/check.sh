@@ -95,15 +95,16 @@ grep -q '^      - varco-recording-apim-public$' "$OUT/recording.yaml" || fail "r
 
 echo "== the verifier"
 for r in minimal storage full recording environments; do
-  ! grep -q 'verifier' <(grep -v '^ *#' "$OUT/$r.yaml") || fail "$r: a verifier that nobody asked for"
+  ! grep -v '^ *#' "$OUT/$r.yaml" | sed '/kind: CustomResourceDefinition/,/^---$/d' | grep -q 'verifier' || fail "$r: a verifier that nobody asked for"
 done
 v=$OUT/envoy-gateway.yaml
 render -f "$CI/envoy-gateway.yaml" --show-only templates/verifier.yaml >"$OUT/verifier.txt"
 [[ $(grep -c '^kind: ' "$OUT/verifier.txt") -eq 6 ]] || fail "envoy-gateway: not the six resources of the verifier"
 grep -q '^      service: varco-verifier$' "$v" && grep -q '^      port: 9443$' "$v" || fail "envoy-gateway: Varco does not know the verifier"
 grep -q '^  replicas: 2$' "$OUT/verifier.txt" && grep -q 'maxUnavailable: 0' "$OUT/verifier.txt" || fail "envoy-gateway: the verifier can be without replicas"
-[[ $(grep -Ec 'verbs: \[get, list, watch\]' "$OUT/verifier.txt") -eq 2 && $(grep -c 'verbs:' "$OUT/verifier.txt") -eq 2 ]] &&
-  grep -q 'resourceNames: \["varco-verifier-tls"\]' "$OUT/verifier.txt" || fail "envoy-gateway: the verifier may do more than read"
+[[ $(grep -Ec 'verbs: \[get, list, watch\]' "$OUT/verifier.txt") -eq 2 && $(grep -c 'verbs:' "$OUT/verifier.txt") -eq 3 ]] &&
+  grep -q 'resourceNames: \["varco-verifier-tls"\]' "$OUT/verifier.txt" &&
+  [[ $(grep -A1 'resources: \[keys/status\]' "$OUT/verifier.txt" | grep -c 'verbs: \[patch\]') -eq 1 ]] || fail "envoy-gateway: the verifier may do more than read, and write the status of the Keys"
 grep -q 'readOnlyRootFilesystem: true' "$OUT/verifier.txt" || fail "envoy-gateway: the verifier can write its file system"
 # The certificate of the verifier: Varco fills two Secrets that are empty, by name,
 # or reads the one that is given, and makes none.
@@ -118,6 +119,10 @@ render -f "$CI/envoy-gateway.yaml" --set verifier.certificateSecret=theirs >"$OU
 for r in minimal storage full recording environments; do
   ! grep -Eq 'resources: \[(secrets|backendtlspolicies)\]' "$OUT/$r.yaml" || fail "$r: permissions that only the verifier needs"
 done
+# With agentgateway it is there only if it is asked for, and then whole.
+render -f "$CI/minimal.yaml" --set verifier.enabled=true >"$OUT/asked.txt"
+grep -q '^  name: varco-verifier$' "$OUT/asked.txt" && grep -q '^      service: varco-verifier$' "$OUT/asked.txt" &&
+  grep -q 'resources: \[backendtlspolicies\]' "$OUT/asked.txt" || fail "a verifier that was asked for: not there"
 # The Service of the panel must not send anybody to the verifier.
 grep -q 'app.kubernetes.io/name: varco$' <(render -f "$CI/envoy-gateway.yaml" --show-only templates/service.yaml) &&
   ! grep -q 'app.kubernetes.io/name: varco$' "$OUT/verifier.txt" || fail "envoy-gateway: the Service of the panel selects the verifier"

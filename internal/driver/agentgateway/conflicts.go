@@ -126,7 +126,7 @@ func (agentgateway) Conflicts(api driver.API, existing []*unstructured.Unstructu
 func ownedByVarco(host driver.Host, route string, o *unstructured.Unstructured) bool {
 	return o.GetNamespace() == host.Namespace &&
 		(o.GetName() == PolicyName(route) || o.GetName() == LimitName(route) || o.GetName() == CORSName(route) ||
-			o.GetName() == ExpiryName(route) ||
+			o.GetName() == ExpiryName(route) || o.GetName() == UseName(route) ||
 			host.ListenerSet != "" && o.GetName() == ReservationName(host.ListenerSet))
 }
 

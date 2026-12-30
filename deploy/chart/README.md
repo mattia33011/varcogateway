@@ -111,7 +111,8 @@ APIs that a Developer sees is kept for `config.permissions.listCacheSeconds`.
 | `recording.enabled` | `false` | Lets who may change an API record its calls. See [Recording of calls](#recording-of-calls). |
 | `recording.port` | `4318` | The port, and that of the Service `<name>-recording`. Not the port of the panel or of the metrics. |
 | `recording.clusterDomain` | `cluster.local` | Only for a cluster with another domain. |
-| `verifier.replicas` | `2` | Replicas of the [verifier](#verifier), which is there only with the driver `envoy-gateway`. |
+| `verifier.enabled` | `false` | Installs the [verifier](#verifier) with agentgateway too, to know the last day each Key was used. With the driver `envoy-gateway` it is always there. |
+| `verifier.replicas` | `2` | Its replicas. |
 | `verifier.tlsPort` | `9443` | The port the Gateways ask on, over TLS, and that of the Service `<name>-verifier`. |
 | `verifier.port` | `9090` | The port of its health checks. It also answers the policies made by `0.6.0-rc.1`, until they are replaced. |
 | `verifier.certificateSecret` | none | A Secret of yours with [its certificate](#the-certificate-of-the-verifier). Empty, Varco makes one and renews it. |
@@ -208,9 +209,14 @@ key is valid.
   never goes below them, and a PodDisruptionBudget. Public APIs do not use it.
 - It is apart from the panel: an upgrade or a stop of the panel does not touch the APIs.
 - Its ServiceAccount can only read the ConfigMaps of the release namespace, where the hashes are, and the Secret with its
-  certificate. It logs no request.
+  certificate, and write the status of the keys (`keys/status`: patch), which opens nothing. It logs no request.
 - Envoy sends it the keys over TLS, always. If you have NetworkPolicies, let the pods of the proxies reach
   `verifier.tlsPort`, and nothing else.
+
+**With agentgateway it is optional.** agentgateway checks the keys by itself. With `verifier.enabled: true` it also tells the
+verifier the name of the key of a request, never its value, and the panel shows the last day each key was used
+([what it says](../../docs/limits.md#keys)). The APIs do not depend on it: with no pod ready, or one that does not answer
+within 250 ms, a request goes on.
 
 ### The certificate of the verifier
 
@@ -221,7 +227,7 @@ With nothing to set, Varco makes an authority (Secret `<name>-authority`, 10 yea
 `<name>-verifier-tls`, 90 days, renewed after 30), and tells the Gateways to trust that authority with the `ConfigMap`
 `<name>-verifier-ca` and the `BackendTLSPolicy` `<name>-verifier`.
 
-- **A certificate that is expired or not valid closes the protected APIs**, and never opens them. With the one of Varco that
+- On Envoy Gateway, **a certificate that is expired or not valid closes the protected APIs**, and never opens them. With the one of Varco that
   takes 60 days with Varco off.
 - **Do not delete the `BackendTLSPolicy`.** Without it Envoy speaks HTTP. Varco makes it again at once, and the panel
   says for 7 days that keys may have travelled in clear.

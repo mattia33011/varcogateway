@@ -149,20 +149,19 @@ KUBECONFIG
   export VARCO_E2E_VARCO_KUBECONFIG=$VARCO_KUBECONFIG
 fi
 
-# The verifier runs in the cluster, from the chart, on an image with this code.
-if [[ $IMPLEMENTATION == envoy-gateway ]]; then
-  arch=$(docker version -f '{{.Server.Arch}}')
-  (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o "$WORK/image/varco" ./cmd/varco)
-  printf 'FROM scratch\nCOPY varco /varco\nUSER 65532:65532\nENTRYPOINT ["/varco"]\n' >"$WORK/image/Dockerfile"
-  # A tag of its own for each build, so that a cluster that stays takes the new one.
-  tag=e2e-$(date +%s)
-  docker build -q -t "varco:$tag" "$WORK/image"
-  k3d image import "varco:$tag" -c "$CLUSTER"
-  docker image rm "varco:$tag" >/dev/null
-  helm template varco "$ROOT/deploy/chart" -n apim -f "$VALUES" --set image.repository=varco --set image.tag="$tag" \
-    --show-only templates/verifier.yaml --show-only templates/certificates.yaml | kubectl apply -n apim -f -
-  # It is ready once Varco, which the test starts, has made its certificate.
-fi
+# The verifier runs in the cluster, from the chart, on an image with this code: both
+# implementations have it, though agentgateway does not need it.
+arch=$(docker version -f '{{.Server.Arch}}')
+(cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o "$WORK/image/varco" ./cmd/varco)
+printf 'FROM scratch\nCOPY varco /varco\nUSER 65532:65532\nENTRYPOINT ["/varco"]\n' >"$WORK/image/Dockerfile"
+# A tag of its own for each build, so that a cluster that stays takes the new one.
+tag=e2e-$(date +%s)
+docker build -q -t "varco:$tag" "$WORK/image"
+k3d image import "varco:$tag" -c "$CLUSTER"
+docker image rm "varco:$tag" >/dev/null
+helm template varco "$ROOT/deploy/chart" -n apim -f "$VALUES" --set image.repository=varco --set image.tag="$tag" \
+  --show-only templates/verifier.yaml --show-only templates/certificates.yaml | kubectl apply -n apim -f -
+# It is ready once Varco, which the test starts, has made its certificate.
 
 # Where the pods reach Varco, which runs on this machine: the Gateway sends the
 # recorded calls there. On Linux it is the bridge of the cluster, elsewhere the
@@ -179,7 +178,7 @@ export VARCO_E2E_HOST=$E2E_HOST
 export VARCO_E2E_KUBECONFIG=$KUBECONFIG_FILE VARCO_E2E_GATEWAY_PORT=$port VARCO_E2E_LOG_DIR=$LOGS
 export VARCO_E2E_DRIVER=$IMPLEMENTATION
 # The scenarios of both, and those of each.
-tests='TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestHTTPSOnAGateway|TestExternalBackendsOnAGateway|TestChangingTheAddressOnAGateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAGateway|TestThePathTheBackendReceivesOnAGateway|TestCORSOnAGateway|TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS|TestKeysExpireWithoutVarco'
+tests='TestProtectedAPIsOnAGateway|TestRateLimitOnAGateway|TestHTTPSOnAGateway|TestExternalBackendsOnAGateway|TestChangingTheAddressOnAGateway|TestAValidKeyIsNeverRefusedWhileTheAddressChanges|TestAccessRequestsOnAGateway|TestThePathTheBackendReceivesOnAGateway|TestCORSOnAGateway|TestAddressesOneInsideTheOtherOnAGateway|TestOpenWebSocketsOnAGateway|TestOpenWebSocketsOverHTTPS|TestKeysExpireWithoutVarco|TestTheLastUseOfAKey'
 if [[ $IMPLEMENTATION == envoy-gateway ]]; then
   tests+='|TestEnvoyGateway.*|TestTheKeysAreEncryptedOnEnvoyGateway|TestABadCertificateOnEnvoyGateway'
 else

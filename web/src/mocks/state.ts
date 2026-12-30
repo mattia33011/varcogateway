@@ -361,13 +361,23 @@ function addWarnings(state: MockState) {
     name: "partner-acme",
     deleting: false,
     keys: [
-      at("Ab12", -85, { expiresAt: from(5), expiringSoon: true }),
+      at("Ab12", -85, {
+        expiresAt: from(5),
+        expiringSoon: true,
+        lastUsedOn: "2026-12-28",
+        useKnownSince: "2026-12-01",
+      }),
       at("Cd34", -40, {
         note: "Integration key",
+        lastUsedOn: "2026-12-20",
         expiresAt: from(50),
         replacedBy: { id: "Ef56", prefix: "vk_Ef56", createdAt: from(-1) },
       }),
-      at("Ef56", -1, { note: "Integration key", expiresAt: from(89) }),
+      at("Ef56", -1, {
+        note: "Integration key",
+        expiresAt: from(89),
+        useKnownSince: "2026-12-01",
+      }),
       at("Gh78", -120, { status: "expired", expiresAt: from(-30) }),
     ],
     apis: [{ apiName: "orders", status: "active" }],

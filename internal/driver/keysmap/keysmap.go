@@ -32,6 +32,9 @@ const (
 	hashPrefix = "sha256:"
 
 	consumerField = "consumer"
+	// NameField is the metadata with the name of the Key: what checks it is not told
+	// that of the entry.
+	NameField = "name"
 	// ExpiryField is the metadata with the moment a Key expires, in RFC 3339. A
 	// Key that never does has none.
 	ExpiryField = "expiresAt"
@@ -95,7 +98,7 @@ func Build(namespace, route string, keys []driver.Key, place *Place) *unstructur
 		}
 		seen[key.Hash] = true
 		// The name of an entry is free, and a Key has a unique name.
-		metadata := map[string]string{consumerField: key.Consumer}
+		metadata := map[string]string{consumerField: key.Consumer, NameField: key.Name}
 		if key.ExpiresAt != nil {
 			metadata[ExpiryField] = key.ExpiresAt.UTC().Format(time.RFC3339)
 		}
@@ -126,13 +129,20 @@ type Expiry struct{ at time.Time }
 // Passed tells whether the Key is no longer valid.
 func (e Expiry) Passed(now time.Time) bool { return !e.at.IsZero() && !now.Before(e.at) }
 
-// Hashes reads the hashes of the entries of a ConfigMap, each with its expiry. An
+// Held is what is known of a Key by its hash.
+type Held struct {
+	// Name is that of the Key resource.
+	Name string
+	Expiry
+}
+
+// Hashes reads the hashes of the entries of a ConfigMap, each with its Key. An
 // entry that is not one of Varco is left out, and so is one with an expiry that
 // cannot be read: it lets nobody in. Of two with the same hash, which Varco never
 // writes, the first to expire counts.
-func Hashes(data map[string]string) map[string]Expiry {
-	hashes := make(map[string]Expiry, len(data))
-	for _, value := range data {
+func Hashes(data map[string]string) map[string]Held {
+	hashes := make(map[string]Held, len(data))
+	for name, value := range data {
 		var e entry
 		if json.Unmarshal([]byte(value), &e) != nil || !ValidHash(e.KeyHash) {
 			continue
@@ -148,7 +158,7 @@ func Hashes(data map[string]string) map[string]Expiry {
 		if known, twice := hashes[e.KeyHash]; twice && !known.at.IsZero() && (end.at.IsZero() || known.at.Before(end.at)) {
 			continue
 		}
-		hashes[e.KeyHash] = end
+		hashes[e.KeyHash] = Held{Name: name, Expiry: end}
 	}
 	return hashes
 }

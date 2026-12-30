@@ -74,6 +74,19 @@ type KeyStatus struct {
 	State KeyState `json:"state,omitempty"`
 	// +optional
 	Reason *Reason `json:"reason,omitempty"`
+	// LastUsedOn is the last day, in UTC, on which a Gateway let a request with the
+	// key in: the day alone, and no history. The verifier writes it.
+	//
+	// +kubebuilder:validation:Pattern=`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`
+	// +optional
+	LastUsedOn string `json:"lastUsedOn,omitempty"`
+	// UseKnownSince is the day, in UTC, from which every Gateway that accepts the
+	// key tells its use. Absent when one of them does not: the key may then be in
+	// use whatever lastUsedOn says.
+	//
+	// +kubebuilder:validation:Pattern=`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`
+	// +optional
+	UseKnownSince string `json:"useKnownSince,omitempty"`
 }
 
 // Key is a credential of a Consumer. It can be revoked, by deleting it, and its

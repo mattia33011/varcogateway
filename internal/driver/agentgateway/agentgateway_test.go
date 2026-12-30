@@ -24,13 +24,18 @@ func routeNamed(name string) *gatewayv1.HTTPRoute {
 	return &gatewayv1.HTTPRoute{ObjectMeta: metav1.ObjectMeta{Name: name}}
 }
 
-func TestContract(t *testing.T) { drivertest.Run(t, agentgateway.New(), rivals()...) }
+func TestContract(t *testing.T) {
+	drivertest.Run(t, agentgateway.New(agentgateway.Options{}), rivals()...)
+	t.Run("with the verifier", func(t *testing.T) {
+		drivertest.Run(t, agentgateway.New(agentgateway.Options{Service: "varco-verifier", Port: 9443}), rivals()...)
+	})
+}
 
 func host() driver.Host { return drivertest.Host() }
 
 func generate(t *testing.T, protection v1alpha1.Protection, keys []driver.Key) driver.Output {
 	t.Helper()
-	out, err := agentgateway.New().Generate(driver.API{
+	out, err := agentgateway.New(agentgateway.Options{}).Generate(driver.API{
 		Host: host(), Name: "orders", Route: "varco-orders", Protection: protection, Keys: keys,
 	})
 	if err != nil {
@@ -49,7 +54,7 @@ func field(t *testing.T, o *unstructured.Unstructured, path ...string) string {
 }
 
 func TestCapabilities(t *testing.T) {
-	c := agentgateway.New().Capabilities()
+	c := agentgateway.New(agentgateway.Options{}).Capabilities()
 	if !c.CORS || !c.ProtectedAPIs || !c.ExternalBackends || !c.RateLimitPerReplica ||
 		!slices.Equal(c.RateLimitUnits, []v1alpha1.RateLimitUnit{v1alpha1.RateLimitPerSecond, v1alpha1.RateLimitPerMinute}) {
 		t.Errorf("capabilities = %+v", c)
@@ -59,7 +64,7 @@ func TestCapabilities(t *testing.T) {
 // Whatever reaches the host without a policy of its own is refused: a policy
 // that accepts no Key, on the ListenerSet.
 func TestReservationAcceptsNoKey(t *testing.T) {
-	reservation, err := agentgateway.New().Reservation(host())
+	reservation, err := agentgateway.New(agentgateway.Options{}).Reservation(host())
 	if err != nil || len(reservation) != 1 {
 		t.Fatalf("reservation = %v, %v", reservation, err)
 	}
@@ -210,9 +215,53 @@ func TestExpiredKeysAreRefusedByAPolicyOfTheirOwn(t *testing.T) {
 	}
 }
 
+// The verifier is told the name of the Key, and nothing depends on it.
+func TestTheUseOfAKeyIsTold(t *testing.T) {
+	d := agentgateway.New(agentgateway.Options{Service: "varco-verifier", Port: 9443})
+	if !d.Capabilities().LastUse || d.Capabilities().Service != "" || agentgateway.New(agentgateway.Options{}).Capabilities().LastUse {
+		t.Errorf("capabilities = %+v", d.Capabilities())
+	}
+	api := driver.API{Host: host(), Name: "orders", Route: "varco-orders", Protection: v1alpha1.ProtectionProtected}
+	with, err := d.Generate(api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	without := generate(t, v1alpha1.ProtectionProtected, nil)
+	if len(with.Resources) != len(without.Resources)+1 {
+		t.Fatalf("output = %+v", with)
+	}
+	o := with.Resources[len(with.Resources)-1].Object
+	traffic, _, _ := unstructured.NestedMap(o.Object, "spec", "traffic")
+	if o.GetName() != "varco-orders-use" || len(traffic) != 1 || field(t, o, "spec", "traffic", "extAuth", "failureMode") != "FailOpen" ||
+		field(t, o, "spec", "traffic", "extAuth", "http", "path") != `"/used/varco-orders"` {
+		t.Errorf("policy = %+v", o)
+	}
+	told, _, _ := unstructured.NestedStringMap(o.Object, "spec", "traffic", "extAuth", "http", "addRequestHeaders")
+	if len(told) != 1 || told[agentgateway.KeyHeader] != "apiKey.name" {
+		t.Errorf("told = %v", told)
+	}
+	api.Protection = v1alpha1.ProtectionPublic
+	if public, err := d.Generate(api); err != nil || len(public.Resources) != 1 {
+		t.Errorf("a Public API tells a use: %+v, %v", public, err)
+	}
+}
+
+// A route cannot wait for the policy on the Service of the verifier: agentgateway
+// attaches it only once a route reaches the Service.
+func TestNoRouteWaitsForThePatience(t *testing.T) {
+	d := agentgateway.New(agentgateway.Options{Service: "varco-verifier", Port: 9443})
+	common, err := d.Common(host())
+	if err != nil || len(common) != 1 {
+		t.Fatalf("common = %+v, %v", common, err)
+	}
+	if got := d.Status(host(), common[0].Object); got.Phase != driver.PhaseAccepted {
+		t.Errorf("status = %+v", got)
+	}
+}
+
 func TestRoutesDoNotShareKeys(t *testing.T) {
 	a := generate(t, v1alpha1.ProtectionProtected, nil).Resources[0].Object.GetLabels()[agentgateway.KeysLabel]
-	other, err := agentgateway.New().Generate(driver.API{
+	other, err := agentgateway.New(agentgateway.Options{}).Generate(driver.API{
 		Host: host(), Name: "x", Route: "varco-orders-2", Protection: v1alpha1.ProtectionProtected,
 	})
 	if err != nil {
@@ -238,7 +287,7 @@ func TestRefusesWhatItDoesNotOffer(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a := driver.API{Host: host(), Name: "orders", Route: "varco-orders", Protection: v1alpha1.ProtectionProtected}
 			change(&a)
-			if _, err := agentgateway.New().Generate(a); err == nil {
+			if _, err := agentgateway.New(agentgateway.Options{}).Generate(a); err == nil {
 				t.Error("generated")
 			}
 		})
@@ -257,7 +306,7 @@ func policyWith(generation int64, ancestors ...any) *unstructured.Unstructured {
 }
 
 func generate1() driver.Resource {
-	out, _ := agentgateway.New().Generate(driver.API{
+	out, _ := agentgateway.New(agentgateway.Options{}).Generate(driver.API{
 		Host: host(), Name: "orders", Route: "varco-orders", Protection: v1alpha1.ProtectionProtected,
 	})
 	return out.Resources[1]
@@ -323,7 +372,7 @@ func TestStatus(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := agentgateway.New().Status(host(), test.policy).Phase; got != test.want {
+			if got := agentgateway.New(agentgateway.Options{}).Status(host(), test.policy).Phase; got != test.want {
 				t.Errorf("phase = %s, want %s", got, test.want)
 			}
 		})
@@ -332,7 +381,7 @@ func TestStatus(t *testing.T) {
 
 func TestEnforced(t *testing.T) {
 	good := ancestor(ours, "public", cond("Accepted", "True", "Valid", 1), cond("Attached", "True", "Attached", 1))
-	d := agentgateway.New()
+	d := agentgateway.New(agentgateway.Options{})
 	enforced := func(o *unstructured.Unstructured) bool {
 		return d.Enforced(host(), routeNamed("varco-orders"), []*unstructured.Unstructured{o})
 	}
@@ -367,7 +416,7 @@ func TestEnforced(t *testing.T) {
 // Keys of its own: the policy of one never targets, selects the Keys of or is
 // reported as a conflict for the other.
 func TestTwoVersionsOfAnAPIBesideEachOther(t *testing.T) {
-	d := agentgateway.New()
+	d := agentgateway.New(agentgateway.Options{})
 	keys := []driver.Key{{Name: "k", Consumer: "shop", Hash: "sha256:" + strings.Repeat("a", 64)}}
 	api := func(route string, protection v1alpha1.Protection) driver.API {
 		return driver.API{Host: host(), Name: "orders", Route: route, Protection: protection, Keys: keys}
@@ -413,12 +462,12 @@ func TestRateLimitIsAPolicyOfItsOwn(t *testing.T) {
 					Host: host(), Name: "orders", Route: "varco-orders", Protection: protection,
 					Keys: drivertest.Keys(), RateLimit: &v1alpha1.RateLimit{Requests: 30, Unit: unit},
 				}
-				limited, err := agentgateway.New().Generate(a)
+				limited, err := agentgateway.New(agentgateway.Options{}).Generate(a)
 				if err != nil {
 					t.Fatal(err)
 				}
 				a.RateLimit = nil
-				plain, err := agentgateway.New().Generate(a)
+				plain, err := agentgateway.New(agentgateway.Options{}).Generate(a)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -491,12 +540,12 @@ func TestCORSIsAPolicyOfItsOwn(t *testing.T) {
 			a := driver.API{
 				Host: host(), Name: "orders", Route: "varco-orders", Protection: tt.protection, Keys: drivertest.Keys(),
 			}
-			plain, err := agentgateway.New().Generate(a)
+			plain, err := agentgateway.New(agentgateway.Options{}).Generate(a)
 			if err != nil {
 				t.Fatal(err)
 			}
 			a.CORS = &tt.cors
-			out, err := agentgateway.New().Generate(a)
+			out, err := agentgateway.New(agentgateway.Options{}).Generate(a)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -513,7 +562,7 @@ func TestCORSIsAPolicyOfItsOwn(t *testing.T) {
 			if o.GetName() != "varco-orders-cors" || !equality.Semantic.DeepEqual(traffic, want) {
 				t.Errorf("%s = %v, want %v", o.GetName(), traffic, want)
 			}
-			if got := agentgateway.New().Conflicts(driver.API{Host: host(), Route: "varco-orders"}, []*unstructured.Unstructured{o}); len(got) != 0 {
+			if got := agentgateway.New(agentgateway.Options{}).Conflicts(driver.API{Host: host(), Route: "varco-orders"}, []*unstructured.Unstructured{o}); len(got) != 0 {
 				t.Errorf("the policy of Varco is a conflict: %+v", got)
 			}
 		})
@@ -527,7 +576,7 @@ func TestEnforcedWithARateLimit(t *testing.T) {
 		Host: host(), Name: "orders", Route: "varco-orders", Protection: v1alpha1.ProtectionProtected,
 		Keys: drivertest.Keys(), RateLimit: &v1alpha1.RateLimit{Requests: 1, Unit: v1alpha1.RateLimitPerMinute},
 	}
-	out, err := agentgateway.New().Generate(a)
+	out, err := agentgateway.New(agentgateway.Options{}).Generate(a)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -541,7 +590,7 @@ func TestEnforcedWithARateLimit(t *testing.T) {
 	if len(existing) != 2 {
 		t.Fatalf("no limit policy among %d resources", len(out.Resources))
 	}
-	d := agentgateway.New()
+	d := agentgateway.New(agentgateway.Options{})
 	if !d.Enforced(host(), routeNamed("varco-orders"), existing) {
 		t.Error("a route with a limit policy beside its own is not enforced")
 	}
@@ -552,7 +601,7 @@ func TestEnforcedWithARateLimit(t *testing.T) {
 
 func external(t *testing.T, protection v1alpha1.Protection, tls bool) driver.Output {
 	t.Helper()
-	out, err := agentgateway.New().Generate(driver.API{
+	out, err := agentgateway.New(agentgateway.Options{}).Generate(driver.API{
 		Host: host(), Name: "orders", Route: "varco-orders", Protection: protection, Keys: drivertest.Keys(),
 		External: &driver.ExternalBackend{Host: "partner.example.com", Port: 8443, TLS: tls},
 	})
@@ -623,7 +672,7 @@ func TestStatusOfABackend(t *testing.T) {
 		"not accepted":  {backend(1, "False", "TranslationError"), driver.PhaseRejected},
 		"older verdict": {func() *unstructured.Unstructured { o := backend(1, "True", "Accepted"); o.SetGeneration(2); return o }(), driver.PhasePending},
 	} {
-		if got := agentgateway.New().Status(host(), test.object); got.Phase != test.want {
+		if got := agentgateway.New(agentgateway.Options{}).Status(host(), test.object); got.Phase != test.want {
 			t.Errorf("%s: %s, want %s", name, got.Phase, test.want)
 		}
 	}
