@@ -7,10 +7,13 @@
 #   KUBECONFIG_FILE  where the kubeconfig of the cluster is written
 #   WITH_DEX         0 leaves out Dex
 #   IMPLEMENTATION   agentgateway, or envoy-gateway
+#   K3S_IMAGE        the version of Kubernetes. The oldest and the newest that both
+#                    Gateways support are in .github/workflows/cluster.yml
+#   PROXY_REPLICAS   replicas of the proxy of the Gateway, 1 by default
 set -euo pipefail
 
 CLUSTER=${CLUSTER:-varco}
-K3S_IMAGE=rancher/k3s:v1.35.5-k3s1
+K3S_IMAGE=${K3S_IMAGE:-rancher/k3s:v1.35.5-k3s1}
 GATEWAY_API_VERSION=v1.6.1
 AGENTGATEWAY_VERSION=v1.8.1
 ENVOY_GATEWAY_VERSION=v1.10.1
@@ -25,10 +28,13 @@ mkdir -p "$LOCAL"
 chmod 700 "$LOCAL"
 export KUBECONFIG=${KUBECONFIG_FILE:-$LOCAL/kubeconfig}
 
+# From 1.37 k3s installs a Gateway API of its own, as Helm charts, a moment after it
+# starts: it would take the place of the version below, or refuse it.
 if ! k3d cluster list "$CLUSTER" >/dev/null 2>&1; then
   k3d cluster create "$CLUSTER" \
     --image "$K3S_IMAGE" \
     --k3s-arg '--disable=traefik@server:*' \
+    --k3s-arg '--disable=gateway-api-crd@server:*' \
     --port "127.0.0.1:${HTTP_PORT}:80@loadbalancer" \
     --kubeconfig-update-default=false \
     --kubeconfig-switch-context=false \
@@ -38,8 +44,15 @@ fi
 (umask 077 && k3d kubeconfig get "$CLUSTER" >"$KUBECONFIG")
 [[ $(kubectl config current-context) == "k3d-$CLUSTER" ]] || { echo "unexpected context" >&2; exit 1; }
 
-kubectl apply --server-side -f \
-  "https://github.com/kubernetes-sigs/gateway-api/releases/download/${GATEWAY_API_VERSION}/standard-install.yaml"
+# k3s can stop and start again some seconds after k3d says that the cluster is there:
+# seen once in CI, in the middle of this. What comes next finds it running.
+for attempt in 1 2 3 4 5; do
+  if kubectl apply --server-side -f \
+    "https://github.com/kubernetes-sigs/gateway-api/releases/download/${GATEWAY_API_VERSION}/standard-install.yaml"; then break; fi
+  echo "the cluster does not answer (attempt $attempt)" >&2
+  ((attempt < 5)) || exit 1
+  sleep 5
+done
 
 if [[ $IMPLEMENTATION == envoy-gateway ]]; then
   # Its own definitions alone: those of the Gateway API are the ones above.
@@ -84,7 +97,6 @@ if [[ ${WITH_DEX:-1} != 0 ]]; then
 fi
 "$DIR/permissions.sh"
 
-# PROXY_REPLICAS: several replicas of the proxy, 1 by default.
 if [[ ${PROXY_REPLICAS:-1} != 1 ]]; then
   if [[ $IMPLEMENTATION == agentgateway ]]; then
     kubectl -n apim wait gateway/varco --for=condition=Programmed --timeout=300s
@@ -105,5 +117,10 @@ kubectl -n outside rollout status deployment/echo --timeout=300s
 kubectl -n apim wait gateway/varco --for=condition=Programmed --timeout=300s
 if [[ $IMPLEMENTATION == agentgateway ]]; then
   kubectl -n apim rollout status deployment/varco --timeout=300s
+else
+  # Envoy Gateway writes the replicas in the Deployment a moment after the class.
+  proxy=(-n envoy-gateway-system deployment -l gateway.envoyproxy.io/owning-gateway-name=varco)
+  kubectl wait "${proxy[@]}" --for=jsonpath='{.spec.replicas}'="${PROXY_REPLICAS:-1}" --timeout=300s
+  kubectl wait "${proxy[@]}" --for=jsonpath='{.status.readyReplicas}'="${PROXY_REPLICAS:-1}" --timeout=300s
 fi
 echo "ready: run $DIR/check.sh"

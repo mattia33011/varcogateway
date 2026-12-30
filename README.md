@@ -35,7 +35,7 @@ What was tried is what is listed; other versions may work but nobody has checked
 
 | What | Tried | Notes |
 |---|---|---|
-| Kubernetes | 1.35 (k3s v1.35.5 on k3d) | The chart accepts 1.30 or later. |
+| Kubernetes | 1.34, 1.35 and 1.37 (k3s on k3d) | 1.34 to 1.37 is what both Gateways support. The chart accepts 1.30 or later. |
 | Helm | 4.3 | Needed to pull a chart from an OCI registry (3.8 or later). |
 | Gateway API CRDs | v1.6.1, standard channel | 1.5 or later: Varco needs `ListenerSet`. |
 | Gateway implementation | agentgateway v1.8.1, or Envoy Gateway v1.10.1 | The two Varco drives for protected APIs. [What changes with Envoy Gateway](#envoy-gateway). |
@@ -449,7 +449,7 @@ What Varco protects, what it does not, and what was tested. The measurements beh
 | Someone else's policy can open a protected API for a few milliseconds, until Varco takes the route away. | Limit who can write policies on your Gateway. |
 | With several proxy replicas, more requests than the rate limit get through. | Each replica counts on its own: 5 per minute with 4 replicas is up to 20. For a limit in total, give Varco a [store](deploy/chart/README.md#a-store-for-the-rate-limits), such as Valkey. |
 | An API with an external Backend makes the proxy open connections. | Limit what the proxy can reach with a NetworkPolicy. |
-| Not tried: Gateways other than agentgateway and Envoy Gateway, OIDC providers other than Dex, several proxy replicas. | Try your own setup before you depend on it. |
+| Not tried: Gateways other than agentgateway and Envoy Gateway, OIDC providers other than Dex. | Try your own setup before you depend on it. |
 
 ### People and permissions
 
