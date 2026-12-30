@@ -449,7 +449,7 @@ Requests with a valid Key, or to the Public API, in one run of each on k3d (one 
   open, and the Public ones go on answering. Update again: nothing else is needed, and
   the Keys worked again 3 and 4 seconds after `helm upgrade` (two runs, with 1 and with 3 proxies).
 - **A Key that stays `revoking` on `0.6.0-rc.1`.** On Envoy Gateway, with an API that has CORS, a revoked Key is refused at once, but the
-  panel goes on showing it as `revoking`, and its Consumer, if you delete it, as `deleting`. That version compares the
+  panel goes on showing it as `revoking`, and its Consumer, if you delete it, as `deleting` (this from the code, not tried). That version compares the
   policy in the cluster with one without CORS, and never finds them equal. The Key opens nothing. Update: later versions finish the job by themselves,
   15 seconds after the new one started in the run where it was measured. There is nothing to delete by hand; do not take the finalizer off.
 - **Not tried**: a way back after using what the old version does not have (a [store](#in-total-with-a-store), for example), an update that skips
