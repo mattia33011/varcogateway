@@ -13,8 +13,10 @@
 //   - 401: it is not, or there is none;
 //   - 503: it cannot say. The proxy refuses the request.
 //
-// It knows only the hashes that Varco wrote in the ConfigMaps of its namespace,
-// watches them, and neither writes anything nor logs a request. It does not need
+// It knows only the hashes that Varco wrote in the ConfigMaps of its namespace
+// and watches them. It logs no request, and writes only the last day each Key was
+// used (docs/adr/0009), which a Gateway that checks the Keys by itself tells it at
+// /used/<route>: there it always answers 200. It does not need
 // the panel: the APIs go on while the panel is down. If the API server cannot be
 // reached it goes on with what it last read, as a Gateway does.
 package verifier
