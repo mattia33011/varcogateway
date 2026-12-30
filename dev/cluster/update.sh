@@ -15,10 +15,13 @@
 # cluster afterwards is not what a new installation makes.
 #
 #   BACK=1           then goes back to the old version (helm rollback) and forward again,
-#                    and tells what happened. A 200 without a Key fails here too
+#                    with the same rules. There is no way back to 0.6.0-rc.1 on Envoy
+#                    Gateway: there it checks that the Protected API is closed, not open,
+#                    and that updating again is enough to open it to its Keys
 #   MAX_REFUSED      requests with a Key, or to the Public API, that may be refused during
-#                    an update: 0 by default, and 6 on Envoy Gateway, which may refuse one
-#                    with a 500 or 503 when a policy goes (docs/limits.md)
+#                    an update: 0 by default, and 6 from 0.6.0-rc.1 on Envoy Gateway, which
+#                    may refuse some with a 500 or 503 when the policies of that version go
+#                    (docs/limits.md)
 #   K3S_IMAGE, PROXY_REPLICAS, IMPLEMENTATION   as in up.sh
 #   UPDATE_CLUSTER   name of the cluster, varco-update by default: it must not exist
 #   UPDATE_KEEP=1    keeps the cluster
@@ -30,7 +33,12 @@ DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$DIR/../.." && pwd)
 export CLUSTER=${UPDATE_CLUSTER:-varco-update}
 export IMPLEMENTATION=${IMPLEMENTATION:-agentgateway}
-MAX_REFUSED=${MAX_REFUSED:-$([[ $IMPLEMENTATION == envoy-gateway ]] && echo 6 || echo 0)}
+# 0.6.0-rc.1 had a policy for each route, and does not know the common one of later versions.
+own_policies=0
+if [[ $FROM == 0.6.0-rc.1 && $IMPLEMENTATION == envoy-gateway ]]; then
+  own_policies=1
+fi
+MAX_REFUSED=${MAX_REFUSED:-$((own_policies * 6))}
 LOGS=${UPDATE_LOGS:-$ROOT/.local/update}
 CHART=oci://ghcr.io/mattia33011/charts/varco
 NS=apim HOST=api.example.test
@@ -173,17 +181,14 @@ people() {
 }
 
 # works <n>: Keys go on being made and revoked, and an API too. Those revoked with the
-# version before must be gone as well. (0.6.0-rc.1 on Envoy Gateway refuses a revoked Key
-# of an API with CORS, and never finishes to revoke it.)
+# version before must be gone as well.
 works() {
   local variable=KEY_extra$1
   key "extra$1"
   until_true 60 "a new Key to work" answers /orders 200 "${!variable}"
   kubectl -n $NS delete key "key-extra$1" --wait=false >/dev/null
   until_true 60 "a revoked Key to be refused" answers /orders 401 "${!variable}"
-  if [[ $1 != back ]]; then
-    until_true 120 "the revoked Keys to go" gone key key-revoked key-extraback "key-extra$1"
-  fi
+  until_true 120 "the revoked Keys to go" gone key key-revoked "key-extra$1"
   api "extra$1" protected ''
   until_true 120 "a new API" ready "extra$1"
   answers "/extra$1" 401 || fail "the new API without a Key: $(status "/extra$1")"
@@ -296,9 +301,21 @@ key revoked
 until_true 60 "the Key to revoke" answers /orders 200 "$KEY_revoked"
 kubectl -n $NS delete key key-revoked --wait=false >/dev/null
 until_true 60 "the revoked Key to be refused" answers /orders 401 "$KEY_revoked"
+# 0.6.0-rc.1 on Envoy Gateway refuses a revoked Key of an API with CORS, but compares the
+# policy with one that has no CORS and so never lets the Key go: it stays `revoking`. Any
+# later version finishes the job, and a Key that stays there is a failure.
+deadline=$((SECONDS + 60))
+until gone key key-revoked; do
+  if ((SECONDS >= deadline)); then
+    ((own_policies)) || fail "the revoked Key is refused, and does not go"
+    echo "  the revoked Key is refused, and after a minute it is still $(kubectl -n $NS get key key-revoked -o jsonpath='{.status.state}')"
+    break
+  fi
+  sleep 0.5
+done
 state "$LOGS/state-old.txt"
 
-forward() { # <name>
+forward() { # <name> <most refused>
   watch "$1"
   helm upgrade $RELEASE "${NEW[@]}" -n $NS >/dev/null
   running
@@ -308,11 +325,11 @@ forward() { # <name>
     kubectl -n $NS get apis -o yaml >&2
     fail "the APIs are not Ready"
   fi
-  told "$1" "$MAX_REFUSED"
+  told "$1" "$2"
 }
 
 say "helm upgrade to this tree"
-forward update
+forward update "$MAX_REFUSED"
 works update
 
 if [[ ${BACK:-0} == 1 ]]; then
@@ -322,14 +339,26 @@ if [[ ${BACK:-0} == 1 ]]; then
   running
   echo "  $((SECONDS - began))s: the old Varco runs"
   settled
-  kubectl -n $NS get apis -o jsonpath='{range .items[*]}{"  "}{.metadata.name}{": "}{.status.state}{" "}{.status.reason}{"\n"}{end}'
-  told back -1
+  kubectl -n $NS get apis -o jsonpath='{range .items[*]}{"  "}{.metadata.name}{": "}{.status.state}{" "}{.status.reason.code}{"\n"}{end}'
   state "$LOGS/state-back.txt"
-  echo "  not as before the update (>):"
-  diff "$LOGS/state-old.txt" "$LOGS/state-back.txt" | cut -c1-160 | sed 's/^/    /' || true
-  works back
-  say "and forward again"
-  forward again
+  if ((own_policies)); then
+    told back -1
+    [[ $(status /orders "$KEY_first") == 5* && $(status /orders) == 5* ]] || fail "the Protected API is not closed: the way back has changed, look at docs/limits.md"
+    answers /catalog 200 || fail "the Public API does not answer"
+    echo "  the Protected API is closed to everybody: there is no way back"
+    say "and forward again"
+    forward again -1
+  else
+    told back "$MAX_REFUSED"
+    ready orders && ready catalog || fail "the APIs are not Ready"
+    diff "$LOGS/state-old.txt" "$LOGS/state-back.txt" >"$LOGS/state-back.diff" || {
+      cut -c1-400 "$LOGS/state-back.diff"
+      fail "what the way back left (>) is not what the old version had made (<)"
+    }
+    works back
+    say "and forward again"
+    forward again "$MAX_REFUSED"
+  fi
   works again
 fi
 
