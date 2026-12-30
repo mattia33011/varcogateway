@@ -93,6 +93,17 @@ rules:
   - apiGroups: [""]
     resources: [configmaps]
     verbs: [get, list, watch, create, update, patch, delete]
+{{- if $.Values.postgresql.address }}
+  # Which of the replicas runs the controller. Only `create` cannot be limited to a
+  # name.
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [create]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, update]
+    resourceNames: [{{ $name | quote }}]
+{{- end }}
 {{- $services := list -}}
 {{- $given := and (include "varco.usesVerifier" $) $.Values.verifier.certificateSecret -}}
 {{- $secrets := list -}}

@@ -75,6 +75,40 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | 
 {{- default (include "varco.fullname" .) .Values.persistence.existingClaim -}}
 {{- end -}}
 
+{{/* The files of PostgreSQL, the same in the panel and in the copy of the history. */}}
+{{- define "varco.postgresqlMounts" -}}
+{{- with .Values.postgresql -}}
+{{- if .passwordSecret.name }}
+- name: postgresql-password
+  mountPath: /etc/varco/postgresql
+  readOnly: true
+{{- end }}
+{{- if and .tls .caSecret.name }}
+- name: postgresql-ca
+  mountPath: /etc/varco/postgresql-ca
+  readOnly: true
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{- define "varco.postgresqlVolumes" -}}
+{{- with .Values.postgresql -}}
+{{- if .passwordSecret.name }}
+- name: postgresql-password
+  secret:
+    secretName: {{ .passwordSecret.name }}
+    defaultMode: 0440
+    items: [{key: {{ .passwordSecret.key }}, path: password}]
+{{- end }}
+{{- if and .tls .caSecret.name }}
+- name: postgresql-ca
+  secret:
+    secretName: {{ .caSecret.name }}
+    items: [{key: {{ .caSecret.key }}, path: ca.crt}]
+{{- end }}
+{{- end }}
+{{- end -}}
+
 {{/* Not empty when there is a verifier: a GatewayClass uses the driver that needs it, or it was asked for. */}}
 {{- define "varco.usesVerifier" -}}
 {{- if or .Values.verifier.enabled .Values.verifier.store.address -}}yes{{- end -}}

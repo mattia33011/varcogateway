@@ -165,7 +165,26 @@ grafana:
     labels:
       grafana_dashboard: "1"
 
-# The database of sessions and history. ReadWriteOnce, kept when the release is
+# With an address, sessions and history are in PostgreSQL (14 or later) instead of the
+# volume below, and Varco runs in more than one replica. It is yours: the chart installs
+# none. Varco needs a database of its own in it, owned by the user. To move from the
+# volume, see "More than one replica" in the README. Not with recording.enabled, for now.
+postgresql:
+  address: "" # host:port
+  database: varco
+  username: varco
+  # A Secret of yours in this namespace. Empty when PostgreSQL asks for no password.
+  passwordSecret: {name: "", key: password}
+  # Turn it off only for a PostgreSQL that is reached over a network you trust.
+  tls: true
+  # A Secret with the authority of its certificate. Empty: those of the system.
+  caSecret: {name: "", key: ca.crt}
+  # All serve the panel; one at a time runs the controller.
+  replicas: 2
+  # Copies the history from the volume before the upgrade, once: turn it off after.
+  copyHistory: false
+
+# Without PostgreSQL, the database of sessions and history. ReadWriteOnce, kept when the release is
 # uninstalled. existingClaim uses a claim you made and creates none.
 persistence:
   size: 1Gi

@@ -4,6 +4,14 @@
 {{- $tokenFile = required "prometheusToken needs config.prometheus.tokenFile: where the token is mounted" (dig "prometheus" "tokenFile" "" .Values.config) -}}
 {{- end -}}
 {{- $databaseDir := dir .Values.config.database.path -}}
+{{- $several := .Values.postgresql.address -}}
+{{- if $several -}}
+{{- /* An old pod knows nothing of the Lease, and a rolling update would leave it running beside the new ones. */ -}}
+{{- $old := lookup "apps/v1" "Deployment" .Release.Namespace (include "varco.fullname" .) -}}
+{{- if and $old (eq (dig "spec" "strategy" "type" "" $old) "Recreate") (or (dig "spec" "replicas" 1 $old) (dig "status" "replicas" 0 $old)) -}}
+{{- fail (printf "Varco runs on SQLite: stop it before moving to PostgreSQL, with 'kubectl -n %s scale deployment/%s --replicas=0', and then upgrade with --force-conflicts" .Release.Namespace (include "varco.fullname" .)) -}}
+{{- end -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -11,12 +19,21 @@ metadata:
   labels:
     {{- include "varco.labels" . | nindent 4 }}
 spec:
+  {{- if $several }}
+  # The new pod is ready before an old one stops, and one of all runs the controller:
+  # the one that has the Lease.
+  replicas: {{ .Values.postgresql.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  {{- else }}
   # Not configurable: the database is SQLite on a ReadWriteOnce volume, and two
   # controllers would take the same addresses. Recreate, so that the old pod
   # lets go of the volume before the new one opens it.
   replicas: 1
   strategy:
     type: Recreate
+  {{- end }}
   selector:
     matchLabels:
       {{- include "varco.selectorLabels" . | nindent 6 }}
@@ -42,6 +59,15 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      {{- if $several }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "varco.selectorLabels" . | nindent 14 }}
+      {{- end }}
       containers:
         - name: varco
           image: "{{ .Values.image.repository }}:{{ default .Chart.AppVersion .Values.image.tag }}"
@@ -90,8 +116,12 @@ spec:
               mountPath: {{ dir $tokenFile }}
               readOnly: true
             {{- end }}
+            {{- if $several }}
+            {{- include "varco.postgresqlMounts" . | nindent 12 }}
+            {{- else }}
             - name: data
               mountPath: {{ $databaseDir }}
+            {{- end }}
             # Scratch space, for the read-only root file system.
             - name: tmp
               mountPath: /tmp
@@ -115,9 +145,13 @@ spec:
               - key: {{ .Values.prometheusToken.key }}
                 path: {{ base $tokenFile }}
         {{- end }}
+        {{- if $several }}
+        {{- include "varco.postgresqlVolumes" . | nindent 8 }}
+        {{- else }}
         - name: data
           persistentVolumeClaim:
             claimName: {{ include "varco.claim" . }}
+        {{- end }}
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi

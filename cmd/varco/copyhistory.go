@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"log/slog"
 
@@ -39,6 +40,9 @@ func copyHistory(ctx context.Context, logger *slog.Logger, args []string, output
 	}
 	db := database.NewPostgreSQL(to, logger)
 	copied, err := database.CopyHistory(ctx, *from, db)
+	if errors.Is(err, database.ErrNotEmpty) {
+		err = fmt.Errorf("%w: if it was copied already, turn postgresql.copyHistory off", err)
+	}
 	if err = errors.Join(err, db.Close()); err != nil {
 		logger.ErrorContext(ctx, "history not copied: nothing was written", "error", err)
 		return 1
