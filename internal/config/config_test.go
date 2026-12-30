@@ -300,8 +300,6 @@ gatewayClasses:
 		"postgresql CA without TLS":     {minimal + "postgresql: {address: \"db:5432\", tls: false, caFile: /ca}\nelection: {lease: varco}\n", "postgresql.caFile"},
 		"postgresql without election":   {minimal + "postgresql: {address: \"db:5432\"}\n", "election.lease: required"},
 		"election without postgresql":   {minimal + "election: {lease: varco}\n", "election.lease"},
-		"recording with postgresql": {minimal + "postgresql: {address: \"db:5432\"}\nelection: {lease: varco}\n" +
-			"recording:\n  listenAddress: \":4318\"\n  url: http://varco:4318\n", "recording: does not work"},
 		"zero retention":                {minimal + "history:\n  retentionDays: 0\n", "history.retentionDays"},
 		"short request retention":       {minimal + "requests:\n  retentionDays: 6\n", "requests.retentionDays"},
 		"no pending requests":           {minimal + "requests:\n  maxPending: 0\n", "requests.maxPending"},

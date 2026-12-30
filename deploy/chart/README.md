@@ -312,7 +312,7 @@ postgresql:
   about 2 seconds; if it disappears, in about 15 to 21, and then it looks at the APIs one at a time. One that loses the `Lease` writes nothing more and starts again.
 - **While PostgreSQL does not answer, the panel does not either.** The APIs and the controller go on.
 - Each replica opens at most 10 connections, and an update has one replica more. A pooler in transaction mode should work, but was not tried.
-- **`recording.enabled` is refused with PostgreSQL, for now**: the recorded calls are in the memory of one replica.
+- Recorded calls are in the memory of the recorder, and every replica shows them. A replica that stops does not end a recording.
 - `varco_*` metrics come from the replica that runs the controller, so a sum counts once. `varco_leader` is 1 there and 0 elsewhere;
   only `varco_build_info` comes from all.
 

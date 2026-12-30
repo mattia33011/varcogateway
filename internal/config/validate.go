@@ -212,9 +212,6 @@ func (c *Config) validatePostgreSQL(p *problems) {
 		p.add("postgresql.caFile", "only used with postgresql.tls")
 	}
 	p.resourceName("election.lease", c.Election.Lease)
-	if c.Recording.Enabled() {
-		p.add("recording", "does not work with postgresql: each replica would take away what another records")
-	}
 }
 
 func (c *Config) validateMetrics(p *problems) {

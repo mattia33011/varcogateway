@@ -21,4 +21,4 @@ Il database è SQLite su volume persistente, con una replica sola, oppure un Pos
 - Il controller non deve dipendere dal database: senza PostgreSQL continua, e la replica che guida resta la stessa.
 - Durante un aggiornamento due versioni usano le stesse tabelle: una migrazione di PostgreSQL può solo aggiungere, e un test lo controlla.
 - Passare a PostgreSQL si fa a Varco fermo: lo Storico si copia, le sessioni no, e il volume resta per tornare indietro.
-- La Registrazione delle chiamate, tenuta in memoria, per ora non si può attivare con PostgreSQL.
+- Le Chiamate registrate non passano dal database: le tiene il registratore, e ogni replica le legge da lì (ADR 0005).

@@ -165,6 +165,8 @@ grep -q '^  replicas: 2$' "$OUT/several.txt" && grep -q 'maxUnavailable: 0' "$OU
 [[ $(grep -c '^kind: PersistentVolumeClaim$' "$OUT/postgresql.yaml") -eq 0 ]] || fail "postgresql: a claim that nothing uses"
 [[ $(grep -c '^kind: PodDisruptionBudget$' "$OUT/postgresql.yaml") -eq 1 ]] || fail "postgresql: every replica can be evicted at once"
 ! grep -q '^kind: PodDisruptionBudget$' <(render -f "$p" --set postgresql.replicas=1) || fail "postgresql: one replica that cannot be evicted"
+render -f "$p" --set recording.enabled=true >"$OUT/shared.txt"
+grep -q '^      service: varco-recorder$' "$OUT/shared.txt" && grep -q '^      lease: varco$' "$OUT/shared.txt" || fail "postgresql: no recording with several replicas"
 grep -q '^      lease: varco$' "$OUT/postgresql.yaml" || fail "postgresql: no election"
 leases=$(grep -A2 'resources: \[leases\]' "$OUT/postgresql.yaml" | grep -E 'verbs|resourceNames' | tr -s ' ' | tr '\n' ';')
 [[ $leases == ' verbs: [create]; verbs: [get, update]; resourceNames: ["varco"];' ]] || fail "postgresql: other permissions on Leases: $leases"

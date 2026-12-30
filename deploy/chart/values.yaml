@@ -168,7 +168,7 @@ grafana:
 # With an address, sessions and history are in PostgreSQL (14 or later) instead of the
 # volume below, and Varco runs in more than one replica. It is yours: the chart installs
 # none. Varco needs a database of its own in it, owned by the user. To move from the
-# volume, see "More than one replica" in the README. Not with recording.enabled, for now.
+# volume, see "More than one replica" in the README.
 postgresql:
   address: "" # host:port
   database: varco

@@ -32,6 +32,7 @@ import (
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 	"github.com/mattia33011/varcogateway/internal/database"
 	"github.com/mattia33011/varcogateway/internal/httpapi"
+	"github.com/mattia33011/varcogateway/internal/recording"
 	"github.com/mattia33011/varcogateway/internal/session"
 )
 
@@ -62,6 +63,7 @@ postgresql:
   database: varco
   passwordSecret: {name: postgresql}
   caSecret: {name: postgresql}
+recording: {enabled: true}
 `
 	panelObjects = `
 apiVersion: v1
@@ -467,6 +469,87 @@ func TestThePanelInSeveralReplicas(t *testing.T) {
 		p.send(address, "DELETE", "/api/v1/consumers/web-shop/keys/"+issued[n].Key.Id, "", http.StatusAccepted, nil)
 	}
 
+	// A recording is the same on every replica, whichever of them is asked.
+	call := func(path string) bool {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+gateway+"/orders"+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = "api.example.test"
+		req.Header.Set("Authorization", "Bearer "+issued[2].Value)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return false
+		}
+		_ = res.Body.Close()
+		return res.StatusCode == http.StatusOK
+	}
+	const recordingPath = "/api/v1/apis/orders/recording"
+	shows := func(address string, state httpapi.RecordingState, paths ...string) bool {
+		var got httpapi.Recording
+		status, body, err := p.ask(address, "GET", recordingPath, "")
+		if err != nil || status != http.StatusOK || json.Unmarshal([]byte(body), &got) != nil || got.State != state {
+			return false
+		}
+		for _, path := range paths {
+			if !slices.ContainsFunc(got.Calls, func(c httpapi.RecordedCall) bool { return c.Path == "/orders"+path }) {
+				return false
+			}
+		}
+		return true
+	}
+	// The last of the paths is called until it is shown: the Gateway takes a moment to
+	// send the copies.
+	recorded := func(when string, paths ...string) {
+		t.Helper()
+		for _, pod := range p.pods() {
+			if pod.DeletionTimestamp != nil {
+				continue
+			}
+			at, closing := p.forward("pod/"+pod.Name, "8080")
+			took := p.eventually(pod.Name+" to show the calls "+when, time.Minute, func() bool {
+				return call(paths[len(paths)-1]) && shows(at, httpapi.RecordingStateRecording, paths...)
+			})
+			t.Logf("a call recorded %s is shown by a replica after %s", when, took)
+			closing()
+		}
+	}
+	record := func(address string) {
+		t.Helper()
+		p.eventually("the recording to start", time.Minute, func() bool {
+			status, _, err := p.ask(address, "POST", recordingPath, "")
+			return err == nil && status == http.StatusOK
+		})
+	}
+	// Stopped on one replica, it is over on both, with what was recorded.
+	stopped := func(address, another string, paths ...string) {
+		t.Helper()
+		p.send(address, "DELETE", recordingPath, "", http.StatusNoContent, nil)
+		for _, at := range []string{address, another} {
+			if !shows(at, httpapi.RecordingStateEnded, paths...) {
+				t.Error("a replica does not show that the recording was stopped")
+			}
+		}
+		took := p.eventually("the Gateway to be told to send nothing", 30*time.Second, func() bool {
+			return p.kubectl("get", "agentgatewaypolicies", "-o", "name", "-l", recording.MarkLabel+"=true") == ""
+		})
+		t.Logf("stopped on another replica than the one that started it, off the Gateway after %s", took)
+		if !call("/after") {
+			t.Error("the API does not answer after a recording")
+		}
+		time.Sleep(3 * time.Second)
+		if shows(another, httpapi.RecordingStateEnded, "/after") {
+			t.Error("a call after the end was recorded")
+		}
+	}
+	leading, closeLeading := p.forward("pod/"+p.leader(), "8080")
+	record(other)
+	recorded("at the start", "/zero")
+	stopped(leading, other, "/zero")
+	record(leading)
+	recorded("at the start", "/one")
+	closeLeading()
+
 	// An update under load: no answer is lost, and never two lead.
 	stop = p.load("load")
 	time.Sleep(2 * time.Second)
@@ -483,6 +566,7 @@ func TestThePanelInSeveralReplicas(t *testing.T) {
 	if first == p.leader() {
 		t.Error("the old pod still leads")
 	}
+	recorded("after an update", "/one", "/two")
 
 	node := "k3d-" + strings.TrimPrefix(strings.TrimSpace(p.must("", "kubectl", "config", "current-context")), "k3d-") + "-server-0"
 	// Sent by the machine, so that the process cannot give its Lease back.
@@ -502,12 +586,26 @@ func TestThePanelInSeveralReplicas(t *testing.T) {
 	killed := p.leader()
 	other, close2 := p.forward("pod/"+p.follower(), "8080")
 	signal("KILL", killed)
+	began = time.Now()
 	revoke(other, 0)
-	took = p.eventually("the revocation", time.Minute, func() bool { return p.hashes("orders") == 2 })
-	t.Logf("the leader killed: a Key revoked at once is off the Gateway after %s", took)
+	p.eventually("a call recorded while nobody leads", 10*time.Second, func() bool {
+		return call("/alone") && shows(other, httpapi.RecordingStateRecording, "/one", "/two", "/alone")
+	})
+	if p.leader() != killed {
+		t.Error("another led already: the recording was not tried without a leader")
+	}
+	p.eventually("the revocation", time.Minute, func() bool { return p.hashes("orders") == 2 })
+	t.Logf("the leader killed: a Key revoked at once is off the Gateway after %s", time.Since(began))
 	close2()
 	p.eventually("the one that was killed to start again", 30*time.Second, restarted(killed))
 	p.kubectl("rollout", "status", "deployment/"+panelName, "--timeout=120s")
+	recorded("after the leader was killed", "/one", "/two", "/alone", "/three")
+	// Started on a replica that is gone.
+	leading, closeLeading = p.forward("pod/"+p.leader(), "8080")
+	other, close2 = p.forward("pod/"+p.follower(), "8080")
+	stopped(other, leading, "/one", "/two", "/alone", "/three")
+	closeLeading()
+	close2()
 
 	// The one that leads is deleted, as when its node is emptied: it gives the Lease back.
 	deleted := p.leader()

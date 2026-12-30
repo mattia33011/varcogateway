@@ -153,7 +153,7 @@ The history is not a security log. It records what was done through the panel an
 With a [PostgreSQL](../deploy/chart/README.md#more-than-one-replica) all the replicas serve the panel, and the one that has a
 `Lease` runs the controller.
 
-- **Two never write in the cluster at once.** The one that leads may write for 10 seconds after its last renewal of the `Lease`, and what it
+- **Two controllers never write in the cluster at once.** The one that leads may write for 10 seconds after its last renewal of the `Lease`, and what it
   sent last is given up after 12.5; another can take the `Lease` after 15. It holds also when the API server does not answer it, or
   when its machine is suspended and goes on later: it writes nothing more, ends, and its pod starts again. This counts on
   clocks that run at about the same speed, not on the same time.
@@ -164,7 +164,8 @@ With a [PostgreSQL](../deploy/chart/README.md#more-than-one-replica) all the rep
   does not answer, a change is refused with 503 and nothing is written.
 - An update stops an old replica 5 seconds after it says that it is no longer ready, for the requests that still reach it. A proxy that takes
   longer to notice can give an error.
-- Recorded calls do not work with several replicas yet: the chart refuses `recording.enabled` with PostgreSQL.
+- A recording goes on when a replica of the panel stops or dies, the one that leads too: the recorder has the calls. Every replica looks
+  after the recordings, not only the one that leads.
 - Each replica checks the Gateways every 15 seconds and looks for a new version once a day: two replicas ask twice.
 
 Measured on k3d, one node, agentgateway 1.8.1, PostgreSQL 18 with TLS and a password (`TestThePanelInSeveralReplicas`, two runs unless said otherwise
