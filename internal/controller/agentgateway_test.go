@@ -654,3 +654,57 @@ func TestForeignGeneratedResourcesAreNeverTouched(t *testing.T) {
 		}
 	}
 }
+
+// A limit that is counted for all the replicas is written beside the Keys: a change
+// of the Keys leaves it there, and a Key is told active, and revoked, with it too.
+func TestTheKeysChangeUnderASharedLimit(t *testing.T) {
+	f := newAgentgatewayFixture(t)
+	d := agentgateway.New(agentgateway.Options{Service: verifierName, Port: 9443, SharedLimit: true})
+	f.options.Drivers[config.DriverAgentgateway] = d
+	f.gateways.list[0].Capabilities = d.Capabilities()
+	f.use(kube)
+	f.consumer("shop")
+	f.key("web", "shop", "a")
+	e := protectedExposure("/orders")
+	e.RateLimit = &v1alpha1.RateLimit{Requests: 5, Unit: v1alpha1.RateLimitPerMinute}
+	f.api("orders", e)
+	settle := func() {
+		for range 4 {
+			f.mustReconcile("orders")
+			f.acceptEveryPolicy()
+			if _, there := f.object(policyGVK, policyOf("orders")); there {
+				f.routeStatus("orders", controllerName, goodRoute)
+			}
+		}
+	}
+	f.mustReconcile("orders")
+	f.acceptListenerSet(string(e.Address.Host))
+	settle()
+	f.grant("orders", "shop")
+	settle()
+	limited := func(when string) {
+		t.Helper()
+		o := f.mustObject(policyGVK, agentgateway.UseName(f.route("orders").Name))
+		if path, _, _ := unstructured.NestedString(o.Object, "spec", "traffic", "extAuth", "http", "path"); path != `"/limit/varco-orders/5/minute"` {
+			t.Errorf("%s: asks at %s", when, path)
+		}
+	}
+	limited("granted")
+	f.keyRound("web")
+	var k v1alpha1.Key
+	if err := kube.Get(t.Context(), client.ObjectKey{Namespace: f.namespace, Name: "web"}, &k); err != nil {
+		t.Fatal(err)
+	}
+	if k.Status.State != v1alpha1.KeyStateActive {
+		t.Errorf("the Key is %s", k.Status.State)
+	}
+	f.deleteKey("web")
+	settle()
+	for range 3 {
+		f.keyRound("web")
+	}
+	limited("revoked")
+	if err := kube.Get(t.Context(), client.ObjectKey{Namespace: f.namespace, Name: "web"}, &k); err == nil {
+		t.Errorf("the Key is still there, %s", k.Status.State)
+	}
+}
