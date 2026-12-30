@@ -311,14 +311,18 @@ func TestTheTrafficOfAnAPIOnAGateway(t *testing.T) {
 		}
 	})
 	e.step("a Backend with no ready endpoints", func() {
-		was := traffic("orders")
 		replicas := func(n int) {
 			e.patch(schema.GroupVersionKind{Group: "apps", Version: "v1", Kind: "Deployment"}, "echo", fmt.Sprintf(`{"spec":{"replicas":%d}}`, n))
 		}
 		t.Cleanup(func() { replicas(1) })
 		replicas(0)
 		e.awaitStatus("/orders", keys["orders"], http.StatusServiceUnavailable)
-		time.Sleep(3 * scrapeEvery)
+		// Their reason is a new one: a series of its own on each replica, again.
+		for range first {
+			e.expectStatus("/orders", keys["orders"], http.StatusServiceUnavailable)
+		}
+		time.Sleep(grow)
+		was := traffic("orders")
 		for range 40 {
 			e.expectStatus("/orders", keys["orders"], http.StatusServiceUnavailable)
 		}
