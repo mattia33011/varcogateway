@@ -223,6 +223,9 @@ refused "metrics on the port of the panel" "metrics.port" --set metrics.enabled=
 refused "a recorder with one port" "must differ" --set recording.enabled=true --set recording.port=9444
 refused "recording in config" "recording" --set config.recording.service=x
 refused "PostgreSQL without a port" "address" --set postgresql.address=db
+refused "PostgreSQL without an address" "address" --set postgresql.passwordSecret.name=x
+refused "a history to copy to nowhere" "address" --set postgresql.copyHistory=true
+refused "an authority without TLS" "postgresql.tls" --set postgresql.address=db:5432 --set postgresql.tls=false --set postgresql.caSecret.name=x
 refused "PostgreSQL in config" "postgresql" --set config.postgresql.address=db:5432
 refused "PostgreSQL without replicas" "replicas" --set postgresql.replicas=0
 refused "a ServiceMonitor without metrics" "metrics.enabled" --set metrics.serviceMonitor.enabled=true
