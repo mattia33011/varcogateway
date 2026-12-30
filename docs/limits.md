@@ -443,15 +443,15 @@ Requests with a valid Key, or to the Public API, in one run of each on k3d (one 
 
 - **From `0.6.0-rc.1` on Envoy Gateway** the APIs keep what they had until a new verifier answers over TLS, and show Waiting for
   about 15 seconds while they go on answering. Then each Protected API keeps the policy it had for 2 minutes beside the common one, until every
-  verifier is the new one. When the old policy goes, Envoy Gateway replaces the listener, and a request on its way can get a 503: 0, 0, 1 and 2 with a valid Key, in four runs, one of them with 3 proxies.
+  verifier is the new one. When the old policy goes, Envoy Gateway replaces the listener, and a request on its way can get a 503: 0, 0, 0, 1 and 2 with a valid Key, in five runs, one of them with 3 proxies.
 - **There is no way back to `0.6.0-rc.1` on Envoy Gateway.** That version does not know the common policy, leaves it there, and
   Envoy Gateway refuses its own: the Protected APIs answer 500 to everybody, with a valid Key too, and show the error `policyRejected`. None is
   open, and the Public ones go on answering. Update again: nothing else is needed, and
-  the Keys worked again 3 and 4 seconds after `helm upgrade` (two runs, with 1 and with 3 proxies).
+  the Keys worked again 2 to 4 seconds after `helm upgrade` started (three runs, one of them with 3 proxies).
 - **A Key that stays `revoking` on `0.6.0-rc.1`.** On Envoy Gateway, with an API that has CORS, a revoked Key is refused at once, but the
   panel goes on showing it as `revoking`, and its Consumer, if you delete it, as `deleting` (this from the code, not tried). That version compares the
   policy in the cluster with one without CORS, and never finds them equal. The Key opens nothing. Update: later versions finish the job by themselves,
-  15 seconds after the new one started in the run where it was measured. There is nothing to delete by hand; do not take the finalizer off.
+  15 and 31 seconds after the new one started, in two runs. There is nothing to delete by hand; do not take the finalizer off.
 - **Not tried**: a way back after using what the old version does not have (a [store](#in-total-with-a-store), for example), an update that skips
   from before 0.5.0, several proxies (except from `0.6.0-rc.1` on Envoy Gateway), a version of the Gateway that changes together with Varco.
 
