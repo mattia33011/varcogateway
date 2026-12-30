@@ -123,6 +123,12 @@ spec:
             - "-listen-panel=:{{ .Values.recording.panelPort }}"
             - "-listen=:{{ .Values.recording.healthPort }}"
             - "-certificate={{ include "varco.recorderCertificate" . }}"
+          env:
+            # Ten recordings with everything as large as is kept are 250 MB: near the
+            # limit memory is given back sooner.
+            - name: GOMEMLIMIT
+              valueFrom:
+                resourceFieldRef: {resource: limits.memory}
           ports:
             - name: https
               containerPort: {{ .Values.recording.port }}

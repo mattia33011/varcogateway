@@ -12,7 +12,7 @@ Le vede chi può modificare l'API, come per la richiesta di prova, e non chi pu�
 - Tra Gateway e Registratore c'è sempre TLS, con l'autorità interna dell'[ADR 0008](0008-chiamate-a-varco-cifrate.md) e un certificato proprio. Su Envoy Gateway serve una `BackendTLSPolicy`: se manca Varco la rifà e termina subito le registrazioni.
 - Il pannello legge dal Registratore con un certificato di client che ogni replica si fa da sé con l'autorità interna e tiene in memoria. Essere nel cluster non basta.
 - Ogni replica del pannello fa lo stesso lavoro: guarda le risorse sui Gateway e chiede al Registratore ogni secondo. Solo un inizio aggiunge rotte, le altre volte si tolgono soltanto: così non serve un capo, e nessuna replica rimette quello che un'altra ha tolto.
-- Una registrazione finisce prima del tempo se il Registratore non risponde per circa 2 secondi, se le risorse sul Gateway sono tolte o cambiate, se manca la cifratura, o se Varco non c'è più.
+- Una registrazione finisce prima del tempo se il Registratore non risponde per 2 o 3 secondi, se le risorse sul Gateway sono tolte o cambiate, se manca la cifratura, o se Varco non c'è più.
 - Se il pannello sparisce, dopo 30 secondi il Registratore chiude le registrazioni e toglie da sé le rotte dalle policy che restano. Su agentgateway la fine è scritta anche nel filtro.
 
 ## Considered Options

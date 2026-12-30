@@ -97,7 +97,7 @@ While a recording runs, the Gateway sends a copy of the calls to the recorder, a
   leaves it alone and refuses to record.
 - Five APIs at a time can be recorded.
 - A call may be missing: what is lost is not sent again. It is a tool to understand a problem, not an audit log.
-- A recording ends before its time, and the panel says why, when the recorder does not answer for about two seconds, when what
+- A recording ends before its time, and the panel says why, when the recorder does not answer for two or three seconds, when what
   makes the Gateway send is deleted or changed, when the copies can no longer be encrypted, or when Varco is gone.
 
 On agentgateway:
@@ -115,7 +115,8 @@ On Envoy Gateway:
 - Of a call refused with 401 only the method, the path and the answer are shown.
 - The Consumer, and the path that the Backend received, are not known. The duration is measured by the recorder.
 - What passes in a WebSocket is not shown: the copy ends when it opens.
-- Envoy sends the secrets too, over TLS, and the recorder drops them. The Key of a call that is let in is taken away before the copy.
+- Envoy sends the secrets too, over TLS, and the recorder drops them. The Key of a call that is let in is taken away before the copy:
+  the Backend no longer receives it either, also when nothing is recorded.
 - If the `BackendTLSPolicy` of the recorder is deleted, Envoy sends in clear until Varco takes the recording off.
 - Who can reach the recorder inside the cluster can send it false calls: Envoy has no way to prove who it is. They cannot read any.
 - Turning `recording.enabled` on or off changes the listeners once, and Envoy then closes the connections that are open. A start or a

@@ -301,7 +301,8 @@ see their headers and bodies. Before you turn it on:
 - The copies travel over TLS, with a certificate that Varco makes as it does for [the verifier](#the-certificate-of-the-verifier)
   (Secret `<name>-recorder-tls`). You cannot give one of yours.
 - If you have NetworkPolicies, let the pods of the Gateways reach `recording.port`, and the panel `recording.panelPort`.
-- The calls are kept in memory only, 200 for each API.
+- The calls are kept in memory only, 200 for each API. With every header and body as large as is kept, ten recordings took
+  250 MB: keep that in mind if you lower the limit of `recording.resources`.
 
 [The limits in detail](../../docs/limits.md#recorded-calls).
 
