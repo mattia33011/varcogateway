@@ -6,10 +6,12 @@
 //	varco [-config file]                         run the panel
 //	varco -version                               print the version
 //	varco [-config file] sessions revoke --all   end every session
+//	varco history copy                           copy the history from SQLite to PostgreSQL
 package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
@@ -21,14 +23,18 @@ import (
 	"regexp"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/mattia33011/varcogateway/internal/auth"
 	"github.com/mattia33011/varcogateway/internal/config"
+	"github.com/mattia33011/varcogateway/internal/controller"
 	"github.com/mattia33011/varcogateway/internal/database"
 	"github.com/mattia33011/varcogateway/internal/history"
+	"github.com/mattia33011/varcogateway/internal/live"
 	"github.com/mattia33011/varcogateway/internal/permissions"
+	"github.com/mattia33011/varcogateway/internal/replicas"
 	"github.com/mattia33011/varcogateway/internal/server"
 	"github.com/mattia33011/varcogateway/internal/session"
 	"github.com/mattia33011/varcogateway/internal/updates"
@@ -43,7 +49,14 @@ const (
 	// how soon after a failure.
 	historyPruning      = time.Hour
 	historyPruningRetry = time.Minute
+	// confirmationsEvery is how often the replicas tell each other the state of the
+	// APIs.
+	confirmationsEvery = time.Second
 )
+
+// drain is how long a replica that stops goes on answering, for the requests that
+// are still sent to it. Replaced by the tests.
+var drain = 5 * time.Second
 
 // version is the version of Varco. The release build sets it with
 // -ldflags "-X main.version=..." (make build-bin VERSION=...).
@@ -80,6 +93,9 @@ func run(ctx context.Context, args []string, output io.Writer) int {
 	if flags.NArg() > 0 {
 		if slices.Equal(flags.Args()[:min(2, flags.NArg())], []string{"sessions", "revoke"}) {
 			return revokeSessions(ctx, logger, flags.Args()[2:], *configPath, output)
+		}
+		if slices.Equal(flags.Args()[:min(2, flags.NArg())], []string{"history", "copy"}) {
+			return copyHistory(ctx, logger, flags.Args()[2:], output)
 		}
 		if flags.Arg(0) == "verifier" {
 			return runVerifier(ctx, logger, flags.Args()[1:], output)
@@ -126,14 +142,18 @@ func serve(ctx context.Context, logger *slog.Logger, configPath string) error {
 			"publicURL", cfg.PublicURL)
 	}
 
-	db := database.New(cfg.Database.Path, logger)
+	db, shared := openDatabase(cfg, logger)
 	sessions := session.NewStore(db.Conn)
 	records := history.NewStore(db.Conn, logger)
 	// The provider is not contacted here: if it cannot be reached only the login
 	// fails.
-	login, err := auth.New(auth.Options{
+	loginOptions := auth.Options{
 		Logger: logger, PublicURL: cfg.PublicURL, OIDC: cfg.OIDC, Sessions: sessions, History: records,
-	})
+	}
+	if shared != nil {
+		loginOptions.LoginKey = shared.LoginKey
+	}
+	login, err := auth.New(loginOptions)
 	if err != nil {
 		return err
 	}
@@ -174,7 +194,7 @@ func serve(ctx context.Context, logger *slog.Logger, configPath string) error {
 	if err != nil {
 		return fmt.Errorf("open embedded web panel: %w", err)
 	}
-	srv, err := server.New(server.Options{
+	options := server.Options{
 		Logger:       logger,
 		Web:          files,
 		PublicURL:    cfg.PublicURL,
@@ -199,7 +219,15 @@ func serve(ctx context.Context, logger *slog.Logger, configPath string) error {
 		Traffic:            prometheus,
 		Live:               watched.controller.Live,
 		Recordings:         recordings,
-	})
+	}
+	var learned atomic.Bool
+	if shared != nil {
+		options.Locks, options.Drain = shared, drain
+		// A replica that cannot use the database, or that does not know the Gateways and
+		// the state of the APIs yet, does not take the place of one that does.
+		options.Ready = func() bool { return db.Opened() && learned.Load() && watched.checker.Checked() }
+	}
+	srv, err := server.New(options)
 	if err != nil {
 		return err
 	}
@@ -210,26 +238,65 @@ func serve(ctx context.Context, logger *slog.Logger, configPath string) error {
 		return fmt.Errorf("listen: %w", err)
 	}
 
-	exposed, err := listenMetrics(ctx, logger, cfg, panel)
+	exposed, err := listenMetrics(ctx, logger, cfg, panel, watched.controller.Election.Leading)
 	if err != nil {
 		return errors.Join(err, listener.Close())
 	}
 
 	// A database that cannot be opened does not prevent startup.
-	ctx, stopBackground := context.WithCancel(ctx)
+	ctx, stopBackground := context.WithCancelCause(ctx)
 	var background sync.WaitGroup
 	background.Go(func() { db.KeepTrying(ctx, databaseRetry) })
 	background.Go(func() {
 		records.KeepPruning(ctx, cfg.History.RetentionDays, historyPruning, historyPruningRetry)
 	})
-	background.Go(func() { watched.run(ctx) })
+	background.Go(func() {
+		if err := watched.run(ctx); err != nil {
+			stopBackground(err)
+		}
+	})
+	if shared != nil {
+		// Heard here too: what runs the controllers may take a while to give up.
+		background.Go(func() {
+			select {
+			case <-ctx.Done():
+			case <-watched.controller.Election.Lost():
+				stopBackground(controller.ErrLeaseLost)
+			}
+		})
+		background.Go(func() {
+			shared.KeepConfirmations(ctx, watched.controller.Confirmations, confirmationsEvery,
+				func() { learned.Store(true) }, func() { watched.controller.Live.Changed(live.APIs) })
+		})
+	}
 	background.Go(func() { exposed.serve(ctx) })
 	background.Go(func() { recordings.Run(ctx) })
 	background.Go(func() { newer.Run(ctx) })
 	err = srv.Serve(ctx, listener)
-	stopBackground()
+	stopBackground(nil)
 	background.Wait()
+	if lost := context.Cause(ctx); errors.Is(lost, controller.ErrLeaseLost) {
+		// Another replica leads by now: this one starts again from nothing.
+		err = errors.Join(err, lost)
+	}
 	return errors.Join(err, db.Close())
+}
+
+// openDatabase prepares the database of the configuration, without contacting it,
+// and what the replicas share through it: nil when there is one replica.
+func openDatabase(cfg *config.Config, logger *slog.Logger) (*database.Database, *replicas.Shared) {
+	if !cfg.PostgreSQL.Enabled() {
+		return database.New(cfg.Database.Path, logger), nil
+	}
+	db := database.NewPostgreSQL(postgreSQL(cfg.PostgreSQL), logger)
+	return db, replicas.New(db.Conn, logger)
+}
+
+func postgreSQL(p config.PostgreSQL) database.PostgreSQL {
+	return database.PostgreSQL{
+		Address: p.Address, Database: p.Database, Username: p.Username,
+		PasswordFile: p.PasswordFile, TLS: p.TLS, CAFile: p.CAFile,
+	}
 }
 
 // revokeSessions ends every session. It runs next to the server, on the same
@@ -265,7 +332,12 @@ func revokeAll(ctx context.Context, configPath string) (count int64, err error) 
 	}
 	// A missing database means a wrong path: creating one would report success
 	// without revoking anything.
-	db, err := database.OpenExisting(ctx, cfg.Database.Path)
+	var db *sql.DB
+	if cfg.PostgreSQL.Enabled() {
+		db, err = database.OpenPostgreSQL(ctx, postgreSQL(cfg.PostgreSQL))
+	} else {
+		db, err = database.OpenExisting(ctx, cfg.Database.Path)
+	}
 	if err != nil {
 		return 0, err
 	}

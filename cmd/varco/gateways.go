@@ -139,8 +139,17 @@ func newWatching(ctx context.Context, logger *slog.Logger, cfg *config.Config, r
 			RequestRetention: time.Duration(cfg.Requests.RetentionDays) * 24 * time.Hour, Changes: controller.NewChanges(),
 			Encryption: encryption(cfg, available),
 			Live:       live.NewHub(),
+			Election:   election(cfg.Election),
 		},
 	}
+}
+
+// election is nil for the only replica, which runs the controllers without asking.
+func election(e config.Election) *controller.Election {
+	if e.Lease == "" {
+		return nil
+	}
+	return controller.NewElection(e.Lease)
 }
 
 // Confirmed tells whether the controller has recently confirmed the status of
@@ -157,10 +166,12 @@ func (w *watching) Refusal(api string, e v1alpha1.Exposure) *v1alpha1.Reason {
 // run keeps checking the configured Gateways and keeps the controller running
 // until ctx is done. A cluster that cannot be used or reached only makes the
 // Gateways unavailable and delays the controller: the panel does not wait for
-// either, and neither needs the database.
-func (w *watching) run(ctx context.Context) {
+// either, and neither needs the database. It returns an error when this replica led
+// and lost the Lease, and Varco must stop.
+func (w *watching) run(ctx context.Context) error {
 	ctrllog.SetLogger(logr.FromSlogHandler(w.logger.Handler()))
 	var running sync.WaitGroup
+	defer running.Wait()
 	running.Go(func() {
 		if err := w.checker.Start(ctx); err != nil {
 			w.logger.ErrorContext(ctx, "gateway checks stopped", "error", err)
@@ -168,6 +179,5 @@ func (w *watching) run(ctx context.Context) {
 	})
 	// It runs without any configured Gateway too: APIs deployed on one that was
 	// removed must say so, and a withdrawal needs none.
-	controller.Run(ctx, w.restConfig, w.controller, controller.DefaultRetry)
-	running.Wait()
+	return controller.Run(ctx, w.restConfig, w.controller, controller.DefaultRetry)
 }
