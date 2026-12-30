@@ -12,7 +12,8 @@ Varco mostra il traffico di una API leggendolo da un Prometheus indicato nella c
 
 ## Consequences
 
-- I nomi delle metriche appartengono al driver: un'altra implementazione del Gateway deve dichiarare i propri, altrimenti il traffico non è disponibile.
+- I nomi delle metriche appartengono al driver. Dalla 0.6.0 il nucleo chiede dei numeri (richieste, errori del Backend, rifiuti della Chiave e del limite, latenza) e il driver risponde, per ciascuno, con l'interrogazione che lo dà oppure con il motivo per cui non c'è: il pannello mostra il motivo al posto del numero, mai uno zero. Un'altra implementazione del Gateway deve dichiarare i propri, altrimenti il traffico non è disponibile.
+- Il driver dice anche se le richieste rifiutate perché il Backend non ha endpoint pronti sfuggono al conteggio: il pannello lo scrive finché dura.
 - Chi può vedere una API ne vede il traffico: non c'è un permesso a parte.
 - I numeri sono stime di Prometheus, non un conteggio esatto.
 - Per domande diverse da quelle fisse si usa Grafana, con la dashboard distribuita insieme al chart.

@@ -332,8 +332,37 @@ groups:
 ```
 
 `dashboards/varco.json` is a dashboard for Grafana: import it by hand, or set
-`grafana.dashboard.enabled`. Its traffic is that measured by agentgateway, so
-Prometheus must scrape the pods of the Gateways too.
+`grafana.dashboard.enabled`. It is one for agentgateway and Envoy Gateway together.
+Its traffic is what the Gateways measure, so Prometheus must scrape their pods too.
+
+### Connect Prometheus
+
+The traffic of the APIs, in the panel and in the dashboard, is read from a
+Prometheus that scrapes the **pods of the proxies**. Varco installs none.
+
+- **To try**, [`examples/prometheus.yaml`](examples/prometheus.yaml) is a small one, ready to
+  apply. It is what the end to end test uses, with both Gateways.
+- **With a Prometheus of yours**, copy its job `gateways`. The proxies carry the
+  annotations `prometheus.io/scrape`, `port` and `path`: a job that already
+  follows them needs nothing else. With the Prometheus operator the job goes
+  under `additionalScrapeConfigs`; this was not tried.
+
+Then set its address:
+
+```yaml
+config:
+  prometheus:
+    url: http://prometheus.monitoring.svc:9090
+```
+
+When the tab **Traffic** says that Prometheus has no metrics of the Gateway:
+
+1. Are the pods of the proxy among the targets of Prometheus, and up?
+   `/api/v1/targets` lists them.
+2. Does a NetworkPolicy keep Prometheus from their metrics port?
+3. With Envoy Gateway, does an `EnvoyProxy` turn the metrics off or rename them?
+   `telemetry.metrics.prometheus.disable`, `matches` and `clusterStatName`, and
+   `mergeBackends`, take away what Varco reads.
 
 ## Upgrade
 
