@@ -76,6 +76,10 @@ cleanup() {
   local status=$?
   [[ -z $watcher ]] || kill "$watcher" 2>/dev/null || true
   if ((status != 0)) && [[ -s $KUBECONFIG ]]; then
+    # As in e2e.sh: why k3s stopped, if it did.
+    docker logs "k3d-$CLUSTER-server-0" >"$LOGS/k3s.log" 2>&1 || true
+    docker inspect -f 'restarts={{.RestartCount}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} started={{.State.StartedAt}}' \
+      "k3d-$CLUSTER-server-0" >"$LOGS/k3s-state.txt" 2>&1 || true
     kubectl get "$KINDS,pods" -A >"$LOGS/resources.txt" 2>&1 || true
     kubectl -n $NS get "$KINDS,apis,consumers" -o yaml >"$LOGS/resources.yaml.txt" 2>&1 || true
     kubectl -n $NS logs deployment/$RELEASE-varco --tail=2000 >"$LOGS/varco.log" 2>&1 || true
