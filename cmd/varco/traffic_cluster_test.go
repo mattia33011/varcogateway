@@ -172,8 +172,12 @@ func TestTheTrafficOfAnAPIOnAGateway(t *testing.T) {
 
 	// Prometheus does not count what a series has when it first sees it, and each
 	// replica of the proxy has its own: enough of each kind to reach them all come
-	// before the count.
-	const first = 25
+	// before the count. It also adds to a series as much as a part of its age, a lot
+	// for one that is seconds old: they are left to grow.
+	const (
+		first = 25
+		grow  = 10 * scrapeEvery
+	)
 	ask := func(name string, a asked) {
 		key := keys[name]
 		for range a.requests - a.backendErrors {
@@ -203,7 +207,7 @@ func TestTheTrafficOfAnAPIOnAGateway(t *testing.T) {
 			}
 			ask(name, some)
 		}
-		time.Sleep(3 * scrapeEvery)
+		time.Sleep(grow)
 		dump("before")
 		was := map[string]httpapi.Traffic{}
 		for name := range each {
@@ -276,7 +280,7 @@ func TestTheTrafficOfAnAPIOnAGateway(t *testing.T) {
 		for _, name := range limited {
 			over(name, 2*first)
 		}
-		time.Sleep(3 * scrapeEvery)
+		time.Sleep(grow)
 		was, refused := map[string]httpapi.Traffic{}, map[string]int{}
 		for _, name := range limited {
 			was[name] = traffic(name)
