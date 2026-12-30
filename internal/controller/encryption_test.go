@@ -6,6 +6,8 @@ package controller_test
 import (
 	"bytes"
 	"context"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
@@ -420,4 +423,33 @@ func TestAServiceThatAnswersOnlyVarco(t *testing.T) {
 	if lost != 1 || !inPlace(service) {
 		t.Errorf("lost %d, in place %v", lost, inPlace(service))
 	}
+}
+
+// refusing answers as an API server that gives no permission on a resource.
+type refusing struct {
+	http.RoundTripper
+	resource string
+}
+
+func (r refusing) RoundTrip(req *http.Request) (*http.Response, error) {
+	if !strings.Contains(req.URL.Path, "/"+r.resource) {
+		return r.RoundTripper.RoundTrip(req)
+	}
+	return &http.Response{
+		StatusCode: http.StatusForbidden, Request: req, Header: http.Header{"Content-Type": {"application/json"}},
+		Body: io.NopCloser(strings.NewReader(`{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","code":403}`)),
+	}, nil
+}
+
+// The chart gives no permission on the BackendTLSPolicies where no service needs one: a
+// recorder with agentgateway alone.
+func TestACertificateWithoutPermissionOnThePolicies(t *testing.T) {
+	f := newBareEnvoyFixture(t)
+	f.options.Encryption = controller.NewEncryption(controller.Secured{
+		Service: verifierName, Port: 9443, Certificate: verifierSecret, Authority: authoritySecret, Callers: true, NoPolicy: true,
+	})
+	limited := rest.CopyConfig(restConfig)
+	limited.Wrap(func(next http.RoundTripper) http.RoundTripper { return refusing{next, "backendtlspolicies"} })
+	start(t, limited, f.options)
+	eventually(t, "the certificate", func() bool { return len(f.pair(verifierSecret).Certificate) > 0 })
 }

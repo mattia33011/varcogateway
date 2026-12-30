@@ -678,7 +678,10 @@ func setUpEncryption(manager ctrl.Manager, uncached client.Client, o Options) er
 			return nil
 		}))
 	kind := schema.GroupVersionKind{Group: gatewayv1.GroupName, Version: "v1", Kind: "BackendTLSPolicy"}
-	if _, err := manager.GetRESTMapper().RESTMapping(kind.GroupKind(), kind.Version); err == nil {
+	// Where no service needs one, Varco has no permission on them either, and a watch
+	// that is refused keeps the controller from starting.
+	needed := slices.ContainsFunc(o.Encryption.services, func(s Secured) bool { return !s.NoPolicy })
+	if _, err := manager.GetRESTMapper().RESTMapping(kind.GroupKind(), kind.Version); err == nil && needed {
 		one = one.Watches(&gatewayv1.BackendTLSPolicy{}, handler.EnqueueRequestsFromMapFunc(
 			func(context.Context, client.Object) []reconcile.Request { return every() }))
 	}
