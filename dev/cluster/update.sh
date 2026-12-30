@@ -20,6 +20,8 @@
 #                    and that updating again is enough to open it to its Keys
 #   RECORDING=1      with recording.enabled in the values, all the way: the update brings
 #                    the recorder, which 0.6.0-rc.3 and those before it do not have
+#   POSTGRESQL=1     two replicas of Varco that share a PostgreSQL, all the way: from
+#                    0.6.0-rc.5 on, the first that can
 #   MAX_REFUSED      requests with a Key, or to the Public API, that may be refused during
 #                    an update: 0 by default, and 6 on Envoy Gateway from 0.6.0-rc.1, or with
 #                    RECORDING=1. It may refuse some with a 500 or 503 when its listeners
@@ -103,7 +105,7 @@ until_true() { # <seconds> <what> <command...>
 
 HTTP_PORT=$(python3 -c 'import random; print(random.randint(20000, 30000))')
 export HTTP_PORT
-say "a cluster with $IMPLEMENTATION, and nothing of Varco$([[ $RECORDING != 1 ]] || echo " (recording enabled)")"
+say "a cluster with $IMPLEMENTATION, and nothing of Varco$([[ $RECORDING != 1 ]] || echo " (recording enabled)")$([[ ${POSTGRESQL:-0} != 1 ]] || echo " (two replicas, PostgreSQL)")"
 WITH_DEX=0 WITH_VARCO=0 "$DIR/up.sh" >"$LOGS/up.log" 2>&1 || { tail -20 "$LOGS/up.log" >&2; fail "the cluster"; }
 
 # The image of the tree.
@@ -140,6 +142,23 @@ config:
 recording: {enabled: $([[ $RECORDING == 1 ]] && echo true || echo false)}
 oidcClientSecret: {name: varco-oidc}
 EOF
+if [[ ${POSTGRESQL:-0} == 1 ]]; then
+  # As in e2e.sh: a certificate and a password of this run alone.
+  mkdir "$WORK/postgresql"
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -pkeyopt ec_param_enc:named_curve -nodes -days 2 -subj /CN=postgresql \
+    -addext 'subjectAltName=DNS:postgresql.apim.svc' -keyout "$WORK/postgresql/tls.key" -out "$WORK/postgresql/ca.crt" 2>/dev/null
+  (umask 077 && openssl rand -hex 16 | tr -d '\n' >"$WORK/postgresql/password")
+  kubectl -n $NS create secret generic postgresql --from-file="$WORK/postgresql" >/dev/null
+  kubectl apply -f "$DIR/postgresql.yaml" >/dev/null
+  kubectl -n $NS rollout status deployment/postgresql --timeout=300s >/dev/null
+  cat >>"$WORK/values.yaml" <<EOF
+postgresql:
+  address: postgresql.$NS.svc:5432
+  passwordSecret: {name: postgresql}
+  caSecret: {name: postgresql}
+  replicas: 2
+EOF
+fi
 NEW=("$ROOT/deploy/chart" -f "$WORK/values.yaml" --set image.repository=varco --set image.tag="$tag")
 kubectl -n $NS create secret generic varco-oidc --from-literal=clientSecret=update >/dev/null
 
