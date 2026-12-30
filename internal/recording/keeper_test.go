@@ -59,6 +59,8 @@ type fixture struct {
 	// failing is what the API server answers to every write.
 	failing   atomic.Pointer[error]
 	encrypted atomic.Bool
+	// creating is called before a resource is made.
+	creating atomic.Pointer[func(client.Object)]
 }
 
 func newFixture(t *testing.T, objects ...client.Object) *fixture {
@@ -85,6 +87,9 @@ func newFixture(t *testing.T, objects ...client.Object) *fixture {
 			return errors.Join(refuse(), func() error {
 				if refuse() != nil {
 					return nil
+				}
+				if do := f.creating.Load(); do != nil {
+					(*do)(o)
 				}
 				return c.Create(ctx, o, opts...)
 			}())
@@ -277,6 +282,29 @@ func TestARecordingIsTheSameForEveryReplica(t *testing.T) {
 	}
 	if view := f.view(one, "orders"); view.Active || view.Why != "" {
 		t.Errorf("view = %+v", view)
+	}
+}
+
+// A replica that looks while another writes what a start needs finds half of it.
+func TestALookDuringAStart(t *testing.T) {
+	f := newFixture(t)
+	one, two := f.replica(), f.replica()
+	f.start(two, "payments", envoy)
+	looked := false
+	look := func(o client.Object) {
+		if o.GetObjectKind().GroupVersionKind() == agentgateway.PolicyGVK && !looked {
+			looked = true
+			two.Stop(t.Context(), "uid-payments")
+		}
+	}
+	f.creating.Store(&look)
+	f.start(one, "orders", agent)
+	if !looked || f.log() == nil || f.backend() == nil {
+		t.Errorf("looked %v, policy %v, backend %v", looked, f.log() != nil, f.backend() != nil)
+	}
+	one.Stop(t.Context(), "uid-orders")
+	if f.log() != nil || f.backend() != nil {
+		t.Error("something is left after the stop")
 	}
 }
 

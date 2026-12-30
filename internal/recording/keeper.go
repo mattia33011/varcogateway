@@ -264,7 +264,7 @@ func (k *Keeper) Run(ctx context.Context) {
 			}
 			if state.Instance != before.Instance || state.Version != before.Version {
 				k.options.Changed()
-				dirty = dirty || state.Instance != before.Instance || !equality.Semantic.DeepEqual(before.Recordings, state.Recordings)
+				dirty = dirty || state.Instance != before.Instance || !same(before.Recordings, state.Recordings)
 			}
 			wait := restEvery
 			if len(state.Recordings) > 0 {
@@ -289,6 +289,17 @@ func (k *Keeper) Run(ctx context.Context) {
 		}
 		k.look(ctx, State{}, true)
 	}
+}
+
+// same tells whether two answers of the recorder ask the same of the Gateways. The
+// recorder answers anew at every call that it is sent.
+func same(a, b []Recorded) bool {
+	return slices.EqualFunc(a, b, func(a, b Recorded) bool {
+		return a.UID == b.UID && a.Number == b.Number && a.Gateway == b.Gateway && a.Confirmed == b.Confirmed &&
+			slices.EqualFunc(a.Routes, b.Routes, func(a, b driver.RecordedRoute) bool {
+				return a.Name == b.Name && a.ListenerSet == b.ListenerSet && a.Until.Equal(b.Until)
+			})
+	})
 }
 
 // look brings the resources on every Gateway to what is recorded, and ends a confirmed
@@ -434,7 +445,7 @@ func (k *Keeper) rival(ctx context.Context, describer driver.Recorder, r driver.
 func tried(change func() error) error {
 	var err error
 	for range races {
-		if err = change(); !apierrors.IsConflict(err) && !apierrors.IsAlreadyExists(err) {
+		if err = change(); !apierrors.IsConflict(err) && !apierrors.IsAlreadyExists(err) && !apierrors.IsNotFound(err) {
 			return err
 		}
 	}
@@ -447,10 +458,9 @@ func tried(change func() error) error {
 func (k *Keeper) write(ctx context.Context, g gateways.Gateway, starting bool) error {
 	describer, _ := k.options.Drivers[g.Driver].(driver.Recorder)
 	return tried(func() error {
-		// The resource before the recorder: a route that is there and that the recorder
+		// The resources before the recorder: a route that is there and that the recorder
 		// does not know is one that ended, not one that another replica just added.
-		resources := describer.Record(k.recording(g, State{}, nil))
-		live, err := k.read(ctx, resources[len(resources)-1].Object)
+		live, err := k.readAll(ctx, describer, k.recording(g, State{}, nil))
 		if err != nil {
 			return err
 		}
@@ -459,11 +469,17 @@ func (k *Keeper) write(ctx context.Context, g gateways.Gateway, starting bool) e
 			return err
 		}
 		var routes []driver.RecordedRoute
-		written := routesOf(live)
+		written := routesOf(live[len(live)-1])
+		// Another replica is starting one: what it wrote so far is not a leftover.
+		others := false
 		for _, r := range state.Recordings {
 			for _, route := range r.Routes {
-				if r.Gateway == keyOf(g) && (starting || names(written, route.Name)) {
+				switch {
+				case r.Gateway != keyOf(g):
+				case starting || names(written, route.Name):
 					routes = append(routes, route)
+				default:
+					others = true
 				}
 			}
 		}
@@ -473,43 +489,46 @@ func (k *Keeper) write(ctx context.Context, g gateways.Gateway, starting bool) e
 			return nil
 		}
 		slices.SortFunc(routes, func(a, b driver.RecordedRoute) int { return strings.Compare(a.Name, b.Name) })
-		return k.applyOver(ctx, describer, k.recording(g, state, routes), live, starting)
+		return k.applyOver(ctx, describer, k.recording(g, state, routes), live, starting, others)
 	})
 }
 
 // apply writes the resources of a recording whatever is there.
 func (k *Keeper) apply(ctx context.Context, describer driver.Recorder, r driver.Recording) error {
 	return tried(func() error {
-		resources := describer.Record(r)
-		live, err := k.read(ctx, resources[len(resources)-1].Object)
+		live, err := k.readAll(ctx, describer, r)
 		if err != nil {
 			return err
 		}
-		return k.applyOver(ctx, describer, r, live, false)
+		return k.applyOver(ctx, describer, r, live, false, false)
 	})
 }
 
+// readAll returns the resources of a recording as they are in the cluster.
+func (k *Keeper) readAll(ctx context.Context, describer driver.Recorder, r driver.Recording) ([]*unstructured.Unstructured, error) {
+	resources := describer.Record(r)
+	all := make([]*unstructured.Unstructured, len(resources))
+	for i, one := range resources {
+		live, err := k.read(ctx, one.Object)
+		if err != nil {
+			return nil, err
+		}
+		all[i] = live
+	}
+	return all, nil
+}
+
 // applyOver writes the resources of a recording, or takes them away when it has no
-// routes. read is the last of them, as it was before the change was decided. Only a start
-// makes those that a recording needs.
-func (k *Keeper) applyOver(ctx context.Context, describer driver.Recorder, r driver.Recording, read *unstructured.Unstructured, starting bool) error {
+// routes. live is how they were before the change was decided. Only a start makes those that
+// a recording needs, and while others start one those are left to them.
+func (k *Keeper) applyOver(ctx context.Context, describer driver.Recorder, r driver.Recording, live []*unstructured.Unstructured, starting, others bool) error {
 	resources := k.resources(describer, r)
 	idle := len(r.Routes) == 0
-	of := func(i int) (*unstructured.Unstructured, error) {
-		if i == len(resources)-1 {
-			return read, nil
-		}
-		return k.read(ctx, resources[i].Object)
-	}
 	for i := len(resources) - 1; idle && i >= 0; i-- {
-		if resources[i].Stays {
+		if resources[i].Stays || others && i < len(resources)-1 {
 			continue
 		}
-		live, err := of(i)
-		if err != nil {
-			return err
-		}
-		if err := k.remove(ctx, live); err != nil {
+		if err := k.remove(ctx, live[i]); err != nil {
 			return err
 		}
 	}
@@ -517,18 +536,14 @@ func (k *Keeper) applyOver(ctx context.Context, describer driver.Recorder, r dri
 		if idle && !one.Stays || !idle && !starting && i < len(resources)-1 {
 			continue
 		}
-		live, err := of(i)
-		if err != nil {
-			return err
-		}
-		if idle && live.GetName() == "" {
+		if idle && live[i].GetName() == "" {
 			// Not before the copies can be encrypted: the Gateway would find no
 			// authority to trust, and would leave it out of the listeners.
 			if ok, err := k.options.Encrypted(ctx); err != nil || !ok {
 				return err
 			}
 		}
-		if err := k.put(ctx, one.Object, live); err != nil {
+		if err := k.put(ctx, one.Object, live[i]); err != nil {
 			return err
 		}
 	}
