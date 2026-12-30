@@ -132,7 +132,7 @@ To check `Chart.yaml` as Artifact Hub reads it: `ah lint -k helm -p deploy/chart
 
 1. Merge everything into `main` and wait for the CI of the merge commit to pass.
 2. Run the cluster tests with every combination on `main`: both Gateways, 1 and 3 proxies, the oldest and the newest Kubernetes
-   that both support. It takes about an hour. Look for the cause of a failure before anything else.
+   that both support. It takes more than an hour. Look for the cause of a failure before anything else.
 
    ```sh
    gh workflow run cluster.yml --ref main -f combinations=all

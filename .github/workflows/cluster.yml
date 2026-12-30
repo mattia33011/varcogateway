@@ -16,7 +16,7 @@
 # Before a release it is run by hand with every combination (docs/release.md):
 #   gh workflow run cluster.yml --ref main -f combinations=all
 # Each part then runs with 1 and with 3 proxies, on the oldest and on the newest
-# Kubernetes that both Gateways support: 36 jobs, about an hour.
+# Kubernetes that both Gateways support: 44 jobs, more than an hour.
 name: Cluster
 
 on:
@@ -120,6 +120,8 @@ jobs:
       max-parallel: 10
       matrix:
         part:
+          - recording
+          - envoy-recording
           - keys
           - others
           - connections
