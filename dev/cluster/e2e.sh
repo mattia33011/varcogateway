@@ -127,8 +127,9 @@ fi
 # token of that ServiceAccount, for Varco alone: the test reads the cluster as
 # the administrator. The token is written to a file, not put on a command line.
 if [[ ${E2E_ADMIN:-0} != 1 ]]; then
-  helm template varco "$ROOT/deploy/chart" -n apim -f "$VALUES" \
-    --show-only templates/serviceaccount.yaml --show-only templates/rbac.yaml | kubectl apply -f -
+  # The ServiceAccount says no namespace, and the Roles are in more than one.
+  helm template varco "$ROOT/deploy/chart" -n apim -f "$VALUES" --show-only templates/serviceaccount.yaml | kubectl apply -n apim -f -
+  helm template varco "$ROOT/deploy/chart" -n apim -f "$VALUES" --show-only templates/rbac.yaml | kubectl apply -f -
   server=$(kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.server}')
   authority=$(kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')
   token=$(kubectl -n apim create token varco --duration=2h)
