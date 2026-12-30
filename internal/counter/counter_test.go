@@ -17,7 +17,7 @@ import (
 
 func with(t *testing.T, address, password string) *Counter {
 	t.Helper()
-	c := New(slog.New(slog.DiscardHandler), Options{Address: address, Password: password})
+	c := New(slog.New(slog.DiscardHandler), Options{Address: address, Password: func() (string, error) { return password, nil }})
 	t.Cleanup(func() { _ = c.Close() })
 	return c
 }

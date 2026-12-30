@@ -46,7 +46,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 
 {{/* Not empty when there is a verifier: a GatewayClass uses the driver that needs it, or it was asked for. */}}
 {{- define "varco.usesVerifier" -}}
-{{- if .Values.verifier.enabled -}}yes{{- end -}}
+{{- if or .Values.verifier.enabled .Values.verifier.store.address -}}yes{{- end -}}
 {{- range .Values.config.gatewayClasses -}}
 {{- if eq .driver "envoy-gateway" -}}yes{{- end -}}
 {{- end -}}

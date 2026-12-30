@@ -29,6 +29,9 @@ data:
       service: {{ include "varco.verifierName" . }}
       port: {{ .Values.verifier.tlsPort }}
       certificateSecret: {{ include "varco.verifierCertificate" . }}
+      {{- if .Values.verifier.store.address }}
+      sharedLimit: true
+      {{- end }}
       {{- if not .Values.verifier.certificateSecret }}
       authoritySecret: {{ include "varco.authority" . }}
       {{- end }}

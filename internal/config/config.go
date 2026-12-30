@@ -147,7 +147,8 @@ type Recording struct {
 func (r Recording) Enabled() bool { return r.ListenAddress != "" }
 
 // Verifier says where the Gateways of the driver envoy-gateway ask whether a Key
-// is valid. The chart installs it, and writes this, when a class uses that driver.
+// is valid. The chart installs it, and writes this, when a class uses that driver,
+// or when it is asked for: to know the last use of a Key, or to share a rate limit.
 type Verifier struct {
 	// Service is the name of its Service, in the namespace of Varco.
 	Service string `json:"service"`
@@ -159,6 +160,9 @@ type Verifier struct {
 	// AuthoritySecret is the Secret with the authority of Varco, which then makes
 	// and renews that certificate. Empty, the certificate is the Operator's.
 	AuthoritySecret string `json:"authoritySecret"`
+	// SharedLimit tells that the verifier has a store, and counts the rate limits in
+	// it for all the replicas of a Gateway together.
+	SharedLimit bool `json:"sharedLimit"`
 }
 
 // Prometheus locates the Prometheus that scrapes the Gateways, for the traffic of

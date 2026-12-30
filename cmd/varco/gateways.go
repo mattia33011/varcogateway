@@ -32,9 +32,11 @@ func drivers(verifier config.Verifier) map[string]driver.Driver {
 		config.DriverCore: core.New(),
 		config.DriverAgentgateway: agentgateway.New(agentgateway.Options{
 			Service: verifier.Service, Port: int32(verifier.Port), //nolint:gosec // a port, checked with the configuration
+			SharedLimit: verifier.SharedLimit,
 		}),
 		config.DriverEnvoyGateway: envoygateway.New(envoygateway.Options{
 			Service: verifier.Service, Port: int32(verifier.Port), //nolint:gosec // a port, checked with the configuration
+			SharedLimit: verifier.SharedLimit,
 		}),
 	}
 }

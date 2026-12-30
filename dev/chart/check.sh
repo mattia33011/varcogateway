@@ -123,6 +123,11 @@ done
 render -f "$CI/minimal.yaml" --set verifier.enabled=true >"$OUT/asked.txt"
 grep -q '^  name: varco-verifier$' "$OUT/asked.txt" && grep -q '^      service: varco-verifier$' "$OUT/asked.txt" &&
   grep -q 'resources: \[backendtlspolicies\]' "$OUT/asked.txt" || fail "a verifier that was asked for: not there"
+# A store brings the verifier with it; its password is a file, never an argument.
+render -f "$CI/minimal.yaml" --set verifier.store.address=valkey.data:6379 --set verifier.store.passwordSecret.name=pw --set verifier.store.caSecret.name=ca >"$OUT/store.txt"
+grep -q '^      sharedLimit: true$' "$OUT/store.txt" && grep -q -- '"-store=valkey.data:6379"' "$OUT/store.txt" && grep -q -- '"-store-tls=true"' "$OUT/store.txt" &&
+  grep -q 'secretName: pw$' "$OUT/store.txt" && grep -q 'secretName: ca$' "$OUT/store.txt" || fail "a store: the verifier does not know it"
+! grep -q 'store' <(grep -v '^ *#' "$OUT/asked.txt" | sed '/kind: CustomResourceDefinition/,/^---$/d') || fail "a store that nobody gave"
 # The Service of the panel must not send anybody to the verifier.
 grep -q 'app.kubernetes.io/name: varco$' <(render -f "$CI/envoy-gateway.yaml" --show-only templates/service.yaml) &&
   ! grep -q 'app.kubernetes.io/name: varco$' "$OUT/verifier.txt" || fail "envoy-gateway: the Service of the panel selects the verifier"

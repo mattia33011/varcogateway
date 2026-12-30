@@ -52,9 +52,19 @@ type Limit struct {
 
 // Options is where the store is.
 type Options struct {
-	Address, Username, Password string
+	Address, Username string
+	// Password is read at each connection, so that it can change; nil for none.
+	Password func() (string, error)
 	// TLS is nil for a store that is asked in the clear.
 	TLS *tls.Config
+}
+
+func (o Options) credentials(context.Context) (username, password string, err error) {
+	if o.Password == nil {
+		return "", "", nil
+	}
+	password, err = o.Password()
+	return o.Username, password, err
 }
 
 // Counter counts in a store.
@@ -69,7 +79,7 @@ type Counter struct {
 // New returns a Counter. It does not wait for the store.
 func New(logger *slog.Logger, o Options) *Counter {
 	return &Counter{logger: logger, now: time.Now, client: redis.NewClient(&redis.Options{
-		Addr: o.Address, Username: o.Username, Password: o.Password, TLSConfig: o.TLS,
+		Addr: o.Address, CredentialsProviderContext: o.credentials, TLSConfig: o.TLS,
 		DialTimeout: patience, ReadTimeout: patience, WriteTimeout: patience, PoolTimeout: patience,
 		ContextTimeoutEnabled: true,
 		// A request that was counted and got no answer must not be counted again.
