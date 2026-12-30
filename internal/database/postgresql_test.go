@@ -71,7 +71,7 @@ func TestAVersionBeforeOpensALaterDatabase(t *testing.T) {
 }
 
 func TestMigrationsOnlyAdd(t *testing.T) {
-	takes := regexp.MustCompile(`(?i)\b(DROP|RENAME|TRUNCATE|DELETE|ALTER\s+COLUMN|SET\s+NOT\s+NULL)\b`)
+	takes := regexp.MustCompile(`(?i)\b(DROP|RENAME|TRUNCATE|DELETE|ALTER\s+COLUMN|SET\s+NOT\s+NULL|ADD\s+CONSTRAINT|CREATE\s+UNIQUE)\b`)
 	files, err := filepath.Glob("migrations/postgresql/*.sql")
 	if err != nil || len(files) == 0 {
 		t.Fatal(files, err)
@@ -101,6 +101,10 @@ func TestPostgreSQLIsChecked(t *testing.T) {
 	if err := os.WriteFile(wrong, []byte("wrong"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	password, err := os.ReadFile(p.PasswordFile)
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, port, _ := strings.Cut(p.Address, ":")
 	for name, change := range map[string]func(*database.PostgreSQL){
 		"another authority": func(p *database.PostgreSQL) { p.CAFile = "" },
@@ -120,6 +124,10 @@ func TestPostgreSQLIsChecked(t *testing.T) {
 			_, err := newPostgreSQL(t, changed).Conn(t.Context())
 			if !errors.Is(err, database.ErrUnavailable) {
 				t.Errorf("err = %v", err)
+			}
+			// It goes in the log.
+			if err != nil && strings.Contains(err.Error(), string(password)) {
+				t.Error("the error tells the password")
 			}
 		})
 	}

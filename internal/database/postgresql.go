@@ -34,6 +34,9 @@ const (
 	idleTime           = 5 * time.Minute
 	// migrationLock is the number of the lock of the migrations.
 	migrationLock = 0x766172636f // "varco"
+	// migrationHeld is how long the server keeps that lock for a replica that says
+	// nothing: one whose machine is gone would keep the others waiting for hours.
+	migrationHeld = "5min"
 )
 
 // PostgreSQL says where the PostgreSQL that the replicas share is, and how Varco
@@ -143,6 +146,9 @@ func migratePostgreSQL(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, "SET LOCAL idle_in_transaction_session_timeout = '"+migrationHeld+"'"); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", int64(migrationLock)); err != nil {
 		return err
 	}

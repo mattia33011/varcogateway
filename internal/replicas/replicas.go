@@ -19,6 +19,7 @@ import (
 
 	"github.com/mattia33011/varcogateway/internal/controller"
 	"github.com/mattia33011/varcogateway/internal/httpapi"
+	"github.com/mattia33011/varcogateway/internal/probe"
 )
 
 const (
@@ -28,8 +29,8 @@ const (
 	// nothing, before it gives the lock to another. A replica that dies gives it back
 	// at once, unless its machine is gone.
 	lockHeld = "60s"
-	// testRequestFor is more than a test request can last.
-	testRequestFor = 30 * time.Second
+	// testRequestFor is more than a test request can last (probe.RequestTimeout).
+	testRequestFor = probe.RequestTimeout + 15*time.Second
 	queryTimeout   = 10 * time.Second
 	// loginKey is the name of the key in shared_keys.
 	loginKey      = "login"
