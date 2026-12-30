@@ -148,6 +148,28 @@ one cluster to another. An API follows one other API at most.
 The history is not a security log. It records what was done through the panel and the sign-ins, not
 `kubectl` or GitOps changes.
 
+## Several replicas
+
+With a [PostgreSQL](../deploy/chart/README.md#more-than-one-replica) all the replicas serve the panel, and the one that has a
+`Lease` runs the controller.
+
+- **Two never write in the cluster at once.** The one that leads may write for 10 seconds after its last renewal of the `Lease`, and what it
+  sent last is given up after 12.5; another can take the `Lease` after 15. It holds also when the API server does not answer it, or
+  when its machine is suspended and goes on later: it writes nothing more, ends, and its pod starts again. This counts on
+  clocks that run at about the same speed, not on the same time.
+- Between a leader that disappears and the next one, nothing is applied: a revoked Key is still accepted for that long. With one
+  replica it is the same until the pod starts again.
+- The limits on Keys and requests, and the one test request at a time for each person, count for all the replicas. When PostgreSQL
+  does not answer, a change is refused with 503 and nothing is written.
+- An update stops an old replica 5 seconds after it says that it is no longer ready, for the requests that still reach it. A proxy that takes
+  longer to notice can give an error.
+- Recorded calls do not work with several replicas yet: the chart refuses `recording.enabled` with PostgreSQL.
+- Each replica checks the Gateways every 15 seconds and looks for a new version once a day: two replicas ask twice.
+
+MEASURED
+
+Not tried: a PostgreSQL that fails over to another machine, a pooler, managed PostgreSQL services, more than one node, Envoy Gateway as the proxy in front of the panel.
+
 ## Changing the address
 
 A new deploy that changes the Gateway, host or path prefix writes a new route and

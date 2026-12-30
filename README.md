@@ -40,7 +40,7 @@ What was tried is what is listed; other versions may work but nobody has checked
 | Gateway API CRDs | v1.6.1, standard channel | 1.5 or later: Varco needs `ListenerSet`. |
 | Gateway implementation | agentgateway v1.8.1, or Envoy Gateway v1.10.1 | The two Varco drives for protected APIs. [What changes with Envoy Gateway](#envoy-gateway). |
 | OIDC provider | Dex v2.46.1 | See below: nothing else was tried. |
-| Storage | a default `StorageClass` | One 1 GiB `ReadWriteOnce` volume for the database. |
+| Storage | a default `StorageClass` | One 1 GiB `ReadWriteOnce` volume for the database, or a [PostgreSQL](deploy/chart/README.md#more-than-one-replica) of yours, 14 to 18. |
 
 **Gateway.** Install Gateway API and agentgateway first (Varco does not install them), then make a `Gateway`
 that Varco may publish on. Varco gives each host to a `ListenerSet` in its own namespace, so the Gateway must
@@ -388,6 +388,9 @@ Varco keeps **one SQLite file** on the volume (`/var/lib/varco/varco.db`, claim 
 history. APIs, Consumers and Keys are in the cluster. Losing the file costs a new login for everybody and the
 history. There is no automatic backup: if you want the history, copy the file (or snapshot the volume) with
 your usual tools while nothing writes, for example after `kubectl -n varco scale deployment/varco --replicas=0`.
+This is the default, with one replica. With a PostgreSQL of yours Varco runs in two replicas, and an update does not
+interrupt the panel: [More than one replica](deploy/chart/README.md#more-than-one-replica).
+
 Close every session with `kubectl -n varco exec deployment/varco -- varco -config /etc/varco/config.yaml sessions revoke --all`.
 
 ## Uninstall
