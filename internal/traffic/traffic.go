@@ -19,7 +19,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -97,14 +96,20 @@ func New(o Options) (*Reader, error) {
 	}, nil
 }
 
-// Target is the API whose traffic is asked.
+// Target is the API whose traffic is asked, and how its driver reads it.
 type Target struct {
-	Metrics *driver.TrafficMetrics
+	Traffic func(driver.TrafficScope) driver.Traffic
 	// Routes are the names of the routes the API may have, added together.
 	Routes []string
-	// Namespace is that of the routes.
-	Namespace                     string
-	GatewayNamespace, GatewayName string
+	// Host is where the API is deployed.
+	Host driver.Host
+}
+
+// Means is how the driver reads the figures of a period, and which it has not.
+func (t Target) Means(p Period) driver.Traffic { return t.over(p.Length) }
+
+func (t Target) over(window time.Duration) driver.Traffic {
+	return t.Traffic(driver.TrafficScope{Host: t.Host, Routes: t.Routes, Window: seconds(window)})
 }
 
 // Point is what was asked in the step that ends at Time.
@@ -113,8 +118,9 @@ type Point struct {
 	Requests, BackendErrors float64
 }
 
-// Traffic is what an API was asked in a period. The latencies are NaN when the
-// backend answered nothing.
+// Traffic is what an API was asked in a period. A figure is NaN when the
+// Gateway has no such number, and the latencies also when the backend answered
+// nothing.
 type Traffic struct {
 	Requests, BackendErrors, RefusedNoKey, RefusedRateLimit float64
 	P50, P95                                                float64 // seconds
@@ -125,73 +131,88 @@ type Traffic struct {
 func (r *Reader) Read(ctx context.Context, t Target, p Period) (Traffic, error) {
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
-	m := t.Metrics
-	routes := make([]string, len(t.Routes))
-	for i, name := range t.Routes {
-		routes[i] = regexp.QuoteMeta(t.Namespace + "/" + name)
-	}
-	route := m.RouteLabel + "=~" + strconv.Quote(strings.Join(routes, "|"))
-	length, step := seconds(p.Length), seconds(p.Step)
-	count := func(window string) string {
-		return fmt.Sprintf("sum by (%s, %s) (increase(%s{%s}[%s]))", m.ReasonLabel, m.StatusLabel, m.Requests, route, window)
-	}
-	quantile := func(q string) string {
-		return fmt.Sprintf("histogram_quantile(%s, sum by (le) (rate(%s_bucket{%s, %s=%q}[%s])))",
-			q, m.Duration, route, m.ReasonLabel, m.Answered, length)
-	}
+	whole, step := t.over(p.Length), t.over(p.Step)
 	now := r.now()
 	var (
-		totals, median, high, steps, gateway []series
-		wait                                 sync.WaitGroup
-		mu                                   sync.Mutex
-		failed                               error
+		out                          Traffic
+		gateway                      float64
+		stepsRequests, stepsFailures []series
+		wait                         sync.WaitGroup
+		mu                           sync.Mutex
+		failed                       error
 	)
-	ask := func(into *[]series, query string, step time.Duration) {
+	ask := func(query string, step time.Duration, use func([]series)) {
 		wait.Go(func() {
 			found, err := r.query(ctx, query, now, p.Length, step)
 			mu.Lock()
 			defer mu.Unlock()
-			*into, failed = found, errors.Join(failed, err)
+			if err != nil {
+				failed = errors.Join(failed, err)
+				return
+			}
+			use(found)
 		})
 	}
-	ask(&totals, count(length), 0)
-	ask(&median, quantile("0.5"), 0)
-	ask(&high, quantile("0.95"), 0)
-	ask(&steps, count(step), p.Step)
-	ask(&gateway, fmt.Sprintf("count(last_over_time(%s{%s=%q}[%s]))",
-		m.Requests, m.GatewayLabel, t.GatewayNamespace+"/"+t.GatewayName, length), 0)
+	count := func(into *float64, f driver.Figure) {
+		if f.Query == "" {
+			*into = math.NaN()
+			return
+		}
+		ask(f.Query, 0, func(found []series) {
+			// Nothing is none: whether Prometheus knows the Gateway is asked apart.
+			if v := only(found); !math.IsNaN(v) {
+				*into = v
+			}
+		})
+	}
+	count(&out.Requests, whole.Requests)
+	count(&out.BackendErrors, whole.BackendErrors)
+	count(&out.RefusedNoKey, whole.RefusedKey)
+	count(&out.RefusedRateLimit, whole.RefusedRateLimit)
+	quantile := func(into *float64, q string) {
+		*into = math.NaN()
+		if whole.Latency.Query != "" {
+			ask(fmt.Sprintf("histogram_quantile(%s, %s)", q, whole.Latency.Query), 0, func(found []series) {
+				*into = only(found) * whole.LatencyUnit.Seconds()
+			})
+		}
+	}
+	quantile(&out.P50, "0.5")
+	quantile(&out.P95, "0.95")
+	if step.Requests.Query != "" {
+		ask(step.Requests.Query, p.Step, func(found []series) { stepsRequests = found })
+	}
+	if step.BackendErrors.Query != "" {
+		ask(step.BackendErrors.Query, p.Step, func(found []series) { stepsFailures = found })
+	}
+	ask(whole.Known, 0, func(found []series) { gateway = only(found) })
 	wait.Wait()
 	if failed != nil {
 		return Traffic{}, fmt.Errorf("%w: %w", ErrNoAnswer, failed)
 	}
-
-	out := Traffic{P50: only(median), P95: only(high)}
-	for _, s := range totals {
-		n := s.last()
-		switch reason := s.Metric[m.ReasonLabel]; {
-		case slices.Contains(m.RefusedKey, reason):
-			out.RefusedNoKey += n
-			continue
-		case m.OverLimit(reason, s.Metric[m.StatusLabel]):
-			out.RefusedRateLimit += n
-		case m.BackendFailed(reason, s.Metric[m.StatusLabel]):
-			out.BackendErrors += n
-		}
-		out.Requests += n
-	}
-	if out.Requests+out.RefusedNoKey < 0.5 {
-		if only(gateway) > 0 {
+	if known(out.Requests)+known(out.RefusedNoKey) < 0.5 {
+		if gateway > 0 {
 			return Traffic{}, ErrNoRequests
 		}
 		return Traffic{}, ErrNoMetrics
 	}
-	out.Points = points(steps, m, now, p)
+	if step.Requests.Query != "" {
+		out.Points = points(stepsRequests, stepsFailures, now, p)
+	}
 	return out, nil
 }
 
-// points adds the series of a range up, step by step. A step without a sample
+// known is zero for a figure that the Gateway does not have.
+func known(v float64) float64 {
+	if math.IsNaN(v) {
+		return 0
+	}
+	return v
+}
+
+// points puts the two series side by side, step by step. A step without a sample
 // had no requests: Prometheus has the metric, or there would be no totals.
-func points(found []series, m *driver.TrafficMetrics, end time.Time, p Period) []Point {
+func points(requests, failures []series, end time.Time, p Period) []Point {
 	n := int(p.Length / p.Step)
 	out := make([]Point, n)
 	at := make(map[int64]int, n)
@@ -199,22 +220,17 @@ func points(found []series, m *driver.TrafficMetrics, end time.Time, p Period) [
 		out[i].Time = end.Add(-p.Step * time.Duration(n-1-i)).UTC()
 		at[out[i].Time.Unix()] = i
 	}
-	for _, s := range found {
-		reason := s.Metric[m.ReasonLabel]
-		if slices.Contains(m.RefusedKey, reason) {
-			continue
-		}
-		for _, v := range s.Values {
-			i, ok := at[int64(math.Round(v.at))]
-			if !ok {
-				continue
-			}
-			out[i].Requests += v.value
-			if m.BackendFailed(reason, s.Metric[m.StatusLabel]) {
-				out[i].BackendErrors += v.value
+	add := func(found []series, to func(*Point) *float64) {
+		for _, s := range found {
+			for _, v := range s.Values {
+				if i, ok := at[int64(math.Round(v.at))]; ok {
+					*to(&out[i]) += v.value
+				}
 			}
 		}
 	}
+	add(requests, func(p *Point) *float64 { return &p.Requests })
+	add(failures, func(p *Point) *float64 { return &p.BackendErrors })
 	return out
 }
 
@@ -238,17 +254,8 @@ func (s *sample) UnmarshalJSON(data []byte) error {
 }
 
 type series struct {
-	Metric map[string]string `json:"metric"`
-	Value  *sample           `json:"value"`
-	Values []sample          `json:"values"`
-}
-
-// last is the value of an instant, zero for what is not a number.
-func (s series) last() float64 {
-	if s.Value == nil || math.IsNaN(s.Value.value) || math.IsInf(s.Value.value, 0) {
-		return 0
-	}
-	return s.Value.value
+	Value  *sample  `json:"value"`
+	Values []sample `json:"values"`
 }
 
 // only is the value of a query with one result, NaN without.

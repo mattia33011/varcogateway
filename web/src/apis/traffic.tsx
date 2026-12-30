@@ -45,7 +45,7 @@ const nothing: Record<
   },
   noMetrics: {
     title: "Prometheus has no metrics of this Gateway",
-    text: "Check that it scrapes the pods of the Gateway.",
+    text: "Check that it scrapes the pods of the Gateway, and that its targets are up. The documentation has a ready example.",
   },
   unreachable: {
     title: "Prometheus did not answer",
@@ -90,35 +90,64 @@ function Figure({
   );
 }
 
-function FigureList({ figures }: { figures: Figures }) {
+type Missing = Schemas["MissingFigure"];
+
+const shown = (value: number | undefined) =>
+  value === undefined ? "Not known" : number.format(value);
+
+/** Why the Gateway has no such number, in the words of its driver. */
+function Why({ missing, of }: { missing: Missing[]; of: Missing["figure"] }) {
+  const found = missing.find(({ figure }) => figure === of);
+  return found && <span className="block">{found.message}</span>;
+}
+
+function FigureList({
+  figures,
+  missing,
+}: {
+  figures: Figures;
+  missing: Missing[];
+}) {
   const { requests, backendErrors, refusedNoKey, refusedRateLimit } = figures;
   const { latencyP50Ms: median, latencyP95Ms: high } = figures;
+  const refused = (refusedNoKey ?? 0) + (refusedRateLimit ?? 0);
+  const partial = refusedNoKey === undefined || refusedRateLimit === undefined;
   return (
     <dl
       aria-label="Figures"
       className="grid gap-x-8 gap-y-6 sm:grid-cols-2 xl:grid-cols-4"
     >
-      <Figure label="Requests" value={number.format(requests)}>
+      <Figure label="Requests" value={shown(requests)}>
         Without those refused for the Key.
+        <Why missing={missing} of="requests" />
       </Figure>
-      <Figure
-        label="Errors of the Backend"
-        value={number.format(backendErrors)}
-      >
-        {requests > 0 && `${share.format(backendErrors / requests)}. `}
+      <Figure label="Errors of the Backend" value={shown(backendErrors)}>
+        {requests !== undefined &&
+          requests > 0 &&
+          backendErrors !== undefined &&
+          `${share.format(backendErrors / requests)}. `}
         Answers 5xx, or the Backend was not reached.
+        <Why missing={missing} of="backendErrors" />
       </Figure>
       <Figure
         label="Refused by the Gateway"
-        value={number.format(refusedNoKey + refusedRateLimit)}
+        value={
+          !partial
+            ? number.format(refused)
+            : refused > 0
+              ? `${number.format(refused)} or more`
+              : "Not known"
+        }
       >
         <span className="block">
-          No valid Key (401): {number.format(refusedNoKey)}
+          No valid Key (401): {shown(refusedNoKey).toLowerCase()}
         </span>
+        <Why missing={missing} of="refusedNoKey" />
         <span className="block">
-          Rate limit (429): {number.format(refusedRateLimit)}
+          Rate limit (429): {shown(refusedRateLimit).toLowerCase()}
         </span>
-        {refusedNoKey > 0 && (
+        <Why missing={missing} of="refusedRateLimit" />
+        {refusedNoKey !== undefined && refusedNoKey > 0 && (
           <span className="block">
             Varco&apos;s own check adds about two a minute.
           </span>
@@ -128,23 +157,43 @@ function FigureList({ figures }: { figures: Figures }) {
         label="Latency, median"
         value={median === undefined ? "Not known" : latency(median)}
       >
-        {high === undefined
-          ? "The Backend answered nothing."
-          : `95 of 100 answers of the Backend within ${latency(high)}.`}
+        {high !== undefined
+          ? `95 of 100 answers of the Backend within ${latency(high)}.`
+          : !missing.some(({ figure }) => figure === "latency") &&
+            "The Backend answered nothing."}
+        <Why missing={missing} of="latency" />
       </Figure>
     </dl>
   );
 }
 
 function Content({ traffic }: { traffic: Traffic }) {
-  const { state, figures, points, period } = traffic;
+  const { state, figures, points, period, missing = [] } = traffic;
+  const uncounted = traffic.backendDownUncounted && (
+    <Notice
+      tone="warning"
+      role="status"
+      title="Some requests are not counted now"
+    >
+      <p className="text-pretty">
+        The Backend has no ready endpoints. The Gateway refuses the requests,
+        and counts none of them: they are in no figure here.
+      </p>
+    </Notice>
+  );
   if (state !== "ok") {
     const { title, text } = nothing[state];
-    return <EmptyState title={title}>{text}</EmptyState>;
+    return (
+      <>
+        {uncounted}
+        <EmptyState title={title}>{text}</EmptyState>
+      </>
+    );
   }
   return (
     <>
-      {figures && <FigureList figures={figures} />}
+      {uncounted}
+      {figures && <FigureList figures={figures} missing={missing} />}
       {points && points.length > 1 && (
         <TrafficChart key={period} points={points} period={period} />
       )}

@@ -1782,13 +1782,32 @@ components:
         points:
           type: array
           items: { $ref: "#/components/schemas/TrafficPoint" }
+        missing:
+          type: array
+          description: The figures that the metrics of this Gateway cannot tell.
+          items: { $ref: "#/components/schemas/MissingFigure" }
+        backendDownUncounted:
+          type: boolean
+          description: |
+            True while the backend has no ready endpoints, on a Gateway that counts
+            none of the requests it refuses for that: they are in no figure.
+
+    MissingFigure:
+      type: object
+      required: [figure, message]
+      properties:
+        figure:
+          type: string
+          enum: [requests, backendErrors, refusedNoKey, refusedRateLimit, latency]
+        message:
+          type: string
+          description: Why, in words for who reads the panel.
 
     TrafficFigures:
       type: object
       description: |
-        Counts are estimates of Prometheus, rounded. A latency is absent when the
-        backend answered nothing.
-      required: [requests, backendErrors, refusedNoKey, refusedRateLimit]
+        Counts are estimates of Prometheus, rounded. One that is absent is in
+        `missing`. A latency is absent also when the backend answered nothing.
       properties:
         requests:
           type: integer

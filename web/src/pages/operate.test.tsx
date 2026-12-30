@@ -516,6 +516,64 @@ describe("the traffic of an API", () => {
   });
 });
 
+describe("the traffic on a Gateway that does not tell everything", () => {
+  const answer = (more: object, figures: object) =>
+    server.use(
+      http.get("/api/v1/apis/orders/traffic", () =>
+        HttpResponse.json({
+          state: "ok",
+          period: "24h",
+          figures: { requests: 40, backendErrors: 2, ...figures },
+          points: [],
+          ...more,
+        }),
+      ),
+    );
+
+  it("gives the reason in place of the number", async () => {
+    mock();
+    const missing = [
+      { figure: "refusedRateLimit", message: "It counts them all together." },
+    ];
+    answer({ missing }, { refusedNoKey: 12 });
+    open("/apis/orders?tab=traffic");
+    const figures = await screen.findByLabelText("Figures");
+    expect(figures).toHaveTextContent("12 or more");
+    expect(figures).toHaveTextContent("Rate limit (429): not known");
+    expect(figures).toHaveTextContent("It counts them all together.");
+    expect(figures).not.toHaveTextContent("Rate limit (429): 0");
+  });
+
+  it("does not say zero when what it knows is zero", async () => {
+    mock();
+    const missing = [
+      { figure: "refusedRateLimit", message: "It counts them all together." },
+      { figure: "latency", message: "It has no such time." },
+    ];
+    answer({ missing }, { refusedNoKey: 0 });
+    open("/apis/orders?tab=traffic");
+    const figures = await screen.findByLabelText("Figures");
+    expect(within(figures).getAllByText("Not known")).toHaveLength(2);
+    expect(figures).toHaveTextContent("It has no such time.");
+    expect(figures).not.toHaveTextContent("The Backend answered nothing.");
+  });
+
+  it.each(["ok", "noRequests"])(
+    "says that nothing is counted while the Backend is down (%s)",
+    async (state) => {
+      mock();
+      answer(
+        { state, backendDownUncounted: true },
+        { refusedNoKey: 0, refusedRateLimit: 0 },
+      );
+      open("/apis/orders?tab=traffic");
+      expect(
+        await screen.findByText("Some requests are not counted now"),
+      ).toBeVisible();
+    },
+  );
+});
+
 describe("the life of a Key", () => {
   const keys = async () =>
     within(await screen.findByRole("list", { name: "Keys of partner-acme" }));

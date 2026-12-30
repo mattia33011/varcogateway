@@ -130,24 +130,10 @@ func (a agentgateway) Capabilities() driver.Capabilities {
 		RateLimitUnits:      []v1alpha1.RateLimitUnit{v1alpha1.RateLimitPerSecond, v1alpha1.RateLimitPerMinute},
 		RateLimitPerReplica: !a.sharesLimit(),
 		RateLimitShared:     a.sharesLimit(),
-		Traffic:             traffic(),
+		Traffic:             traffic,
 		CORS:                true,
 		Recording:           true,
 		LastUse:             a.usesVerifier(),
-	}
-}
-
-// traffic names the metrics of agentgateway 1.8.1 (telemetry/metrics.rs and
-// ProxyResponseReason in proxy/mod.rs). The histogram is a classic one unless its
-// configuration asks for native ones alone: there is then no latency to read.
-func traffic() *driver.TrafficMetrics {
-	return &driver.TrafficMetrics{
-		Requests: "agentgateway_requests_total", Duration: "agentgateway_request_duration_seconds",
-		RouteLabel: "route", GatewayLabel: "gateway", StatusLabel: "status", ReasonLabel: "reason",
-		Answered: "Upstream", RefusedKey: []string{"APIKeyAuth", "Authorization"},
-		// ExtAuth is the verifier, which counts for all the replicas.
-		RefusedRateLimit: []string{"RateLimit", "ExtAuth"},
-		NotReached:       []string{"UpstreamFailure", "NoHealthyBackend", "Timeout"},
 	}
 }
 

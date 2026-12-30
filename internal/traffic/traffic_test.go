@@ -16,15 +16,28 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mattia33011/varcogateway/internal/driver/agentgateway"
+	"github.com/mattia33011/varcogateway/internal/driver"
 )
 
 var now = time.Unix(1_800_000_000, 0)
 
+// metrics is how a driver reads the figures, with a name in place of each query. A
+// limit has none.
+func metrics(s driver.TrafficScope) driver.Traffic {
+	query := func(name string) driver.Figure {
+		return driver.Figure{Query: name + "(" + strings.Join(s.Routes, ",") + ")[" + s.Window + "]"}
+	}
+	return driver.Traffic{
+		Requests: query("requests"), BackendErrors: query("errors"), RefusedKey: query("key"),
+		RefusedRateLimit: driver.Figure{Missing: "It has none."},
+		Latency:          query("buckets"), LatencyUnit: time.Millisecond, Known: "known(" + s.Host.Gateway.Name + ")",
+	}
+}
+
 func target() Target {
 	return Target{
-		Metrics: agentgateway.New(agentgateway.Options{}).Capabilities().Traffic, Namespace: "apim", Routes: []string{"varco-orders", "varco-orders.2"},
-		GatewayNamespace: "infra", GatewayName: "public",
+		Traffic: metrics, Routes: []string{"varco-orders", "varco-orders.2"},
+		Host: driver.Host{Namespace: "apim", Gateway: driver.Gateway{Namespace: "infra", Name: "public"}},
 	}
 }
 
@@ -40,16 +53,14 @@ func (p *prometheus) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	query := r.PostFormValue("query")
-	kind := "totals"
+	kind, _, _ := strings.Cut(query, "(")
 	switch {
 	case strings.HasSuffix(r.URL.Path, "query_range"):
-		kind = "steps"
+		kind += " by step"
 	case strings.HasPrefix(query, "histogram_quantile(0.5,"):
 		kind = "p50"
 	case strings.HasPrefix(query, "histogram_quantile("):
 		kind = "p95"
-	case strings.HasPrefix(query, "count("):
-		kind = "gateway"
 	}
 	p.queries[kind], p.token = query, r.Header.Get("Authorization")
 	_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"x","result":[%s]}}`, p.answers[kind])
@@ -69,9 +80,7 @@ func reader(t *testing.T, p *prometheus, o Options) *Reader {
 	return r
 }
 
-func one(reason, status, value string) string {
-	return fmt.Sprintf(`{"metric":{"reason":%q,"status":%q},"value":[1800000000.0,%q]}`, reason, status, value)
-}
+func one(value string) string { return fmt.Sprintf(`{"metric":{},"value":[1800000000.0,%q]}`, value) }
 
 func TestRead(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "token")
@@ -79,41 +88,30 @@ func TestRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &prometheus{answers: map[string]string{
-		"totals": strings.Join([]string{
-			one("Upstream", "200", "90"), one("Upstream", "503", "4"), one("UpstreamFailure", "503", "2"), one("Timeout", "504", "1"),
-			one("APIKeyAuth", "401", "4"), one("Authorization", "403", "3"), one("RateLimit", "429", "2"), one("ExtAuth", "429", "3"), one("Upstream", "404", "3"), one("Upstream", "500", "NaN"),
-		}, ","),
-		"p50": `{"metric":{},"value":[1800000000,"0.012"]}`, "p95": `{"metric":{},"value":[1800000000,"NaN"]}`,
-		"steps": fmt.Sprintf(`{"metric":{"reason":"Upstream","status":"200"},"values":[[%d,"8"],[%d,"2"]]},
-			{"metric":{"reason":"Upstream","status":"500"},"values":[[%d,"1"]]},
-			{"metric":{"reason":"APIKeyAuth","status":"401"},"values":[[%d,"9"]]}`,
-			now.Unix(), now.Unix()-120, now.Unix(), now.Unix()),
+		"requests": one("105"), "errors": one("7"), "p50": one("12"), "p95": one("NaN"),
+		"requests by step": fmt.Sprintf(`{"metric":{},"values":[[%d,"9"],[%d,"2"]]}`, now.Unix(), now.Unix()-120),
+		"errors by step":   fmt.Sprintf(`{"metric":{},"values":[[%d,"1"]]}`, now.Unix()),
 	}}
 	r := reader(t, p, Options{TokenFile: file})
 	got, err := r.Read(t.Context(), target(), Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Without a Key is told apart: the check of Varco makes some of them too.
-	if got.Requests != 105 || got.BackendErrors != 7 || got.RefusedNoKey != 7 || got.RefusedRateLimit != 5 || got.P50 != 0.012 || !math.IsNaN(got.P95) {
+	// Nothing about a figure is none; one that the driver has not is not known.
+	if got.Requests != 105 || got.BackendErrors != 7 || got.RefusedNoKey != 0 || !math.IsNaN(got.RefusedRateLimit) || got.P50 != 0.012 || !math.IsNaN(got.P95) {
 		t.Errorf("traffic = %+v", got)
 	}
 	n := len(got.Points)
 	if n != 30 || got.Points[n-1] != (Point{now.UTC(), 9, 1}) || got.Points[n-2].Requests != 2 || got.Points[0].Requests != 0 {
 		t.Errorf("points = %+v", got.Points)
 	}
-	const selector = `{route=~"apim/varco-orders|apim/varco-orders\\.2"}`
-	if q := p.queries["totals"]; q != `sum by (reason, status) (increase(agentgateway_requests_total`+selector+`[3600s]))` {
-		t.Errorf("totals = %s", q)
-	}
-	if q := p.queries["steps"]; !strings.Contains(q, "[120s]") {
-		t.Errorf("steps = %s", q)
-	}
-	if q := p.queries["p95"]; !strings.Contains(q, "agentgateway_request_duration_seconds_bucket{") || !strings.Contains(q, `reason="Upstream"`) {
-		t.Errorf("p95 = %s", q)
-	}
-	if q := p.queries["gateway"]; !strings.Contains(q, `{gateway="infra/public"}`) {
-		t.Errorf("gateway = %s", q)
+	for kind, want := range map[string]string{
+		"requests": "requests(varco-orders,varco-orders.2)[3600s]", "requests by step": "requests(varco-orders,varco-orders.2)[120s]",
+		"p95": "histogram_quantile(0.95, buckets(varco-orders,varco-orders.2)[3600s])", "known": "known(public)",
+	} {
+		if p.queries[kind] != want {
+			t.Errorf("%s = %s", kind, p.queries[kind])
+		}
 	}
 
 	// A token that was rotated is read again.
@@ -129,7 +127,7 @@ func TestRead(t *testing.T) {
 }
 
 func TestNothingToRead(t *testing.T) {
-	r := reader(t, &prometheus{answers: map[string]string{"gateway": `{"metric":{},"value":[1,"3"]}`}}, Options{})
+	r := reader(t, &prometheus{answers: map[string]string{"known": one("3")}}, Options{})
 	if _, err := r.Read(t.Context(), target(), Day); !errors.Is(err, ErrNoRequests) {
 		t.Errorf("err = %v", err)
 	}
@@ -138,7 +136,7 @@ func TestNothingToRead(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 	// Only requests that were refused are traffic too.
-	r = reader(t, &prometheus{answers: map[string]string{"totals": one("APIKeyAuth", "401", "3")}}, Options{})
+	r = reader(t, &prometheus{answers: map[string]string{"key": one("3")}}, Options{})
 	if got, err := r.Read(t.Context(), target(), Week); err != nil || got.RefusedNoKey != 3 {
 		t.Errorf("traffic = %+v, %v", got, err)
 	}

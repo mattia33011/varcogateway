@@ -6,7 +6,6 @@ package driver
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
 )
@@ -65,38 +64,9 @@ type Capabilities struct {
 	// LastUse tells whether the verifier of Varco learns which Key every request
 	// that is let in has: it then keeps the last day each was used.
 	LastUse bool
-	// Traffic names the metrics that tell the traffic of a route, nil when the
-	// implementation has none that Varco can read.
-	Traffic *TrafficMetrics
-}
-
-// TrafficMetrics are the metrics of an implementation, as Prometheus holds them.
-type TrafficMetrics struct {
-	// Requests is a counter, Duration a histogram in seconds, both with these
-	// labels: the route and the Gateway as namespace/name, the status, and the
-	// reason of the answer.
-	Requests, Duration                                 string
-	RouteLabel, GatewayLabel, StatusLabel, ReasonLabel string
-	// Answered is the reason of what the backend answered itself.
-	Answered string
-	// RefusedKey are those of a request without a valid Key, an expired one
-	// included, and RefusedRateLimit those of one over the limit, when it was
-	// answered 429: a Gateway can have the same reason for other refusals.
-	RefusedKey       []string
-	RefusedRateLimit []string
-	// NotReached are those of requests that got no answer from the backend.
-	NotReached []string
-}
-
-// OverLimit tells whether a request was refused by a rate limit.
-func (m *TrafficMetrics) OverLimit(reason, status string) bool {
-	return status == "429" && slices.Contains(m.RefusedRateLimit, reason)
-}
-
-// BackendFailed tells whether a request ended with an error of the backend: it
-// answered a 5xx, or was not reached.
-func (m *TrafficMetrics) BackendFailed(reason, status string) bool {
-	return slices.Contains(m.NotReached, reason) || reason == m.Answered && strings.HasPrefix(status, "5")
+	// Traffic tells how Prometheus holds the traffic of an API, nil when the
+	// implementation has no metrics that Varco can read.
+	Traffic func(TrafficScope) Traffic
 }
 
 // Missing returns a reason for every setting of the exposure that needs

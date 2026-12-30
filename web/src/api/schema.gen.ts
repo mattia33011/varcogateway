@@ -1241,19 +1241,32 @@ export interface components {
             period: components["schemas"]["TrafficPeriod"];
             figures?: components["schemas"]["TrafficFigures"];
             points?: components["schemas"]["TrafficPoint"][];
+            /** @description The figures that the metrics of this Gateway cannot tell. */
+            missing?: components["schemas"]["MissingFigure"][];
+            /**
+             * @description True while the backend has no ready endpoints, on a Gateway that counts
+             *     none of the requests it refuses for that: they are in no figure.
+             */
+            backendDownUncounted?: boolean;
+        };
+        MissingFigure: {
+            /** @enum {string} */
+            figure: "requests" | "backendErrors" | "refusedNoKey" | "refusedRateLimit" | "latency";
+            /** @description Why, in words for who reads the panel. */
+            message: string;
         };
         /**
-         * @description Counts are estimates of Prometheus, rounded. A latency is absent when the
-         *     backend answered nothing.
+         * @description Counts are estimates of Prometheus, rounded. One that is absent is in
+         *     `missing`. A latency is absent also when the backend answered nothing.
          */
         TrafficFigures: {
             /** @description All but those refused for the lack of a valid key. */
-            requests: number;
+            requests?: number;
             /** @description Answers 5xx of the backend, and requests that did not reach it. */
-            backendErrors: number;
+            backendErrors?: number;
             /** @description Includes the check of Varco, about two a minute. */
-            refusedNoKey: number;
-            refusedRateLimit: number;
+            refusedNoKey?: number;
+            refusedRateLimit?: number;
             /** Format: double */
             latencyP50Ms?: number;
             /** Format: double */
