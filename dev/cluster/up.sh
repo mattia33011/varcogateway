@@ -6,6 +6,7 @@
 #   HTTP_PORT        port on 127.0.0.1 that the load balancer publishes for the port 80
 #   KUBECONFIG_FILE  where the kubeconfig of the cluster is written
 #   WITH_DEX         0 leaves out Dex
+#   WITH_VARCO       0 leaves out the CRDs of Varco and the permissions of the people
 #   IMPLEMENTATION   agentgateway, or envoy-gateway
 #   K3S_IMAGE        the version of Kubernetes. The oldest and the newest that both
 #                    Gateways support are in .github/workflows/cluster.yml
@@ -72,8 +73,10 @@ else
   kubectl apply -f "$DIR/manifests.yaml" -f "$DIR/agentgateway.yaml"
 fi
 # The resources of Varco, as the chart will install them.
-kubectl apply --server-side -f "$DIR/../../deploy/chart/templates/crds/"
-kubectl wait --for=condition=Established --timeout=60s crd/apis.varcogateway.dev
+if [[ ${WITH_VARCO:-1} != 0 ]]; then
+  kubectl apply --server-side -f "$DIR/../../deploy/chart/templates/crds/"
+  kubectl wait --for=condition=Established --timeout=60s crd/apis.varcogateway.dev
+fi
 
 # One random key per checkout: only its hash goes into the cluster.
 if [[ ! -s "$LOCAL/api-key" ]]; then
@@ -95,7 +98,9 @@ EOF
 if [[ ${WITH_DEX:-1} != 0 ]]; then
   "$DIR/dex.sh"
 fi
-"$DIR/permissions.sh"
+if [[ ${WITH_VARCO:-1} != 0 ]]; then
+  "$DIR/permissions.sh"
+fi
 
 if [[ ${PROXY_REPLICAS:-1} != 1 ]]; then
   if [[ $IMPLEMENTATION == agentgateway ]]; then
