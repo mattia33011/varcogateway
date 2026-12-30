@@ -112,7 +112,8 @@ On Envoy Gateway:
 
 - **A large answer can stall for some seconds** if the recorder hangs, with its connections open, while it records. Varco takes the
   recording off within about three seconds, and later calls are not touched; an answer already on its way goes on only when the
-  cluster has killed the recorder. On k3d answers of 2 MB stalled for 5 seconds at most. If the timeout of the API is shorter, the answer is cut. The panel says so
+  cluster has killed the recorder. On k3d answers of 2 MB stalled for 7 seconds at most, with 1 and with 3 proxies. One that hangs in the first moments after it
+  started, before its startup probe has passed, is killed only after about a minute and a half: answers stalled for 10 seconds, and one until the timeout of its API, 30 seconds. If the timeout of the API is shorter, the answer is cut. The panel says so
   before a start. A recorder that is down does not do this.
 - Of a call refused with 401 only the method, the path and the answer are shown.
 - The Consumer, and the path that the Backend received, are not known. The duration is measured by the recorder.

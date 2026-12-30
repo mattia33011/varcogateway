@@ -250,6 +250,35 @@ func TestRecordingOnAGateway(t *testing.T) {
 			t.Errorf("response = %+v", detail.Response)
 		}
 	})
+	e.step("every proxy sends its calls", func() {
+		proxies := e.proxies()
+		n := enough(proxies, 5)
+		// Every request is a new connection, which can reach another proxy. One of them
+		// can be told to send a moment after the others: then all are sent again.
+		for try := 1; ; try++ {
+			path, seen := fmt.Sprintf("/recorded/every/%d", try), 0
+			for range n {
+				if status, body := e.request(path, key); status != http.StatusOK {
+					t.Fatalf("%d %s", status, body)
+				}
+			}
+			for deadline := time.Now().Add(10 * time.Second); seen < n && time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+				seen = 0
+				for _, c := range read().Calls {
+					if c.Path == path {
+						seen++
+					}
+				}
+			}
+			t.Logf("%d proxies, %d calls, %d seen", proxies, n, seen)
+			if seen == n {
+				return
+			}
+			if try == 3 {
+				t.Fatal("not every proxy sends its calls")
+			}
+		}
+	})
 	e.step("a long body is cut, one that is not text is not shown", func() {
 		post("/recorded/long", strings.Repeat("è", 40_000), key)
 		post("/recorded/binary", "\x00\xff\xfe", key)
@@ -528,6 +557,16 @@ func TestARecordingDisturbsNobody(t *testing.T) {
 		same("after the recorder crashed")
 	})
 	e.step("the recorder is stuck while it records", func() {
+		// It has just started again. Until its startup probe has passed, the cluster gives
+		// it a minute, and not the few seconds of one that is running.
+		e.eventually("the recorder to be past its startup probe", func() (bool, string) {
+			p := e.recorderPod()
+			if p == nil || len(p.Status.ContainerStatuses) != 1 {
+				return false, "no recorder"
+			}
+			c := p.Status.ContainerStatuses[0]
+			return c.State.Running != nil && c.Started != nil && *c.Started, fmt.Sprintf("%+v", c)
+		})
 		signalRecorder(t, "STOP")
 		start := time.Now()
 		// One every half second, whatever became of those before.
