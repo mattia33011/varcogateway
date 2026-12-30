@@ -136,13 +136,17 @@ spec:
               containerPort: {{ .Values.recording.panelPort }}
             - name: health
               containerPort: {{ .Values.recording.healthPort }}
-          # One that is stuck can hold back large answers on some Gateways: it is killed
-          # soon, and with nothing to wait for.
+          # One that is stuck holds back large answers on some Gateways until it is gone:
+          # it is killed soon, and with nothing to wait for. A start can take longer.
+          startupProbe:
+            httpGet: {path: /healthz, port: health}
+            periodSeconds: 1
+            failureThreshold: 60
           livenessProbe:
             httpGet: {path: /healthz, port: health}
-            periodSeconds: 3
-            timeoutSeconds: 2
-            failureThreshold: 3
+            periodSeconds: 2
+            timeoutSeconds: 1
+            failureThreshold: 2
             terminationGracePeriodSeconds: 1
           # Ready only once it has read its certificate.
           readinessProbe:

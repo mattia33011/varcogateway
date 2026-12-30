@@ -39,7 +39,7 @@ type Capabilities struct {
 	// Recording tells whether the driver is a Recorder.
 	Recording bool
 	// RecordingCanStall is true when the proxy sends the copies while the call passes: a
-	// recorder that stops reading holds back a large answer, until Varco finds out.
+	// recorder that stops reading holds back a large answer, until the cluster kills it.
 	RecordingCanStall bool
 	// RecordingByPolicy is true when the proxy finds the recorder by its Service, so
 	// that a BackendTLSPolicy is what encrypts the copies.

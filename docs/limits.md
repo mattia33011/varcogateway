@@ -110,8 +110,10 @@ On agentgateway:
 
 On Envoy Gateway:
 
-- **A large answer can stall for some seconds** if the recorder hangs, with its connections open, while it records. It goes on when Varco
-  takes the recording off. The panel says so before a start. A recorder that is down does not do this.
+- **A large answer can stall for some seconds** if the recorder hangs, with its connections open, while it records. Varco takes the
+  recording off within about three seconds, and later calls are not touched; an answer already on its way goes on only when the
+  cluster has killed the recorder. On k3d answers of 2 MB stalled for 5 seconds at most. If the timeout of the API is shorter, the answer is cut. The panel says so
+  before a start. A recorder that is down does not do this.
 - Of a call refused with 401 only the method, the path and the answer are shown.
 - The Consumer, and the path that the Backend received, are not known. The duration is measured by the recorder.
 - What passes in a WebSocket is not shown: the copy ends when it opens.

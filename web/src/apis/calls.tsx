@@ -44,7 +44,7 @@ const endings: Record<NonNullable<Recording["endedBecause"]>, string> = {
 };
 
 const stalls =
-  "While it is recorded, a large answer can stall for some seconds if the recorder stops reading. Varco then stops the recording.";
+  "While it is recorded, a large answer can stall for some seconds if the recorder hangs, and is cut if the timeout of the API is shorter. Varco then stops the recording.";
 
 const lasted = (ms: number) =>
   ms < 10 ? `${ms.toFixed(1)} ms` : `${number.format(Math.round(ms))} ms`;

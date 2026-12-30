@@ -1125,7 +1125,8 @@ export interface components {
             state: "none" | "recording" | "ended" | "disabled" | "unsupported" | "unavailable";
             /**
              * @description While it is recorded, a large answer can stall for some seconds if the
-             *     recorder stops reading. It depends on the Gateway.
+             *     recorder hangs, and is cut if the timeout of the API is shorter. It
+             *     depends on the Gateway.
              */
             canStall?: boolean;
             /**
