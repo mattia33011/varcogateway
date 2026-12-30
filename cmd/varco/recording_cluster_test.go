@@ -400,17 +400,23 @@ func (e *e2e) panelKilled() {
 	t.Logf("the recorder took the recording off %s after", time.Since(start).Round(time.Second))
 }
 
-// onNodes runs a command in the nodes of the cluster, which are containers.
-func onNodes(t *testing.T, command string) {
+// signalRecorder sends a signal to the process of the recorder, from the nodes of the
+// cluster, which are containers. They have no pkill.
+func signalRecorder(t *testing.T, signal string) {
 	t.Helper()
-	nodes := strings.Fields(os.Getenv("VARCO_E2E_NODES"))
-	if len(nodes) == 0 {
-		t.Fatal("VARCO_E2E_NODES is not set: run dev/cluster/e2e.sh")
-	}
-	for _, node := range nodes {
-		if out, err := exec.CommandContext(context.Background(), "docker", "exec", node, "sh", "-c", command).CombinedOutput(); err != nil { //nolint:gosec // a node of the cluster of this test
-			t.Logf("%s on %s: %v %s", command, node, err, out)
+	found := ""
+	for _, node := range strings.Fields(os.Getenv("VARCO_E2E_NODES")) {
+		script := `for p in /proc/[0-9]*; do
+  case "$(tr '\0' ' ' <"$p/cmdline" 2>/dev/null)" in */varco\ recorder\ *) kill -` + signal + ` "${p#/proc/}" && echo "${p#/proc/}";; esac
+done`
+		out, err := exec.CommandContext(context.Background(), "docker", "exec", node, "sh", "-c", script).CombinedOutput() //nolint:gosec // a node of the cluster of this test
+		if err != nil {
+			t.Logf("%s on %s: %v %s", signal, node, err, out)
 		}
+		found += strings.TrimSpace(string(out))
+	}
+	if found == "" {
+		t.Fatalf("no recorder to send %s to: run dev/cluster/e2e.sh, which sets VARCO_E2E_NODES", signal)
 	}
 }
 
@@ -492,7 +498,7 @@ func TestARecordingDisturbsNobody(t *testing.T) {
 		same("after the recorder was replaced")
 	})
 	e.step("the recorder crashes while it records", func() {
-		onNodes(t, "pkill -KILL -f '^/varco recorder'")
+		signalRecorder(t, "KILL")
 		start := time.Now()
 		e.eventually("nothing to be sent", e.nothingSent)
 		t.Logf("the Gateway was told %s after", time.Since(start).Round(10*time.Millisecond))
@@ -502,7 +508,7 @@ func TestARecordingDisturbsNobody(t *testing.T) {
 		same("after the recorder crashed")
 	})
 	e.step("the recorder is stuck while it records", func() {
-		onNodes(t, "pkill -STOP -f '^/varco recorder'")
+		signalRecorder(t, "STOP")
 		start := time.Now()
 		slow := time.Duration(0)
 		for time.Since(start) < 25*time.Second {
