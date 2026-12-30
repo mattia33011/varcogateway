@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/mattia33011/varcogateway/internal/database"
+	"github.com/mattia33011/varcogateway/internal/database/databasetest"
 )
 
 const actor = "oidc:editor@example.com"
@@ -31,12 +32,7 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	logs := &bytes.Buffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
-	d := database.New(filepath.Join(t.TempDir(), "varco.db"), slog.New(slog.DiscardHandler))
-	t.Cleanup(func() {
-		if err := d.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	d := databasetest.New(t)
 	db, err := d.Conn(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -152,9 +148,7 @@ func TestFinishWithABrokenDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.db.ExecContext(t.Context(), "PRAGMA query_only = 1"); err != nil {
-		t.Fatal(err)
-	}
+	databasetest.ReadOnly(t, e.db)
 	change.Finish(t.Context(), Success)
 	if got := e.rows(t); got[0].Outcome != "failure" || got[0].Completed {
 		t.Errorf("rows = %+v", got)
@@ -194,8 +188,7 @@ func TestWhatCannotBeRecorded(t *testing.T) {
 	}
 
 	// All the events of a change or none.
-	if _, err := e.db.ExecContext(t.Context(), `CREATE TRIGGER full BEFORE INSERT ON history
-		WHEN NEW.action = 'access.grant' BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+	if _, err := e.db.ExecContext(t.Context(), "CREATE UNIQUE INDEX one_name ON history (resource_name)"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.store.Begin(t.Context(), actor, good, Event{Action: AccessGrant, Name: "orders"}); err == nil {

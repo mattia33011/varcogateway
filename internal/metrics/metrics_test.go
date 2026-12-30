@@ -93,6 +93,16 @@ func TestMetrics(t *testing.T) {
 		t.Log(got)
 	}
 
+	// Of several replicas one tells what is in the cluster.
+	follows := scrape(t, Options{Cluster: kube, Leading: func() bool { return false }})
+	if !strings.Contains(follows, "varco_leader 0\n") || !strings.Contains(follows, "varco_build_info") ||
+		strings.Contains(follows, "varco_api_state{") || strings.Contains(follows, "varco_keys") {
+		t.Errorf("a replica that does not lead tells %s", follows)
+	}
+	if !strings.Contains(got, "varco_leader 1\n") {
+		t.Error("the only replica does not lead")
+	}
+
 	// A cluster that is gone leaves out what comes from it.
 	gone := interceptor.NewClient(kube, interceptor.Funcs{
 		List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {

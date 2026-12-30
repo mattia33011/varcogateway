@@ -4,6 +4,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -36,16 +37,35 @@ type pendingLogin struct {
 	Expires  time.Time `json:"e"`
 }
 
-func newSeal() (cipher.AEAD, error) {
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		return nil, fmt.Errorf("generate key: %w", err)
+// loginKeyBytes makes AES-256.
+const loginKeyBytes = 32
+
+// errNoLoginKey marks a login that cannot go on because the shared key was not
+// read.
+var errNoLoginKey = errors.New("the key of the logins in progress was not read")
+
+// cookieSeal returns what protects the cookie, asking for the key the first time.
+func (s *Service) cookieSeal(ctx context.Context) (cipher.AEAD, error) {
+	if seal := s.seal.Load(); seal != nil {
+		return *seal, nil
+	}
+	key, err := s.loginKey(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errNoLoginKey, err)
+	}
+	if len(key) != loginKeyBytes {
+		return nil, fmt.Errorf("%w: it has %d bytes", errNoLoginKey, len(key))
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, fmt.Errorf("prepare cipher: %w", err)
 	}
-	return cipher.NewGCMWithRandomNonce(block)
+	seal, err := cipher.NewGCMWithRandomNonce(block)
+	if err != nil {
+		return nil, fmt.Errorf("prepare cipher: %w", err)
+	}
+	s.seal.Store(&seal)
+	return seal, nil
 }
 
 // randomValue returns 256 random bits as text.
@@ -57,22 +77,30 @@ func randomValue() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-func (s *Service) sealLogin(p pendingLogin) (string, error) {
+func (s *Service) sealLogin(ctx context.Context, p pendingLogin) (string, error) {
+	seal, err := s.cookieSeal(ctx)
+	if err != nil {
+		return "", err
+	}
 	data, err := json.Marshal(p)
 	if err != nil {
 		return "", fmt.Errorf("encode pending login: %w", err)
 	}
 	// The nil nonce is required: the cipher picks a random one for every message.
-	return base64.RawURLEncoding.EncodeToString(s.seal.Seal(nil, nil, data, []byte(loginCookie))), nil //nolint:gosec
+	return base64.RawURLEncoding.EncodeToString(seal.Seal(nil, nil, data, []byte(loginCookie))), nil //nolint:gosec
 }
 
-func (s *Service) openLogin(value string) (pendingLogin, error) {
+func (s *Service) openLogin(ctx context.Context, value string) (pendingLogin, error) {
 	var p pendingLogin
+	seal, err := s.cookieSeal(ctx)
+	if err != nil {
+		return p, err
+	}
 	sealed, err := base64.RawURLEncoding.Strict().DecodeString(value)
 	if err != nil {
 		return p, errors.New("login cookie not decoded")
 	}
-	data, err := s.seal.Open(nil, nil, sealed, []byte(loginCookie))
+	data, err := seal.Open(nil, nil, sealed, []byte(loginCookie))
 	if err != nil {
 		return p, errors.New("login cookie not authentic")
 	}

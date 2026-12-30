@@ -26,7 +26,9 @@ func start(t *testing.T, cluster *rest.Config, o controller.Options) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		controller.Run(ctx, cluster, o, 100*time.Millisecond)
+		if err := controller.Run(ctx, cluster, o, 100*time.Millisecond); err != nil {
+			t.Error(err)
+		}
 	}()
 	t.Cleanup(func() {
 		cancel()

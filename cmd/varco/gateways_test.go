@@ -67,7 +67,9 @@ func TestWatchingWithoutACluster(t *testing.T) {
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				newWatching(ctx, slog.New(slog.NewJSONHandler(logs, nil)), cfg, test.restConfig).run(ctx)
+				if err := newWatching(ctx, slog.New(slog.NewJSONHandler(logs, nil)), cfg, test.restConfig).run(ctx); err != nil {
+					t.Error(err)
+				}
 			}()
 			t.Cleanup(func() {
 				cancel()
@@ -107,7 +109,9 @@ func TestWatchingWithoutGateways(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		newWatching(ctx, slog.New(slog.NewJSONHandler(logs, nil)), cfg, &rest.Config{Host: "://"}).run(ctx)
+		if err := newWatching(ctx, slog.New(slog.NewJSONHandler(logs, nil)), cfg, &rest.Config{Host: "://"}).run(ctx); err != nil {
+			t.Error(err)
+		}
 	}()
 	select {
 	case <-done:

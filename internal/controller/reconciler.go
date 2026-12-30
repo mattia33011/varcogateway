@@ -87,6 +87,8 @@ type Options struct {
 	// Certificates keeps what was found of the certificate of each HTTPS host.
 	// Without one a record with the default interval is used.
 	Certificates *CertificateChecks
+	// Election is nil when there is one replica.
+	Election *Election
 	// Encryption is what is known of the services of Varco that the Gateways
 	// call. A driver that needs one that is not there only waits.
 	Encryption *Encryption

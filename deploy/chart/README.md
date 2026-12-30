@@ -134,13 +134,20 @@ APIs that a Developer sees is kept for `config.permissions.listCacheSeconds`.
 | `persistence.size` | `1Gi` | Size of the claim the chart makes. |
 | `persistence.storageClassName` | cluster default | |
 | `persistence.existingClaim` | none | Use this claim and make none. |
+| `postgresql.address` | none | `host:port` of a PostgreSQL of yours, in place of the volume: Varco then runs in [more than one replica](#more-than-one-replica). |
+| `postgresql.database`, `postgresql.username` | `varco`, `varco` | A database for Varco alone, and the user that owns it. |
+| `postgresql.passwordSecret` | none | The `name` and `key` (`password`) of a Secret of yours. |
+| `postgresql.tls` | `true` | Turn it off only for a PostgreSQL reached over a network you trust. |
+| `postgresql.caSecret` | none | The `name` and `key` (`ca.crt`) of a Secret with the authority of its certificate. Empty: those of the system. |
+| `postgresql.replicas` | `2` | All serve the panel; one at a time runs the controller. |
+| `postgresql.copyHistory` | `false` | Copies the history from the volume before the upgrade. For one upgrade alone. |
 | `resources` | requests 25m CPU, 64Mi | No limits by default. |
 | `service.port` | `80` | Port of the ClusterIP Service. |
 | `nodeSelector`, `tolerations`, `affinity` | empty | Passed to the pod. |
 
-Not configurable on purpose: one replica, strategy `Recreate` (SQLite on a
-`ReadWriteOnce` volume, and two controllers would take the same addresses), the
-Service type, the security context.
+Not configurable on purpose: without PostgreSQL one replica and the strategy
+`Recreate` (SQLite on a `ReadWriteOnce` volume), the Service type, the security
+context.
 
 The OIDC client secret is read once at startup, and it is not part of the
 checksum: after rotating it run `kubectl -n <ns> rollout restart deployment/<name>`.
@@ -179,6 +186,7 @@ Role `<name>` in the **release namespace**:
 | `secrets`: get, update, only `<name>-authority`, `<name>-verifier-tls` and `<name>-recorder-tls`. Only with a verifier or a recorder, and only what each needs | What Varco makes their certificates with, and proves with that it is the panel. Of `verifier.certificateSecret`: get. |
 | `services`: get, only the verifier and the recorder; `endpointslices`: list. Only when they are there | Whether a pod of each answers over TLS, before anything calls it. |
 | `envoyextensionpolicies` (gateway.envoyproxy.io): list, create; get, update, only `varco-recording-<namespace>.<gateway>`. Only with `recording.enabled` and a class of `envoy-gateway` | The policy that makes the Gateway send copies, and those of others that are in the way. |
+| `leases` (`coordination.k8s.io`): create; get, update, only `<name>`. Only with PostgreSQL | Which replica runs the controller. `create` cannot be limited to a name. |
 | `services`: get, list | Check before a deploy and suggestions (#16, #17), when the release namespace is a backend namespace. |
 | `endpointslices` (`discovery.k8s.io`): list | Whether a backend has a ready endpoint, and how many replicas of the proxy are ready, when the release namespace is a backend or a Gateway namespace. |
 
@@ -285,6 +293,48 @@ spec:
 
 [The limits in detail](../../docs/limits.md#envoy-gateway).
 
+## More than one replica
+
+With a PostgreSQL, sessions and history are there and not on a volume, and Varco runs in two replicas. An update, or a node
+that is lost, does not take the panel away. The APIs never depended on it. PostgreSQL is yours: the chart installs none.
+
+```yaml
+postgresql:
+  address: postgresql.databases.svc:5432
+  passwordSecret: {name: varco-postgresql}        # key: password
+  caSecret: {name: varco-postgresql, key: ca.crt} # when no public authority signs its certificate
+```
+
+- Versions 14 to 18. Give Varco **a database of its own, owned by its user**: it makes its tables there at the first start.
+- The connection uses TLS, and the certificate must be for the host of `address`. The password is read again at every connection:
+  a new one needs no restart.
+- All the replicas serve the panel. One runs the controller, and holds the `Lease` `<name>`. If it stops, another takes over in
+  about 2 seconds; if it disappears, in about 15 to 21, and then it looks at the APIs one at a time. One that loses the `Lease` writes nothing more and starts again.
+- **While PostgreSQL does not answer, the panel does not either.** The APIs and the controller go on.
+- Each replica opens at most 10 connections, and an update has one replica more. A pooler in transaction mode should work, but was not tried.
+- Recorded calls are in the memory of the recorder, and every replica shows them. A replica that stops does not end a recording.
+- `varco_*` metrics come from the replica that runs the controller, so a sum counts once. `varco_leader` is 1 there and 0 elsewhere;
+  only `varco_build_info` comes from all.
+
+### Move from the volume to PostgreSQL
+
+Varco must be stopped: the one on the volume knows nothing of the `Lease`. The APIs keep answering. `helm upgrade` refuses to go on
+while it runs; **a tool that only renders the chart (Argo CD, `helm template`) cannot check it**, so stop it yourself first.
+
+```sh
+kubectl -n varco scale deployment/varco --replicas=0
+kubectl -n varco wait pod -l app.kubernetes.io/name=varco,app.kubernetes.io/instance=varco --for=delete
+helm upgrade varco oci://ghcr.io/mattia33011/charts/varco --version <version> -n varco -f values.yaml \
+  --set postgresql.copyHistory=true
+```
+
+- `values.yaml` has the `postgresql` section. **With Helm 4 add `--force-conflicts`**: the number of replicas was changed by `kubectl`. Helm 3 does not have it, nor need it.
+- With `copyHistory` a Job copies the history before the new version starts, all or nothing, and only onto an empty one. Leave it
+  out to start from an empty history. **Turn it off after**: another upgrade with it stops, because the history is no longer empty.
+- Sessions are not copied: everybody signs in again.
+- The volume is left as it was. To go back, take the `postgresql` section out and upgrade: Varco finds the sessions and history of before
+  the move, without what was done since.
+
 ## Recording of calls
 
 With `recording.enabled`, who may change an API can record its calls from the panel, for 15 minutes at a time, and
@@ -313,6 +363,7 @@ With `metrics.enabled`, Varco exposes to Prometheus:
 | Metric | Labels |
 |---|---|
 | `varco_build_info` | `version` |
+| `varco_leader` | none: 1 for the replica that runs the controller |
 | `varco_api_state` | `api`, `state`, `reason`: 1 for the state the API is in |
 | `varco_api_backend_ready` | `api`: 1 or 0, absent when the backend is not checked |
 | `varco_certificate_expiry_timestamp_seconds` | `host` |
@@ -412,6 +463,6 @@ and `create` on `keys`, each binding names its Role). `dev/chart/can-i.sh` also
 checks a Developer against a cluster when `DEVELOPER` and `DEVELOPER_API` are set.
 
 `make lint-chart` (`dev/chart/check.sh`) lints and renders the chart with each
-values file of `ci/`, checks what is rendered (Recreate, one replica, ClusterIP,
+values file of `ci/`, checks what is rendered (Recreate and one replica without PostgreSQL, ClusterIP,
 no wildcard, no write outside the release namespace, security context, claims,
 pull secrets, checksum) and that wrong values are refused.

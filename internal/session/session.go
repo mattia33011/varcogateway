@@ -23,6 +23,9 @@ const Lifetime = 8 * time.Hour
 
 const tokenBytes = 32
 
+// queryTimeout bounds a request of the panel on a database that does not answer.
+const queryTimeout = 10 * time.Second
+
 // ErrNotFound reports a token without a valid session: unknown, expired, logged
 // out or revoked.
 var ErrNotFound = errors.New("no such session")
@@ -60,6 +63,8 @@ func NewStore(conn Conn) *Store {
 
 // Create starts a session and returns its token. Expired sessions are dropped.
 func (s *Store) Create(ctx context.Context, id Identity) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
 	db, err := s.conn(ctx)
 	if err != nil {
 		return "", err
@@ -75,11 +80,11 @@ func (s *Store) Create(ctx context.Context, id Identity) (string, error) {
 	token := base64.RawURLEncoding.EncodeToString(random)
 
 	now := s.now()
-	if _, err := db.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at <= ?", now.Unix()); err != nil {
+	if _, err := db.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at <= $1", now.Unix()); err != nil {
 		return "", fmt.Errorf("drop expired sessions: %w", err)
 	}
 	if _, err := db.ExecContext(ctx,
-		"INSERT INTO sessions (token_hash, username, user_groups, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+		"INSERT INTO sessions (token_hash, username, user_groups, created_at, expires_at) VALUES ($1, $2, $3, $4, $5)",
 		hash(token), id.User, string(groups), now.Unix(), now.Add(Lifetime).Unix()); err != nil {
 		return "", fmt.Errorf("store session: %w", err)
 	}
@@ -88,6 +93,8 @@ func (s *Store) Create(ctx context.Context, id Identity) (string, error) {
 
 // Lookup returns the session of a token, or ErrNotFound.
 func (s *Store) Lookup(ctx context.Context, token string) (Session, error) {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
 	db, err := s.conn(ctx)
 	if err != nil {
 		return Session{}, err
@@ -96,7 +103,7 @@ func (s *Store) Lookup(ctx context.Context, token string) (Session, error) {
 	var groups string
 	var expires int64
 	err = db.QueryRowContext(ctx,
-		"SELECT username, user_groups, expires_at FROM sessions WHERE token_hash = ? AND expires_at > ?",
+		"SELECT username, user_groups, expires_at FROM sessions WHERE token_hash = $1 AND expires_at > $2",
 		hash(token), s.now().Unix()).Scan(&out.User, &groups, &expires)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -113,11 +120,13 @@ func (s *Store) Lookup(ctx context.Context, token string) (Session, error) {
 
 // Delete ends the session of a token, if there is one.
 func (s *Store) Delete(ctx context.Context, token string) error {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
 	db, err := s.conn(ctx)
 	if err != nil {
 		return err
 	}
-	if _, err := db.ExecContext(ctx, "DELETE FROM sessions WHERE token_hash = ?", hash(token)); err != nil {
+	if _, err := db.ExecContext(ctx, "DELETE FROM sessions WHERE token_hash = $1", hash(token)); err != nil {
 		return fmt.Errorf("delete session: %w", err)
 	}
 	return nil
@@ -125,6 +134,8 @@ func (s *Store) Delete(ctx context.Context, token string) error {
 
 // RevokeAll ends every session and returns how many there were.
 func (s *Store) RevokeAll(ctx context.Context) (int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
 	db, err := s.conn(ctx)
 	if err != nil {
 		return 0, err

@@ -185,8 +185,11 @@ func (o operations) ReplaceKey(ctx context.Context, request ReplaceKeyRequestObj
 	}
 
 	// Counted, and looked for a replacement, with nobody else making a Key.
-	o.keys.Lock()
-	defer o.keys.Unlock()
+	unlock, err := o.lock(ctx, LockKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	old, err := o.readKey(ctx, cluster, request.ConsumerName, request.KeyId)
 	if err != nil {
 		return nil, err

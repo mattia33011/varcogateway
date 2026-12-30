@@ -280,6 +280,41 @@
         }
       }
     },
+    "postgresql": {
+      "type": "object",
+      "description": "The PostgreSQL that several replicas share. Without an address, SQLite and one replica.",
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string",
+          "pattern": "^([^\\s/:@]+:[0-9]{1,5}|\\[[0-9A-Fa-f:.]+\\]:[0-9]{1,5})?$"
+        },
+        "database": {
+          "type": "string",
+          "minLength": 1
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1
+        },
+        "passwordSecret": {
+          "$ref": "#/definitions/secretEntry"
+        },
+        "tls": {
+          "type": "boolean"
+        },
+        "caSecret": {
+          "$ref": "#/definitions/secretEntry"
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "copyHistory": {
+          "type": "boolean"
+        }
+      }
+    },
     "persistence": {
       "type": "object",
       "additionalProperties": false,

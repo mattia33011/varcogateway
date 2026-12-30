@@ -18,6 +18,8 @@
 # E2E_STORE=1 installs a Valkey, with a password and TLS, where the rate limits are
 # counted for all the replicas of the proxy (PROXY_REPLICAS in up.sh), and runs only
 # the tests of that.
+# E2E_POSTGRESQL=1 installs a PostgreSQL, with a password and TLS, and runs only the
+# test of the panel in more than one replica, installed in the cluster with the chart.
 # E2E_KEEP=1 keeps the cluster it created. The logs of a failure (Varco, pods,
 # events) are in E2E_LOGS, .local/e2e by default. The default kubeconfig and the
 # active Docker context are never touched.
@@ -63,6 +65,7 @@ collect() {
   kubectl -n agentgateway-system logs deployment/agentgateway --tail=500 >"$LOGS/controller.log" 2>&1
   kubectl -n apim logs deployment/varco --tail=500 >"$LOGS/proxy.log" 2>&1
   kubectl -n apim logs -l app.kubernetes.io/name=varco-recorder --tail=200 --prefix >"$LOGS/recorder.log" 2>&1
+  kubectl -n apim logs -l app.kubernetes.io/instance=panel --tail=500 --prefix >"$LOGS/panel.log" 2>&1
   if [[ $IMPLEMENTATION == envoy-gateway ]]; then
     kubectl get securitypolicies,backendtrafficpolicies,backends,backendtlspolicies,envoyextensionpolicies -A -o yaml >"$LOGS/policies.yaml.txt" 2>&1
     kubectl -n envoy-gateway-system logs deployment/envoy-gateway --tail=500 >"$LOGS/controller.log" 2>&1
@@ -172,6 +175,21 @@ if [[ ${E2E_STORE:-0} == 1 ]]; then
   store=(--set verifier.store.address=store.apim.svc:6379 --set verifier.store.passwordSecret.name=store --set verifier.store.caSecret.name=store)
   export VARCO_E2E_STORE=1
 fi
+if [[ ${E2E_POSTGRESQL:-0} == 1 ]]; then
+  # The test reaches it through a port of this machine.
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -pkeyopt ec_param_enc:named_curve -nodes -days 2 -subj /CN=postgresql \
+    -addext 'subjectAltName=DNS:postgresql.apim.svc,IP:127.0.0.1' -keyout "$WORK/tls.key" -out "$WORK/ca.crt" 2>/dev/null
+  (umask 077 && openssl rand -hex 16 | tr -d '\n' >"$WORK/password")
+  # The password is of the volume: one that is there already keeps its own.
+  kubectl -n apim get secret postgresql >/dev/null 2>&1 ||
+    kubectl -n apim create secret generic postgresql --from-file="$WORK/tls.key" --from-file="$WORK/ca.crt" --from-file="$WORK/password"
+  for file in ca.crt password; do
+    kubectl -n apim get secret postgresql -o go-template="{{index .data \"$file\" | base64decode}}" >"$WORK/$file"
+  done
+  kubectl apply -f "$DIR/postgresql.yaml"
+  kubectl -n apim rollout status deployment/postgresql --timeout=300s
+  export VARCO_E2E_POSTGRESQL=$WORK
+fi
 # A tag of its own for each build, so that a cluster that stays takes the new one.
 tag=e2e-$(date +%s)
 docker build -q -t "varco:$tag" "$WORK/image"
@@ -192,7 +210,8 @@ for attempt in 1 2 3; do
   ((attempt < 3)) || exit 1
 done
 docker image rm "varco:$tag" >/dev/null
-helm template varco "$ROOT/deploy/chart" -n apim -f "$VALUES" --set image.repository=varco --set image.tag="$tag" ${store[@]+"${store[@]}"} \
+export VARCO_E2E_IMAGE_TAG=$tag
+[[ ${E2E_POSTGRESQL:-0} == 1 ]] || helm template varco "$ROOT/deploy/chart" -n apim -f "$VALUES" --set image.repository=varco --set image.tag="$tag" ${store[@]+"${store[@]}"} \
   --show-only templates/recorder.yaml --show-only templates/verifier.yaml --show-only templates/certificates.yaml | kubectl apply -n apim -f -
 # They are ready once Varco, which the test starts, has made their certificates.
 
@@ -208,5 +227,8 @@ else
 fi
 if [[ ${E2E_STORE:-0} == 1 ]]; then
   tests='TestALimitIsSharedByTheReplicas|TestTheTrafficOfAnAPIOnAGateway'
+fi
+if [[ ${E2E_POSTGRESQL:-0} == 1 ]]; then
+  tests=TestThePanelInSeveralReplicas
 fi
 go test -tags cluster -count=1 -timeout "${E2E_TIMEOUT:-60m}" -v -run "${E2E_RUN:-^($tests)\$}" ./cmd/varco 2>&1 | tee "$LOGS/go-test.log"

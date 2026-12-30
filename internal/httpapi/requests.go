@@ -242,8 +242,11 @@ func (o operations) CreateRequest(ctx context.Context, request CreateRequestRequ
 		return nil, refuse(http.StatusConflict, ProblemCodeApiNotRequestable, why.Message)
 	}
 
-	o.requests.Lock()
-	defer o.requests.Unlock()
+	unlock, err := o.lock(ctx, LockRequests)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	all, err := o.readRequests(ctx, cluster)
 	if err != nil {
 		return nil, err
@@ -435,8 +438,11 @@ func (o operations) judge(ctx context.Context, id string, verdict v1alpha1.Decis
 	}
 	// What the approval would create is checked as it is decided, with nobody
 	// else asking at the same time.
-	o.requests.Lock()
-	defer o.requests.Unlock()
+	unlock, err := o.lock(ctx, LockRequests)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	return o.decide(ctx, cluster, id, d, func(r *v1alpha1.AccessRequest) error {
 		consumers, err := o.readConsumers(ctx, cluster)
 		if err != nil {

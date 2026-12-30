@@ -374,8 +374,11 @@ func (o operations) CreateKey(ctx context.Context, request CreateKeyRequestObjec
 	}
 
 	// The Keys are counted as they are now, with nobody else making one.
-	o.keys.Lock()
-	defer o.keys.Unlock()
+	unlock, err := o.lock(ctx, LockKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	live, err := o.readKeys(ctx, cluster)
 	if err != nil {
 		return nil, err

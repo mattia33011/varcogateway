@@ -1,0 +1,13 @@
+# Two replicas that share a PostgreSQL, and the copy of the history from the volume.
+config:
+  publicURL: https://varco.example.com
+  oidc:
+    issuerURL: https://id.example.com
+    clientID: varco
+oidcClientSecret:
+  name: varco-oidc
+postgresql:
+  address: postgresql.databases.svc:5432
+  passwordSecret: {name: varco-postgresql}
+  caSecret: {name: varco-postgresql}
+  copyHistory: true

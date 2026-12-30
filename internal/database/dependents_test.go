@@ -20,8 +20,8 @@ const module = "github.com/mattia33011/varcogateway/"
 // the panel may use it, directly or through the panel. A new package is checked
 // without being listed here.
 func TestOnlyThePanelDependsOnTheDatabase(t *testing.T) {
-	panel := []string{"cmd/varco", "internal/auth", "internal/database", "internal/history", "internal/httpapi", "internal/server"}
-	forbidden := []string{"modernc.org/sqlite"}
+	panel := []string{"cmd/varco", "internal/auth", "internal/database", "internal/database/databasetest", "internal/history", "internal/httpapi", "internal/replicas", "internal/server"}
+	forbidden := []string{"modernc.org/sqlite", "github.com/jackc/pgx/v5", "github.com/jackc/pgx/v5/stdlib"}
 	for _, name := range panel {
 		forbidden = append(forbidden, module+name)
 	}

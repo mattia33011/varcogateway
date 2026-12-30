@@ -1,4 +1,4 @@
-{{- if not .Values.persistence.existingClaim }}
+{{- if not (or .Values.persistence.existingClaim .Values.postgresql.address) }}
 # The database of sessions and history. Kept when the release is uninstalled,
 # and then not owned by any release: see the README to install again on it.
 apiVersion: v1

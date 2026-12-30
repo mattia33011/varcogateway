@@ -32,7 +32,7 @@ type sideServer struct {
 
 // listenMetrics opens the address of the metrics; none is configured by default,
 // and there is then nothing to serve.
-func listenMetrics(ctx context.Context, logger *slog.Logger, cfg *config.Config, cluster client.Reader) (*sideServer, error) {
+func listenMetrics(ctx context.Context, logger *slog.Logger, cfg *config.Config, cluster client.Reader, leading func() bool) (*sideServer, error) {
 	if cfg.Metrics.ListenAddress == "" {
 		return nil, nil
 	}
@@ -44,6 +44,7 @@ func listenMetrics(ctx context.Context, logger *slog.Logger, cfg *config.Config,
 	return &sideServer{what: "metrics", logger: logger, listener: listener, server: &http.Server{
 		Handler: metrics.NewHandler(metrics.Options{
 			Logger: logger, Version: version, Namespace: cfg.Namespace, Cluster: cluster, Controllers: ctrlmetrics.Registry,
+			Leading: leading,
 		}),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute,

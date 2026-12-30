@@ -111,7 +111,7 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 		ReturnTo: safeReturnTo(r.URL.Query().Get("returnTo")),
 		Expires:  s.now().Add(loginTimeout),
 	}
-	sealed, err := s.sealLogin(pending)
+	sealed, err := s.sealLogin(r.Context(), pending)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -169,7 +169,10 @@ func (s *Service) pendingFor(r *http.Request, state string) (pendingLogin, error
 	if err != nil {
 		return pendingLogin{}, refuse(invalidAttempt, "no login cookie")
 	}
-	pending, err := s.openLogin(cookie.Value)
+	pending, err := s.openLogin(r.Context(), cookie.Value)
+	if errors.Is(err, errNoLoginKey) {
+		return pendingLogin{}, err
+	}
 	if err != nil {
 		return pendingLogin{}, refuse(invalidAttempt, "%w", err)
 	}
@@ -292,6 +295,8 @@ func (s *Service) fail(w http.ResponseWriter, r *http.Request, err error) {
 		s.logger.WarnContext(r.Context(), "login refused", "reason", err.Error())
 		httpapi.WriteProblem(w, httpapi.NewProblem(http.StatusUnauthorized,
 			httpapi.ProblemCodeUnauthenticated, refused.detail))
+	case errors.Is(err, errNoLoginKey):
+		s.databaseUnavailable(w, r, "login not possible", err)
 	case errors.Is(err, errUnreachable):
 		s.logger.ErrorContext(r.Context(), "login not possible", "error", err)
 		httpapi.WriteProblem(w, httpapi.NewProblem(http.StatusServiceUnavailable,

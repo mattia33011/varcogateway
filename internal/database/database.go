@@ -1,9 +1,10 @@
 // Copyright Mattia Iaria
 // SPDX-License-Identifier: Apache-2.0
 
-// Package database opens the SQLite database of Varco, which holds sessions and
-// history. A database that cannot be opened never prevents Varco from running:
-// opening is retried until it works.
+// Package database opens the database of Varco, which holds sessions and history:
+// SQLite in a file, or a PostgreSQL that several replicas share. A database that
+// cannot be opened never prevents Varco from running: opening is retried until it
+// works. The queries of Varco have one text for both: $1 for the values.
 package database
 
 import (
@@ -23,7 +24,7 @@ import (
 	_ "modernc.org/sqlite" // the SQLite driver, without cgo
 )
 
-//go:embed migrations/*.sql
+//go:embed migrations/*.sql migrations/postgresql/*.sql
 var migrations embed.FS
 
 // ErrUnavailable reports a database that cannot be used.
@@ -31,17 +32,26 @@ var ErrUnavailable = errors.New("database unavailable")
 
 // Database opens the database on first use and keeps it open.
 type Database struct {
-	path   string
+	// name says which it is, in the log.
+	name   string
+	open   func(context.Context) (*sql.DB, error)
 	logger *slog.Logger
+	// rest is how long a failure is repeated without trying again, so that the
+	// requests of the panel do not wait in line for a server that does not answer.
+	rest time.Duration
 
 	mu     sync.Mutex
 	db     *sql.DB
 	closed bool
+	failed error
+	until  time.Time
 }
 
-// New prepares the database at path without touching it.
+// New prepares the SQLite database at path without touching it.
 func New(path string, logger *slog.Logger) *Database {
-	return &Database{path: path, logger: logger}
+	return &Database{name: path, logger: logger, open: func(ctx context.Context) (*sql.DB, error) {
+		return create(ctx, path)
+	}}
 }
 
 // Conn returns the open and migrated database, opening it if needed. Every
@@ -55,12 +65,19 @@ func (d *Database) Conn(ctx context.Context) (*sql.DB, error) {
 	if d.db != nil {
 		return d.db, nil
 	}
-	db, err := create(ctx, d.path)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %w", ErrUnavailable, d.path, err)
+	if d.failed != nil && time.Now().Before(d.until) {
+		return nil, d.failed
 	}
-	d.db = db
-	d.logger.InfoContext(ctx, "database open", "path", d.path)
+	db, err := d.open(ctx)
+	if err != nil {
+		err = fmt.Errorf("%w: %s: %w", ErrUnavailable, d.name, err)
+		if ctx.Err() == nil {
+			d.failed, d.until = err, time.Now().Add(d.rest)
+		}
+		return nil, err
+	}
+	d.db, d.failed = db, nil
+	d.logger.InfoContext(ctx, "database open", "path", d.name)
 	return db, nil
 }
 
@@ -80,6 +97,13 @@ func (d *Database) KeepTrying(ctx context.Context, interval time.Duration) {
 		case <-time.After(interval):
 		}
 	}
+}
+
+// Opened tells whether the database has been opened, which says nothing of now.
+func (d *Database) Opened() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.db != nil
 }
 
 // Close closes the database for good.
@@ -123,7 +147,7 @@ func create(ctx context.Context, path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := migrate(ctx, db); err != nil {
+	if err := migrate(ctx, db, goose.DialectSQLite3, "migrations"); err != nil {
 		return nil, errors.Join(fmt.Errorf("migrate: %w", err), db.Close())
 	}
 	return db, nil
@@ -149,12 +173,12 @@ func open(ctx context.Context, path string) (*sql.DB, error) {
 	return db, nil
 }
 
-func migrate(ctx context.Context, db *sql.DB) error {
-	files, err := fs.Sub(migrations, "migrations")
+func migrate(ctx context.Context, db *sql.DB, dialect goose.Dialect, directory string) error {
+	files, err := fs.Sub(migrations, directory)
 	if err != nil {
 		return err
 	}
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, files)
+	provider, err := goose.NewProvider(dialect, db, files)
 	if err != nil {
 		return err
 	}

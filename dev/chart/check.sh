@@ -21,15 +21,20 @@ for values in "$CI"/*.yaml; do
   helm lint "$CHART" -f "$values" --strict >"$OUT/lint.txt" 2>&1 || { cat "$OUT/lint.txt"; fail "helm lint $name"; }
   render -f "$values" >"$OUT/$name.yaml"
   r=$OUT/$name.yaml
-  grep -q '^    type: Recreate$' "$r" || fail "$name: the strategy is not Recreate"
-  grep -q '^  replicas: 1$' "$r" || fail "$name: not one replica"
+  # One replica on the volume, unless there is a PostgreSQL to share.
+  if [[ $name != postgresql ]]; then
+    grep -q '^    type: Recreate$' "$r" || fail "$name: the strategy is not Recreate"
+    grep -q '^  replicas: 1$' "$r" || fail "$name: not one replica"
+    grep -q 'claimName: ' "$r" || fail "$name: no volume"
+    ! grep -Eq 'resources: \[leases\]|election:' "$r" || fail "$name: an election that nobody needs"
+  fi
   grep -q '^  type: ClusterIP$' "$r" || fail "$name: the Service is not a ClusterIP"
   ! grep -Eq 'kind: (Ingress|HTTPRoute)|type: (LoadBalancer|NodePort)' "$r" || fail "$name: the chart exposes the panel"
   ! grep -Eq '(resources|verbs|apiGroups|resourceNames): .*\*' "$r" || fail "$name: a wildcard in the permissions"
   [[ $(grep -c 'helm.sh/resource-policy: keep' "$r") -ge 4 ]] || fail "$name: the CRDs lack the keep annotation"
   [[ $(grep -c '^kind: CustomResourceDefinition$' "$r") -eq 4 ]] || fail "$name: expected four CRDs"
   for setting in 'runAsUser: 65532' 'fsGroup: 65532' 'readOnlyRootFilesystem: true' 'allowPrivilegeEscalation: false' \
-    'drop: \[ALL\]' 'type: RuntimeDefault' 'mountPath: /var/lib/varco' 'path: /healthz' 'path: /readyz'; do
+    'drop: \[ALL\]' 'type: RuntimeDefault' 'path: /healthz' 'path: /readyz'; do
     grep -q "$setting" "$r" || fail "$name: missing $setting"
   done
   # The ServiceAccount may write the access requests, and update the Consumers.
@@ -153,6 +158,23 @@ grep -q 'app.kubernetes.io/name: varco$' <(render -f "$CI/envoy-gateway.yaml" --
   ! grep -q 'app.kubernetes.io/name: varco$' "$OUT/verifier.txt" || fail "envoy-gateway: the Service of the panel selects the verifier"
 ! grep -q '^kind: PodDisruptionBudget$' <(render -f "$CI/envoy-gateway.yaml" --set verifier.replicas=1) || fail "one replica that cannot be evicted"
 
+echo "== PostgreSQL"
+p=$CI/postgresql.yaml
+render -f "$p" --show-only templates/deployment.yaml >"$OUT/several.txt"
+grep -q '^  replicas: 2$' "$OUT/several.txt" && grep -q 'maxUnavailable: 0' "$OUT/several.txt" && ! grep -Eq 'Recreate|claimName' "$OUT/several.txt" || fail "postgresql: not two replicas without a volume"
+[[ $(grep -c '^kind: PersistentVolumeClaim$' "$OUT/postgresql.yaml") -eq 0 ]] || fail "postgresql: a claim that nothing uses"
+[[ $(grep -c '^kind: PodDisruptionBudget$' "$OUT/postgresql.yaml") -eq 1 ]] || fail "postgresql: every replica can be evicted at once"
+! grep -q '^kind: PodDisruptionBudget$' <(render -f "$p" --set postgresql.replicas=1) || fail "postgresql: one replica that cannot be evicted"
+render -f "$p" --set recording.enabled=true >"$OUT/shared.txt"
+grep -q '^      service: varco-recorder$' "$OUT/shared.txt" && grep -q '^      lease: varco$' "$OUT/shared.txt" || fail "postgresql: no recording with several replicas"
+grep -q '^      lease: varco$' "$OUT/postgresql.yaml" || fail "postgresql: no election"
+leases=$(grep -A2 'resources: \[leases\]' "$OUT/postgresql.yaml" | grep -E 'verbs|resourceNames' | tr -s ' ' | tr '\n' ';')
+[[ $leases == ' verbs: [create]; verbs: [get, update]; resourceNames: ["varco"];' ]] || fail "postgresql: other permissions on Leases: $leases"
+[[ $(grep -c 'secretName: varco-postgresql$' "$OUT/several.txt") -eq 2 ]] || fail "postgresql: the password or the authority is not mounted"
+render -f "$p" --show-only templates/postgresql.yaml | grep -A200 '^kind: Job$' >"$OUT/copy.txt"
+grep -q 'helm.sh/hook: pre-upgrade' "$OUT/copy.txt" && grep -q 'claimName: varco$' "$OUT/copy.txt" && grep -q 'automountServiceAccountToken: false' "$OUT/copy.txt" || fail "postgresql: the history is not copied"
+! grep -q '^kind: Job$' <(render -f "$p" --set postgresql.copyHistory=false) || fail "postgresql: a copy that nobody asked for"
+
 echo "== a change of the configuration restarts the pod"
 a=$(render -f "$CI/minimal.yaml" | grep 'checksum/config')
 b=$(render -f "$CI/minimal.yaml" --set config.history.retentionDays=10 | grep 'checksum/config')
@@ -202,6 +224,12 @@ refused "metrics in config" "metrics" --set config.metrics.listenAddress=:9090
 refused "metrics on the port of the panel" "metrics.port" --set metrics.enabled=true --set metrics.port=8080
 refused "a recorder with one port" "must differ" --set recording.enabled=true --set recording.port=9444
 refused "recording in config" "recording" --set config.recording.service=x
+refused "PostgreSQL without a port" "address" --set postgresql.address=db
+refused "PostgreSQL without an address" "address" --set postgresql.passwordSecret.name=x
+refused "a history to copy to nowhere" "address" --set postgresql.copyHistory=true
+refused "an authority without TLS" "postgresql.tls" --set postgresql.address=db:5432 --set postgresql.tls=false --set postgresql.caSecret.name=x
+refused "PostgreSQL in config" "postgresql" --set config.postgresql.address=db:5432
+refused "PostgreSQL without replicas" "replicas" --set postgresql.replicas=0
 refused "a ServiceMonitor without metrics" "metrics.enabled" --set metrics.serviceMonitor.enabled=true
 refused "a token without its file" "tokenFile" --set prometheusToken.name=x
 refused "an address of Prometheus that is not one" "url" --set config.prometheus.url=prometheus:9090

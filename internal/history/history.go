@@ -118,6 +118,9 @@ type Event struct {
 // request still being there.
 const finishTimeout = 10 * time.Second
 
+// queryTimeout bounds the rest, on a database that does not answer.
+const queryTimeout = 10 * time.Second
+
 // maxNameLength is that of the longest name of a resource.
 const maxNameLength = 253
 
@@ -179,6 +182,8 @@ func (s *Store) Begin(ctx context.Context, actor string, events ...Event) (*Chan
 	case len(events) == 0:
 		return nil, errors.New("record history: a change without events")
 	}
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
 	db, err := s.conn(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("record history: %w", err)
@@ -198,15 +203,11 @@ func (s *Store) Begin(ctx context.Context, actor string, events ...Event) (*Chan
 			return nil, fmt.Errorf("record history: unknown action %q", e.Action)
 		}
 		e.Name, e.Related = recordableName(e.Name), recordableName(e.Related)
-		res, err := tx.ExecContext(ctx, `INSERT INTO history
+		var id int64
+		if err := tx.QueryRowContext(ctx, `INSERT INTO history
 			(created_at, actor, action, resource_type, resource_name, related_name, method)
-			VALUES (?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''))`,
-			created, actor, string(e.Action), kind, e.Name, e.Related, e.Method)
-		if err != nil {
-			return nil, fmt.Errorf("record history: %w", err)
-		}
-		id, err := res.LastInsertId()
-		if err != nil {
+			VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), NULLIF($7, '')) RETURNING id`,
+			created, actor, string(e.Action), kind, e.Name, e.Related, e.Method).Scan(&id); err != nil {
 			return nil, fmt.Errorf("record history: %w", err)
 		}
 		change.entries = append(change.entries, entry{id: id, Event: e})
@@ -288,8 +289,8 @@ func (c *Change) complete(ctx context.Context, outcome Outcome) error {
 	defer func() { _ = tx.Rollback() }()
 	completed := c.store.now().UnixMilli()
 	for _, e := range c.entries {
-		if _, err := tx.ExecContext(ctx, "UPDATE history SET outcome = ?, completed_at = ?, status = NULLIF(?, 0) WHERE id = ?",
-			string(e.outcome(outcome)), completed, c.status, e.id); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE history SET outcome = $1, completed_at = $2, status = NULLIF($3, 0) WHERE id = $4",
+			string(e.outcome(outcome)), completed, int64(c.status), e.id); err != nil {
 			return err
 		}
 	}
@@ -319,7 +320,7 @@ func (c *Change) prepareWrite(ctx context.Context, newKey *string) error {
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrNotRecorded, err)
 		}
-		if _, err := db.ExecContext(ctx, "UPDATE history SET resource_name = ? WHERE id = ?", *newKey, e.id); err != nil {
+		if _, err := db.ExecContext(ctx, "UPDATE history SET resource_name = $1 WHERE id = $2", *newKey, e.id); err != nil {
 			return fmt.Errorf("%w: %w", ErrNotRecorded, err)
 		}
 		c.entries[i].Name = *newKey

@@ -1,7 +1,7 @@
 # Copyright Mattia Iaria
 # SPDX-License-Identifier: Apache-2.0
 
-.PHONY: generate check-generated test test-go test-cluster test-browser envtest-version test-web lint lint-contract lint-go lint-web lint-chart lint-release build build-web build-bin image
+.PHONY: generate check-generated test test-go test-postgresql test-cluster test-browser envtest-version test-web lint lint-contract lint-go lint-web lint-chart lint-release build build-web build-bin image
 
 # Installed again when the lockfile changes.
 WEB_DEPS := web/node_modules/.package-lock.json
@@ -47,6 +47,15 @@ test-go:
 	@assets="$$(go tool setup-envtest use $(ENVTEST_K8S_VERSION) --bin-dir '$(ENVTEST_DIR)' -p path)" && \
 	echo "KUBEBUILDER_ASSETS=$$assets" && \
 	KUBEBUILDER_ASSETS="$$assets" go test -race ./...
+
+# The tests that use the database again, on the PostgreSQL that dev/postgresql.sh
+# started in Docker: eval "$(dev/postgresql.sh start)". 'make test-go' has them on
+# SQLite, and leaves out those of PostgreSQL alone unless it is there.
+test-postgresql:
+	@test -n "$$VARCO_TEST_POSTGRESQL" || { echo 'no PostgreSQL: eval "$$(dev/postgresql.sh start)"'; exit 1; }
+	@assets="$$(go tool setup-envtest use $(ENVTEST_K8S_VERSION) --bin-dir '$(ENVTEST_DIR)' -p path)" && \
+	KUBEBUILDER_ASSETS="$$assets" go test -race -count=1 ./internal/database/... ./internal/history ./internal/replicas ./internal/session && \
+	KUBEBUILDER_ASSETS="$$assets" go test -race -count=1 -run 'TwoReplicas|CopyHistory' ./cmd/varco
 
 # End to end test on a k3d cluster with agentgateway (dev/cluster/e2e.sh). Needs
 # Docker, k3d, kubectl and helm, and takes minutes: it is not part of 'make test'.

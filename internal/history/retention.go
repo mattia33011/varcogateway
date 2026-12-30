@@ -26,7 +26,7 @@ func (s *Store) Prune(ctx context.Context, retentionDays int) (int64, error) {
 	}
 	// Days of 24 hours: UTC has no daylight saving.
 	limit := s.now().UTC().AddDate(0, 0, -min(retentionDays, maxRetentionDays))
-	res, err := db.ExecContext(ctx, "DELETE FROM history WHERE created_at < ?", limit.UnixMilli())
+	res, err := db.ExecContext(ctx, "DELETE FROM history WHERE created_at < $1", limit.UnixMilli())
 	if err != nil {
 		return 0, fmt.Errorf("prune history: %w", err)
 	}

@@ -113,6 +113,10 @@ jobs:
             run: TestALimitIsSharedByTheReplicas|TestTheTrafficOfAnAPIOnAGateway
             store: 1
             replicas: 3
+          - part: panel-replicas
+            implementation: agentgateway
+            run: TestThePanelInSeveralReplicas
+            postgresql: 1
           - part: envoy-shared-limit
             implementation: envoy-gateway
             run: TestALimitIsSharedByTheReplicas|TestTheTrafficOfAnAPIOnAGateway
@@ -149,6 +153,7 @@ jobs:
           E2E_RUN: ${{ matrix.run }}
           IMPLEMENTATION: ${{ matrix.implementation }}
           E2E_STORE: ${{ matrix.store || 0 }}
+          E2E_POSTGRESQL: ${{ matrix.postgresql || 0 }}
           PROXY_REPLICAS: ${{ matrix.replicas || 1 }}
         run: dev/cluster/e2e.sh
       - name: Logs of the test and of the cluster

@@ -25,6 +25,29 @@ data:
       certificateSecret: {{ include "varco.recorderCertificate" . }}
       authoritySecret: {{ include "varco.authority" . }}
     {{- end }}
+    {{- with .Values.postgresql }}
+    {{- if and (not .address) (or .passwordSecret.name .caSecret.name .copyHistory) }}
+    {{- fail "postgresql needs an address: without one Varco runs on the volume, in one replica" }}
+    {{- end }}
+    {{- if .address }}
+    {{- if and .caSecret.name (not .tls) }}
+    {{- fail "postgresql.caSecret is only used with postgresql.tls" }}
+    {{- end }}
+    postgresql:
+      address: {{ .address | quote }}
+      database: {{ .database | quote }}
+      username: {{ .username | quote }}
+      tls: {{ .tls }}
+      {{- if .passwordSecret.name }}
+      passwordFile: /etc/varco/postgresql/password
+      {{- end }}
+      {{- if and .tls .caSecret.name }}
+      caFile: /etc/varco/postgresql-ca/ca.crt
+      {{- end }}
+    election:
+      lease: {{ include "varco.fullname" $ }}
+    {{- end }}
+    {{- end }}
     {{- if include "varco.usesVerifier" . }}
     verifier:
       service: {{ include "varco.verifierName" . }}

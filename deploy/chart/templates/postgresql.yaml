@@ -1,0 +1,98 @@
+{{- with .Values.postgresql }}
+{{- if and .address (gt (int .replicas) 1) }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "varco.fullname" $ }}
+  labels:
+    {{- include "varco.labels" $ | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "varco.selectorLabels" $ | nindent 6 }}
+{{- end }}
+{{- if and .address .copyHistory }}
+---
+# Before the new version starts, with the old one stopped: the volume is left as it is,
+# to go back. A copy that fails stops the upgrade, and its pod stays to be read.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-copy-history" (include "varco.fullname" $ | trunc 50 | trimSuffix "-") }}
+  labels:
+    app.kubernetes.io/name: varco-copy-history
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+  annotations:
+    helm.sh/hook: pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: varco-copy-history
+        app.kubernetes.io/instance: {{ $.Release.Name }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: copy-history
+          image: "{{ $.Values.image.repository }}:{{ default $.Chart.AppVersion $.Values.image.tag }}"
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          args:
+            - history
+            - copy
+            - {{ printf "-from=%s" $.Values.config.database.path | quote }}
+            - {{ printf "-address=%s" .address | quote }}
+            - {{ printf "-database=%s" .database | quote }}
+            - {{ printf "-username=%s" .username | quote }}
+            - "-tls={{ .tls }}"
+            {{- if .passwordSecret.name }}
+            - "-password-file=/etc/varco/postgresql/password"
+            {{- end }}
+            {{- if and .tls .caSecret.name }}
+            - "-ca-file=/etc/varco/postgresql-ca/ca.crt"
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            capabilities:
+              drop: [ALL]
+          {{- with $.Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            {{- include "varco.postgresqlMounts" $ | nindent 12 }}
+            - name: data
+              mountPath: {{ dir $.Values.config.database.path }}
+      volumes:
+        {{- include "varco.postgresqlVolumes" $ | nindent 8 }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "varco.claim" $ }}
+      {{- with $.Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $.Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
+{{- end }}
