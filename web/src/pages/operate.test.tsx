@@ -431,6 +431,48 @@ describe("the calls of an API", () => {
     );
   });
 
+  it("tells of what can go wrong, before and after", async () => {
+    const state = mock();
+    state.recordingCanStall = true;
+    open("/apis/orders?tab=traffic");
+    const region = await calls();
+    const start = await region.findByRole("button", { name: "Record calls" });
+    expect(region.getByText(/large answer can stall/)).toBeInTheDocument();
+    await userEvent.click(start);
+    await region.findByRole("list", { name: "Calls" });
+    expect(
+      region.queryByText(/large answer can stall/),
+    ).not.toBeInTheDocument();
+    state.recordings.orders!.endedBecause = "notEncrypted";
+    state.recordings.orders!.calls[1]!.request = {
+      unseen: true,
+      headers: [],
+      bodySize: 0,
+      bodyCut: false,
+    };
+    await userEvent.click(region.getByRole("button", { name: "Stop" }));
+    expect(
+      await region.findByText("The recording ended before its time"),
+    ).toBeInTheDocument();
+    await userEvent.click(region.getByRole("button", { name: /401.*GET/ }));
+    expect(
+      await region.findByText(/refused the call before it copied/),
+    ).toBeInTheDocument();
+  });
+
+  it("says that the recorder does not answer", async () => {
+    mock();
+    server.use(
+      http.get("/api/v1/apis/orders/recording", () =>
+        HttpResponse.json({ state: "unavailable", total: 0, calls: [] }),
+      ),
+    );
+    open("/apis/orders?tab=traffic");
+    expect(
+      await (await calls()).findByText("The recorder does not answer"),
+    ).toBeInTheDocument();
+  });
+
   it("says that it is off, and how to turn it on", async () => {
     mock().recordingEnabled = false;
     open("/apis/orders?tab=traffic");
