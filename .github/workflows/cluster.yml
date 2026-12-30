@@ -79,7 +79,7 @@ jobs:
           if [ "$COMBINATIONS" = all ] || [ "$COMBINATIONS" = updates ]; then
             # Envoy Gateway came with 0.6.0.
             updates=$(jq -cn --arg from "$UPDATE_FROM" '[$from | splits("[ ,]+") | select(. != "") | . as $v
-              | ("agentgateway", if test("^0\\.[0-5]\\.") then empty else "envoy-gateway" end) | {from: $v, implementation: .}]')
+              | ("agentgateway", if test("^0\\.[0-5]\\.") then empty else "envoy-gateway" end) | {from: $v, implementation: ., recording: (0, 1)}]')
           fi
           {
             echo "updates=$updates"
@@ -245,7 +245,7 @@ jobs:
 
   # From a published version to this code, and back, with requests that never stop.
   update:
-    name: Update (${{ matrix.from }}, ${{ matrix.implementation }})
+    name: Update (${{ matrix.from }}, ${{ matrix.implementation }}${{ matrix.recording == 1 && ', recording' || '' }})
     needs: changes
     if: needs.changes.outputs.updates != '[]'
     runs-on: ubuntu-24.04
@@ -273,13 +273,14 @@ jobs:
           UPDATE_LOGS: ${{ runner.temp }}/update
           IMPLEMENTATION: ${{ matrix.implementation }}
           FROM: ${{ matrix.from }}
+          RECORDING: ${{ matrix.recording }}
           BACK: 1
         run: dev/cluster/update.sh "$FROM"
       - name: Results and logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: update-${{ matrix.from }}-${{ matrix.implementation }}
+          name: update-${{ matrix.from }}-${{ matrix.implementation }}-${{ matrix.recording }}
           path: ${{ runner.temp }}/update
           retention-days: 7
           if-no-files-found: ignore

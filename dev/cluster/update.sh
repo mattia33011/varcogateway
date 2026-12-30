@@ -18,10 +18,13 @@
 #                    with the same rules. There is no way back to 0.6.0-rc.1 on Envoy
 #                    Gateway: there it checks that the Protected API is closed, not open,
 #                    and that updating again is enough to open it to its Keys
+#   RECORDING=1      with recording.enabled in the values, all the way: the update brings
+#                    the recorder, which 0.6.0-rc.3 and those before it do not have
 #   MAX_REFUSED      requests with a Key, or to the Public API, that may be refused during
-#                    an update: 0 by default, and 6 from 0.6.0-rc.1 on Envoy Gateway, which
-#                    may refuse some with a 500 or 503 when the policies of that version go
-#                    (docs/limits.md)
+#                    an update: 0 by default, and 6 on Envoy Gateway from 0.6.0-rc.1, or with
+#                    RECORDING=1. It may refuse some with a 500 or 503 when its listeners
+#                    change: when the policies of that version go, and when the one of the
+#                    recorder comes (docs/limits.md)
 #   K3S_IMAGE, PROXY_REPLICAS, IMPLEMENTATION   as in up.sh
 #   UPDATE_CLUSTER   name of the cluster, varco-update by default: it must not exist
 #   UPDATE_KEEP=1    keeps the cluster
@@ -38,7 +41,12 @@ own_policies=0
 if [[ $FROM == 0.6.0-rc.1 && $IMPLEMENTATION == envoy-gateway ]]; then
   own_policies=1
 fi
-MAX_REFUSED=${MAX_REFUSED:-$((own_policies * 6))}
+RECORDING=${RECORDING:-0}
+listeners_change=0
+if [[ $IMPLEMENTATION == envoy-gateway ]] && ((own_policies || RECORDING)); then
+  listeners_change=1
+fi
+MAX_REFUSED=${MAX_REFUSED:-$((listeners_change * 6))}
 LOGS=${UPDATE_LOGS:-$ROOT/.local/update}
 CHART=oci://ghcr.io/mattia33011/charts/varco
 NS=apim HOST=api.example.test
@@ -56,7 +64,7 @@ fi
 # What Varco makes for the APIs.
 KINDS=httproutes,listenersets,configmaps,backendtlspolicies
 if [[ $IMPLEMENTATION == envoy-gateway ]]; then
-  KINDS+=,securitypolicies,backendtrafficpolicies,clienttrafficpolicies,backends.gateway.envoyproxy.io
+  KINDS+=,securitypolicies,backendtrafficpolicies,clienttrafficpolicies,envoyextensionpolicies,backends.gateway.envoyproxy.io
 else
   KINDS+=,agentgatewaypolicies,agentgatewaybackends
 fi
@@ -70,6 +78,7 @@ cleanup() {
     kubectl -n $NS get "$KINDS,apis,consumers" -o yaml >"$LOGS/resources.yaml.txt" 2>&1 || true
     kubectl -n $NS logs deployment/$RELEASE-varco --tail=2000 >"$LOGS/varco.log" 2>&1 || true
     kubectl -n $NS logs -l app.kubernetes.io/name=varco-verifier --tail=200 --prefix >"$LOGS/verifier.log" 2>&1 || true
+    kubectl -n $NS logs -l app.kubernetes.io/name=varco-recorder --tail=200 --prefix >"$LOGS/recorder.log" 2>&1 || true
     kubectl get events -A --sort-by=.lastTimestamp >"$LOGS/events.txt" 2>&1 || true
   fi
   if [[ ${UPDATE_KEEP:-0} != 1 ]]; then
@@ -94,7 +103,7 @@ until_true() { # <seconds> <what> <command...>
 
 HTTP_PORT=$(python3 -c 'import random; print(random.randint(20000, 30000))')
 export HTTP_PORT
-say "a cluster with $IMPLEMENTATION, and nothing of Varco"
+say "a cluster with $IMPLEMENTATION, and nothing of Varco$([[ $RECORDING != 1 ]] || echo " (recording enabled)")"
 WITH_DEX=0 WITH_VARCO=0 "$DIR/up.sh" >"$LOGS/up.log" 2>&1 || { tail -20 "$LOGS/up.log" >&2; fail "the cluster"; }
 
 # The image of the tree.
@@ -103,7 +112,12 @@ tag=update-$(date +%s)
 (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o "$WORK/image/varco" ./cmd/varco)
 printf 'FROM scratch\nCOPY varco /varco\nUSER 65532:65532\nENTRYPOINT ["/varco"]\n' >"$WORK/image/Dockerfile"
 docker build -q -t "varco:$tag" "$WORK/image" >/dev/null
-k3d image import "varco:$tag" -c "$CLUSTER" >/dev/null 2>&1
+# k3d says that it imported an image also when it could not.
+for attempt in 1 2 3; do
+  k3d image import "varco:$tag" -c "$CLUSTER" >"$LOGS/import.log" 2>&1 || true
+  if docker exec "k3d-$CLUSTER-server-0" ctr -n k8s.io images ls -q | grep -q "/varco:$tag\$"; then break; fi
+  ((attempt < 3)) || fail "the image is not in the cluster"
+done
 docker image rm "varco:$tag" >/dev/null
 
 # The values of a person, which do not change with the version.
@@ -123,6 +137,7 @@ config:
       driver: $IMPLEMENTATION
       gateways:
         - {namespace: $NS, name: varco, probeAddress: $probe, hosts: [{name: $HOST, protocol: HTTP}]}
+recording: {enabled: $([[ $RECORDING == 1 ]] && echo true || echo false)}
 oidcClientSecret: {name: varco-oidc}
 EOF
 NEW=("$ROOT/deploy/chart" -f "$WORK/values.yaml" --set image.repository=varco --set image.tag="$tag")
@@ -204,9 +219,12 @@ works() {
 
 running() { # the Deployments of Varco, on what Helm has just applied
   kubectl -n $NS rollout status deployment/$RELEASE-varco --timeout=300s >/dev/null
-  if ! gone deployment $RELEASE-varco-verifier; then
-    kubectl -n $NS rollout status deployment/$RELEASE-varco-verifier --timeout=300s >/dev/null
-  fi
+  local part
+  for part in verifier recorder; do
+    if ! gone deployment $RELEASE-varco-$part; then
+      kubectl -n $NS rollout status deployment/$RELEASE-varco-$part --timeout=300s >/dev/null
+    fi
+  done
 }
 
 # state <file>: what the chart and Varco made in the cluster, a line for each resource.
@@ -219,7 +237,7 @@ while text:
     part, end = decoder.raw_decode(text)
     text = text[end:].strip()
     items += part["items"]
-whole = {"HTTPRoute", "ListenerSet", "AgentgatewayPolicy", "SecurityPolicy", "BackendTrafficPolicy", "Role", "ClusterRole"}
+whole = {"HTTPRoute", "ListenerSet", "AgentgatewayPolicy", "SecurityPolicy", "BackendTrafficPolicy", "EnvoyExtensionPolicy", "Role", "ClusterRole"}
 lines = []
 for i in items:
     kind, name = i["kind"], i["metadata"]["name"]
