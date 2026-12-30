@@ -134,7 +134,8 @@ to the new address: what it checks is the status of the Gateway and the 401 with
 with agentgateway 1.8.1, over 16 changes in two runs (prefix, host, both) with a valid Key sent every 5 ms to both addresses:
 the old address answered 200 until it was removed, and the new one 404 then 200; in 1 change out of 16 the new
 address answered 401 for about 30 ms before its first 200 (the route is in effect a moment before its policy,
-and the host refuses what has no policy), and never after. Several proxy replicas and a change of
+and the host refuses what has no policy), and never after. The old address can do the same as it goes: once, in about 30 runs of
+8 changes in CI, one request with a valid Key was answered 401 instead of 404, 5 ms before the first 404. Several proxy replicas and a change of
 Gateway on a real cluster were not tried. The protocol belongs to the host in the configuration, so an API that
 moves between an HTTP and an HTTPS host is a change of host like any other, with two versions.
 

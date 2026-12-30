@@ -71,7 +71,14 @@ func TestAValidKeyIsNeverRefusedWhileTheAddressChanges(t *testing.T) {
 		o, n := oldKey.stop(), newKey.stop()
 		t.Logf("change %d, %s: %s%s -> %s%s\n  old address, valid Key: %s\n  new address, valid Key: %s", i, c.name,
 			oldHost, oldPrefix, c.host, c.path, timeline(t0, o), timeline(t0, n))
-		never(t, "old address", o, http.StatusUnauthorized)
+		// The same moment at the other end: the proxy can leave the policy just before
+		// the route, and the host refuses. Only then, right before the 404, and short.
+		for i, r := range o {
+			last := i+1 < len(o) && o[i+1].status == http.StatusNotFound
+			if r.status == http.StatusUnauthorized && (!last || r.last.Sub(r.first) > 50*time.Millisecond) {
+				t.Errorf("old address: a valid Key was refused: %s", timeline(t0, o))
+			}
+		}
 		// The only refusal that is accepted: the route is written before its policy,
 		// and for the moment between them the reservation of the host refuses all
 		// (fail closed). Before the first 200, and short.
