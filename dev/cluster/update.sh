@@ -17,7 +17,8 @@
 #   BACK=1           then goes back to the old version (helm rollback) and forward again,
 #                    and tells what happened. A 200 without a Key fails here too
 #   MAX_REFUSED      requests with a Key, or to the Public API, that may be refused during
-#                    the update: 0 by default
+#                    an update: 0 by default, and 6 on Envoy Gateway, which may refuse one
+#                    with a 500 or 503 when a policy goes (docs/limits.md)
 #   K3S_IMAGE, PROXY_REPLICAS, IMPLEMENTATION   as in up.sh
 #   UPDATE_CLUSTER   name of the cluster, varco-update by default: it must not exist
 #   UPDATE_KEEP=1    keeps the cluster
@@ -29,6 +30,7 @@ DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$DIR/../.." && pwd)
 export CLUSTER=${UPDATE_CLUSTER:-varco-update}
 export IMPLEMENTATION=${IMPLEMENTATION:-agentgateway}
+MAX_REFUSED=${MAX_REFUSED:-$([[ $IMPLEMENTATION == envoy-gateway ]] && echo 6 || echo 0)}
 LOGS=${UPDATE_LOGS:-$ROOT/.local/update}
 CHART=oci://ghcr.io/mattia33011/charts/varco
 NS=apim HOST=api.example.test
@@ -206,7 +208,7 @@ running() { # the Deployments of Varco, on what Helm has just applied
 state() {
   { kubectl -n $NS get "$KINDS,deployments,services,serviceaccounts,roles,rolebindings,secrets,poddisruptionbudgets,persistentvolumeclaims" -o json
     kubectl get clusterroles,clusterrolebindings -o json; } | python3 -c '
-import json, sys
+import json, re, sys
 release, decoder, text, items = sys.argv[1], json.JSONDecoder(), sys.stdin.read().strip(), []
 while text:
     part, end = decoder.raw_decode(text)
@@ -226,7 +228,8 @@ for i in items:
     elif kind == "ConfigMap" and name.endswith("-keys"):
         line += " " + json.dumps(i.get("data"), sort_keys=True)
     lines.append(line)
-print("\n".join(sorted(lines)))' $RELEASE-varco >"$1"
+# What opens a route on Envoy Gateway comes from the UID of its Api.
+print(re.sub(r"\b[0-9a-f]{40}\b", "<pass>", "\n".join(sorted(lines))))' $RELEASE-varco >"$1"
 }
 
 # settled: nothing that Varco makes has changed for a while. On Envoy Gateway the old
@@ -266,7 +269,9 @@ opened = refused = 0
 for name, s in seen.items():
     print(f"  {name}: " + ", ".join(f"{n} x {status}" for status, n in sorted(s["counts"].items())) + f" (expected {s['expected']})")
     for o in s["unexpected"][:20]:
-        print(f"    {o['requests']} x {o['status']} from {o['first'] - start:.1f}s to {o['last'] - start:.1f}s")
+        print(f"    {o['requests']} x {o['status']} from {o['first'] - start:.1f}s to {o['last'] - start:.1f}s: {o['said']!r}")
+        if s["expected"] != "401" and most >= 0 and o["status"] not in ("500", "503"):
+            sys.exit(f"  a {o['status']} for a request that was to be answered")
     if s["expected"] == "401":
         opened += s["counts"].get("200", 0)
     else:
@@ -303,7 +308,7 @@ forward() { # <name>
     kubectl -n $NS get apis -o yaml >&2
     fail "the APIs are not Ready"
   fi
-  told "$1" "${MAX_REFUSED:-0}"
+  told "$1" "$MAX_REFUSED"
 }
 
 say "helm upgrade to this tree"

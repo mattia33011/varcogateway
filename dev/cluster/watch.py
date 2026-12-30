@@ -8,7 +8,7 @@
 Each sampler sends one request after the other to its path, up to 40 a second, with the
 Key in the given environment variable if there is one, on a new connection each time or,
 with "keep", on the same. It expects one status. What it saw is written to the file as
-JSON: how many of each status, and when the unexpected ones came.
+JSON: how many of each status, when the unexpected ones came and what they said.
 """
 import http.client
 import json
@@ -38,7 +38,7 @@ def sample(name, path, expected, key, keep):
                 connection, used = http.client.HTTPConnection("127.0.0.1", port, timeout=10), 0
             connection.request("GET", path, headers=headers)
             answer = connection.getresponse()
-            answer.read()
+            said = answer.read()[:200].decode(errors="replace")
             status, used = str(answer.status), used + 1
             if not keep or answer.will_close:
                 connection.close()
@@ -46,7 +46,7 @@ def sample(name, path, expected, key, keep):
         except (OSError, http.client.HTTPException) as error:
             # A proxy may close a connection between two requests: a client opens
             # another. A connection that fails at its first request is a refusal.
-            status = "reopened" if used else type(error).__name__
+            status, said = "reopened" if used else type(error).__name__, str(error)
             connection.close()
             connection = None
         counts[status] = counts.get(status, 0) + 1
@@ -55,7 +55,7 @@ def sample(name, path, expected, key, keep):
                 odd[-1]["requests"] += 1
                 odd[-1]["last"] = at
             else:
-                odd.append({"status": status, "requests": 1, "first": at, "last": at})
+                odd.append({"status": status, "requests": 1, "first": at, "last": at, "said": said})
         stop.wait(0.025)
 
 
