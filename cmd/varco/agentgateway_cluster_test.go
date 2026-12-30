@@ -93,6 +93,8 @@ type e2e struct {
 	// provider is the login of the test, which can be made to sign in somebody else.
 	provider *oidctest.Provider
 	http     *http.Client
+	// recorder is where the panel finds the recorder, for the tests that record.
+	recorder string
 	// on is the implementation of the Gateway of the cluster.
 	on gatewayImplementation
 }

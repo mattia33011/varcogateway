@@ -6,7 +6,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -28,6 +31,7 @@ import (
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/mattia33011/varcogateway/api/v1alpha1"
+	"github.com/mattia33011/varcogateway/internal/authority"
 	"github.com/mattia33011/varcogateway/internal/driver/agentgateway"
 	"github.com/mattia33011/varcogateway/internal/driver/envoygateway"
 	"github.com/mattia33011/varcogateway/internal/httpapi"
@@ -66,6 +70,7 @@ func newRecordingE2E(t *testing.T) *e2e {
 			_ = e.kube.Delete(context.Background(), o)
 		}
 	})
+	e.recorder = address
 	e.eventually("the Gateway to be available", func() (bool, string) {
 		res := e.i.request("GET", "http://"+e.i.address+"/api/v1/gateways", "")
 		return res.status == http.StatusOK && strings.Contains(res.body, `"available":true`), fmt.Sprintf("%d %.200s", res.status, res.body)
@@ -335,6 +340,64 @@ func TestRecordingOnAGateway(t *testing.T) {
 			t.Error("Varco stopped and the Gateway still sends")
 		}
 	})
+	if onEnvoy() {
+		e.step("Varco killed while it records, the recorder takes the recording off", func() { e.panelKilled() })
+	}
+}
+
+// panelKilled starts a recording as the panel does, and then is not heard of again.
+func (e *e2e) panelKilled() {
+	t := e.t
+	t.Helper()
+	idle := e.recordingPolicy()
+	if idle == nil {
+		t.Fatal("the policy that stays is not there")
+	}
+	issuer, err := authority.Load(e.pair("varco-authority"), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, err := issuer.IssueClient(time.Now(), recording.PanelName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := tls.X509KeyPair(own.Certificate, own.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trusted := x509.NewCertPool()
+	trusted.AppendCertsFromPEM(issuer.Certificate)
+	ask := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{
+		MinVersion: tls.VersionTLS13, ServerName: "varco-recorder.apim.svc", RootCAs: trusted, Certificates: []tls.Certificate{identity},
+	}}}
+	asked, err := json.Marshal(recording.Asked{Copied: []string{"httproute/apim/gone/"}, By: "e2e", Idle: []map[string]any{idle.Object}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	one := "https://" + e.recorder + recording.RecordingsPath + "killed"
+	for _, to := range []struct{ method, url string }{{http.MethodPut, one}, {http.MethodPost, one + "/confirm"}} {
+		e.eventually(to.method+" to the recorder", func() (bool, string) {
+			req, err := http.NewRequestWithContext(t.Context(), to.method, to.url, bytes.NewReader(asked))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set(recording.PanelHeader, "e2e")
+			res, err := ask.Do(req)
+			if err != nil {
+				return false, err.Error()
+			}
+			_ = res.Body.Close()
+			return res.StatusCode == http.StatusNoContent, res.Status
+		})
+	}
+	e.patch(envoygateway.ExtensionPolicyGVK, recorderPolicy,
+		`{"spec":{"targetRefs":[{"group":"gateway.networking.k8s.io","kind":"HTTPRoute","name":"gone"}]}}`)
+	if !e.sending() {
+		t.Fatal("no copies are sent")
+	}
+	start := time.Now()
+	e.eventually("nothing to be sent", e.nothingSent)
+	t.Logf("the recorder took the recording off %s after", time.Since(start).Round(time.Second))
 }
 
 // onNodes runs a command in the nodes of the cluster, which are containers.
