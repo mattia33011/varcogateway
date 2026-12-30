@@ -27,6 +27,7 @@ package main
 // editor@example.com, whose bindings dev/cluster/permissions.yaml installs.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -86,6 +87,8 @@ const e2eGatewayConfig = `gatewayClasses:
 // e2e is Varco running on the real cluster, which the test also reads directly
 // to see what Varco left in it.
 type e2e struct {
+	// timeout is that of the APIs it deploys, in seconds: 5 when it is zero.
+	timeout int
 	t       *testing.T
 	i       *instance
 	kube    client.Client
@@ -293,7 +296,7 @@ func (e *e2e) saveAndDeploy(name, revision, protection, host, prefix, limit stri
 	draft := fmt.Sprintf(`{"protection":%q,
 		"address":{"gateway":{"namespace":"apim","name":"varco"},"host":%q,"pathPrefix":%q},
 		"backend":{"type":"service","service":{"name":"echo","port":80}},
-		%s"rewritePrefix":"/","timeoutSeconds":5}`, protection, host, prefix, limit)
+		%s"rewritePrefix":"/","timeoutSeconds":%d}`, protection, host, prefix, limit, cmp.Or(e.timeout, 5))
 	var saved httpapi.Api
 	e.i.sendJSON("PUT", "/api/v1/apis/"+name+"/draft",
 		`{"draftRevision":"`+revision+`","draft":`+draft+`}`, http.StatusOK, &saved)

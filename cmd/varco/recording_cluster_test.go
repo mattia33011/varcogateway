@@ -458,6 +458,9 @@ func (e *e2e) recorderPod() *corev1.Pod {
 func TestARecordingDisturbsNobody(t *testing.T) {
 	e := newRecordingE2E(t)
 	before := e.settled()
+	// An answer that stalls for longer than the timeout of its API is cut: here it is
+	// seen for how long it stalls.
+	e.timeout = 30
 	e.deploy("recorded", "protected", "/recorded")
 	e.awaitReady("recorded")
 	key := e.createKey("/api/v1/apis/recorded/keys", `{"name":"caller"}`).Value
@@ -555,9 +558,14 @@ func TestARecordingDisturbsNobody(t *testing.T) {
 			if a.err != nil || a.status != http.StatusOK || a.size < 2_000_000 {
 				t.Error("a large answer was cut")
 			}
+			// Varco takes three seconds to find out, and the proxy some time to be told.
+			if a.at > 6*time.Second && a.took > time.Second {
+				t.Error("a large answer still stalls")
+			}
 		}
 		t.Logf("the slowest large answer took %s", slow.Round(10*time.Millisecond))
-		if slow > 20*time.Second {
+		// Until the cluster kills the recorder: what is on its way does not go on before.
+		if slow > 15*time.Second {
 			t.Errorf("a large answer took %s", slow)
 		}
 		if e.sending() {
