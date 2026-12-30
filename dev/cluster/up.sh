@@ -7,10 +7,13 @@
 #   KUBECONFIG_FILE  where the kubeconfig of the cluster is written
 #   WITH_DEX         0 leaves out Dex
 #   IMPLEMENTATION   agentgateway, or envoy-gateway
+#   K3S_IMAGE        the version of Kubernetes. The oldest and the newest that both
+#                    Gateways support are in .github/workflows/cluster.yml
+#   PROXY_REPLICAS   replicas of the proxy of the Gateway, 1 by default
 set -euo pipefail
 
 CLUSTER=${CLUSTER:-varco}
-K3S_IMAGE=rancher/k3s:v1.35.5-k3s1
+K3S_IMAGE=${K3S_IMAGE:-rancher/k3s:v1.35.5-k3s1}
 GATEWAY_API_VERSION=v1.6.1
 AGENTGATEWAY_VERSION=v1.8.1
 ENVOY_GATEWAY_VERSION=v1.10.1
@@ -84,7 +87,6 @@ if [[ ${WITH_DEX:-1} != 0 ]]; then
 fi
 "$DIR/permissions.sh"
 
-# PROXY_REPLICAS: several replicas of the proxy, 1 by default.
 if [[ ${PROXY_REPLICAS:-1} != 1 ]]; then
   if [[ $IMPLEMENTATION == agentgateway ]]; then
     kubectl -n apim wait gateway/varco --for=condition=Programmed --timeout=300s
@@ -105,5 +107,10 @@ kubectl -n outside rollout status deployment/echo --timeout=300s
 kubectl -n apim wait gateway/varco --for=condition=Programmed --timeout=300s
 if [[ $IMPLEMENTATION == agentgateway ]]; then
   kubectl -n apim rollout status deployment/varco --timeout=300s
+else
+  # Envoy Gateway writes the replicas in the Deployment a moment after the class.
+  proxy=(-n envoy-gateway-system deployment -l gateway.envoyproxy.io/owning-gateway-name=varco)
+  kubectl wait "${proxy[@]}" --for=jsonpath='{.spec.replicas}'="${PROXY_REPLICAS:-1}" --timeout=300s
+  kubectl wait "${proxy[@]}" --for=jsonpath='{.status.readyReplicas}'="${PROXY_REPLICAS:-1}" --timeout=300s
 fi
 echo "ready: run $DIR/check.sh"

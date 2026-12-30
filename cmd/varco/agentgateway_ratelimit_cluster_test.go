@@ -8,7 +8,8 @@ package main
 // The rate limit of an API on the real cluster and over real traffic (see
 // agentgateway_cluster_test.go for the environment). Every burst is logged with
 // the status of each request and how long it took, so that what is claimed is
-// what was measured. The proxy is one replica, except in the last test.
+// what was measured. Each replica of the proxy counts on its own, so what is
+// expected depends on how many there are (PROXY_REPLICAS of dev/cluster/up.sh).
 
 import (
 	"context"
@@ -32,14 +33,46 @@ import (
 	"github.com/mattia33011/varcogateway/internal/httpapi"
 )
 
-// burst sends n requests one after the other, as fast as the answers come, and
-// returns the status of each and how long it took.
+// proxies is how many replicas of the proxy the cluster has.
+func (e *e2e) proxies() int {
+	e.t.Helper()
+	list := &unstructured.UnstructuredList{}
+	list.SetAPIVersion("apps/v1")
+	list.SetKind("DeploymentList")
+	in, label := e2eNamespace, "gateway.networking.k8s.io/gateway-name"
+	if onEnvoy() {
+		in, label = envoyNamespace, "gateway.envoyproxy.io/owning-gateway-name"
+	}
+	if err := e.kube.List(e.t.Context(), list, client.InNamespace(in), client.MatchingLabels{label: "varco"}); err != nil {
+		e.t.Fatal(err)
+	}
+	if len(list.Items) != 1 {
+		e.t.Fatalf("%d Deployments of the proxy", len(list.Items))
+	}
+	n, found, err := unstructured.NestedInt64(list.Items[0].Object, "spec", "replicas")
+	if err != nil || !found || n < 1 {
+		e.t.Fatalf("replicas of the proxy: %d, %t, %v", n, found, err)
+	}
+	return int(n)
+}
+
+// enough is how many requests spend a limit of a few on every one of the proxies,
+// when each request reaches one of them by chance.
+func enough(proxies, one int) int {
+	if proxies == 1 {
+		return one
+	}
+	return 20 * proxies
+}
+
 // refilled is how many more requests than the limit of five a second can pass
 // while a burst takes the given time: the counter fills five a second.
 func refilled(took time.Duration) int {
 	return int(took.Seconds()*5) + 1
 }
 
+// burst sends n requests one after the other, as fast as the answers come, and
+// returns the status of each and how long it took.
 func (e *e2e) burst(host, path, key string, n int) ([]int, time.Duration) {
 	e.t.Helper()
 	statuses := make([]int, 0, n)
@@ -97,6 +130,8 @@ func TestRateLimitOnAGateway(t *testing.T) {
 		return res.status == http.StatusOK && strings.Contains(res.body, `"available":true`), fmt.Sprintf("%d %.200s", res.status, res.body)
 	})
 	before := e.settled()
+	proxies := e.proxies()
+	t.Logf("%d proxies", proxies)
 
 	// The panel is told that the limit is counted by each replica, and in which units.
 	e.step("the Gateway says what it offers", func() {
@@ -133,10 +168,11 @@ func TestRateLimitOnAGateway(t *testing.T) {
 
 	e.step("beyond the limit 429, below it 200", func() {
 		refill()
-		statuses, took := e.burst(e2eHost, "/orders", key.Value, 12)
-		t.Logf("12 requests with a key in %s: %v", took.Round(time.Millisecond), statuses)
-		if ok, limited := tally(statuses, 200), tally(statuses, 429); ok < 5 || ok > 6+refilled(took) || ok+limited != 12 {
-			t.Errorf("%d answered 200 and %d answered 429 of 12: %v", ok, limited, statuses)
+		n := enough(proxies, 12)
+		statuses, took := e.burst(e2eHost, "/orders", key.Value, n)
+		t.Logf("%d requests with a key in %s: %v", n, took.Round(time.Millisecond), statuses)
+		if ok, limited := tally(statuses, 200), tally(statuses, 429); ok < 5*proxies || ok > proxies*(6+refilled(took)) || limited == 0 || ok+limited != n {
+			t.Errorf("%d answered 200 and %d answered 429 of %d: %v", ok, limited, n, statuses)
 		}
 		// The 429 comes from the Gateway, with its own words.
 		status, body := e.request("/orders", key.Value)
@@ -160,7 +196,7 @@ func TestRateLimitOnAGateway(t *testing.T) {
 
 	e.step("a protected API refuses a request without a key with 401 whatever the limit, and that request is not counted", func() {
 		refill()
-		exhausted, _ := e.burst(e2eHost, "/orders", key.Value, 12)
+		exhausted, _ := e.burst(e2eHost, "/orders", key.Value, enough(proxies, 12))
 		// The counter is empty now.
 		noKey, tookNoKey := e.burst(e2eHost, "/orders", "", 30)
 		wrong, _ := e.burst(e2eHost, "/orders", "vk_wrong", 10)
@@ -183,17 +219,17 @@ func TestRateLimitOnAGateway(t *testing.T) {
 		t.Logf("after 40 requests without a key, 8 with a key in %s: %v", took.Round(time.Millisecond), statuses)
 		// At least five: the requests without a key took nothing. The upper
 		// bound allows what the counter refills while a slow runner sends them.
-		if ok := tally(statuses, 200); ok < 5 || ok > 6+refilled(took) {
+		if ok := tally(statuses, 200); ok < 5 || ok > proxies*(6+refilled(took)) {
 			t.Errorf("requests without a key were counted: %v", statuses)
 		}
 	})
 
 	e.step("the check of Varco is not confused by an empty counter", func() {
 		refill()
-		e.burst(e2eHost, "/orders", key.Value, 12)
+		e.burst(e2eHost, "/orders", key.Value, enough(proxies, 12))
 		// A new Key makes Varco look at the API again, with its request without a key.
 		second := e.createKey("/api/v1/consumers/web-shop/keys", `{"note":"second"}`)
-		e.burst(e2eHost, "/orders", key.Value, 12)
+		e.burst(e2eHost, "/orders", key.Value, enough(proxies, 12))
 		e.stayReady("orders", 6)
 		e.awaitStatus("/orders", second.Value, http.StatusOK)
 		if strings.Contains(e.i.Logs(), "taken away") {
@@ -206,9 +242,10 @@ func TestRateLimitOnAGateway(t *testing.T) {
 		e.awaitReady("catalog")
 		e.awaitStatus("/catalog", "", http.StatusOK)
 		// The three of the minute are not all gone: the counter may be new or used.
-		statuses, took := e.burst(e2eHost, "/catalog", "", 8)
-		t.Logf("8 requests without a key to a public API of 3 per minute, in %s: %v", took.Round(time.Millisecond), statuses)
-		if tally(statuses, 200) > 3 || tally(statuses, 429) < 4 || tally(statuses, 200)+tally(statuses, 429) != 8 {
+		n := enough(proxies, 8)
+		statuses, took := e.burst(e2eHost, "/catalog", "", n)
+		t.Logf("%d requests without a key to a public API of 3 per minute, in %s: %v", n, took.Round(time.Millisecond), statuses)
+		if tally(statuses, 200) > 3*proxies || tally(statuses, 429) < 4 || tally(statuses, 200)+tally(statuses, 429) != n {
 			t.Errorf("public API: %v", statuses)
 		}
 		// The protected one is as it was.
@@ -219,12 +256,12 @@ func TestRateLimitOnAGateway(t *testing.T) {
 		e.change("orders", func(d *httpapi.ApiSpec) { d.RateLimit = &httpapi.RateLimit{Requests: 2, Unit: httpapi.Second} })
 		e.eventually("two a second", func() (bool, string) {
 			refill()
-			statuses, _ := e.burst(e2eHost, "/orders", key.Value, 8)
-			return tally(statuses, 200) >= 2 && tally(statuses, 200) <= 3, fmt.Sprint(statuses)
+			statuses, took := e.burst(e2eHost, "/orders", key.Value, enough(proxies, 8))
+			return tally(statuses, 200) >= 2*proxies && tally(statuses, 200) <= proxies*(3+int(took.Seconds()*2)), fmt.Sprint(statuses)
 		})
 		refill()
-		statuses, took := e.burst(e2eHost, "/orders", key.Value, 8)
-		t.Logf("limit 2 per second, 8 requests in %s: %v", took.Round(time.Millisecond), statuses)
+		statuses, took := e.burst(e2eHost, "/orders", key.Value, enough(proxies, 8))
+		t.Logf("limit 2 per second, %d requests in %s: %v", len(statuses), took.Round(time.Millisecond), statuses)
 		e.awaitReady("orders")
 	})
 
@@ -271,10 +308,10 @@ func TestRateLimitOnAGateway(t *testing.T) {
 		never(t, "new without key", nn, http.StatusOK)
 		never(t, "old without key", on, http.StatusTooManyRequests)
 		never(t, "new without key", nn, http.StatusTooManyRequests)
-		// Each route counts on its own, at most 4 a second and the 4 that the full counter holds.
+		// Each route counts on its own, in each proxy at most 4 a second and the 4 that the full counter holds.
 		for label, runs := range map[string][]stretch{"old": ow, "new": nw} {
 			first, last := runs[0].first, runs[len(runs)-1].last
-			allowed := int(last.Sub(first).Seconds()*4) + 8
+			allowed := proxies * (int(last.Sub(first).Seconds()*4) + 8)
 			if ok := countOf(runs, 200); ok > allowed || countOf(runs, 429) == 0 {
 				t.Errorf("%s version: %d x 200 in %s (at most %d), %d x 429", label, ok, last.Sub(first).Round(time.Millisecond), allowed, countOf(runs, 429))
 			}
@@ -284,9 +321,9 @@ func TestRateLimitOnAGateway(t *testing.T) {
 			t.Error("the new version lost its limit")
 		}
 		refill()
-		statuses, _ := e.burst(e2eHost, "/v2", key.Value, 12)
-		t.Logf("new address after the change, 12 requests: %v", statuses)
-		if ok := tally(statuses, 200); ok < 4 || ok > 5 {
+		statuses, took := e.burst(e2eHost, "/v2", key.Value, enough(proxies, 12))
+		t.Logf("new address after the change, %d requests: %v", len(statuses), statuses)
+		if ok := tally(statuses, 200); ok < 4*proxies || ok > proxies*(5+int(took.Seconds()*4)) {
 			t.Errorf("the new address does not hold the limit: %v", statuses)
 		}
 	})
@@ -395,13 +432,17 @@ func TestRateLimitWithSeveralReplicas(t *testing.T) {
 		})
 	}
 
-	await(1)
-	t.Cleanup(func() { scale(context.Background(), 1) })
-	e.step("Varco counts three replicas", func() {
-		scale(t.Context(), 3)
-		await(3)
+	from, to := e.proxies(), 3
+	if from == to {
+		to = 2
+	}
+	await(from)
+	t.Cleanup(func() { scale(context.Background(), from) })
+	e.step(fmt.Sprintf("Varco counts %d replicas", to), func() {
+		scale(t.Context(), to)
+		await(to)
 	})
-	e.step("5 per minute lets through up to 15", func() {
+	e.step(fmt.Sprintf("5 per minute lets through up to %d", 5*to), func() {
 		e.deployLimited("spread", "public", "/spread", `{"requests":5,"unit":"minute"}`)
 		e.awaitReady("spread")
 		// A new route can answer for a moment without its limit.
@@ -409,14 +450,14 @@ func TestRateLimitWithSeveralReplicas(t *testing.T) {
 		// Every request is a new connection, which can reach another replica.
 		statuses, took := e.burst(e2eHost, "/spread", "", 90)
 		passed, refused := tally(statuses, http.StatusOK), tally(statuses, http.StatusTooManyRequests)
-		t.Logf("5 per minute, 3 replicas, 90 requests in %s: %d x 200, %d x 429", took.Round(time.Millisecond), passed, refused)
-		if passed <= 5 || passed > 15 || passed+refused != 90 {
+		t.Logf("5 per minute, %d replicas, 90 requests in %s: %d x 200, %d x 429", to, took.Round(time.Millisecond), passed, refused)
+		if passed <= 5 || passed > 5*to || passed+refused != 90 {
 			t.Errorf("%d x 200 and %d x 429 of 90", passed, refused)
 		}
 	})
-	e.step("and one again", func() {
-		scale(t.Context(), 1)
-		await(1)
+	e.step(fmt.Sprintf("and %d again", from), func() {
+		scale(t.Context(), from)
+		await(from)
 	})
 	e.step("deleting the API leaves nothing behind", func() {
 		e.i.sendJSON("DELETE", "/api/v1/apis/spread", "", http.StatusAccepted, nil)

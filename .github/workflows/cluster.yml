@@ -12,11 +12,24 @@
 # that costs time is skipped when nothing relevant changed: a skipped job counts
 # as passed, so the check "Cluster" can be made required without trouble.
 # Nothing is published and no secret is needed.
+#
+# Before a release it is run by hand with every combination (docs/release.md):
+#   gh workflow run cluster.yml --ref main -f combinations=all
+# Each part then runs with 1 and with 3 proxies, on the oldest and on the newest
+# Kubernetes that both Gateways support: 36 jobs, about an hour.
 name: Cluster
 
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      combinations:
+        description: What to run the tests on
+        type: choice
+        default: default
+        options:
+          - default # as on a pull request
+          - all # 1 and 3 proxies, oldest and newest Kubernetes
 
 permissions:
   contents: read
@@ -30,6 +43,11 @@ env:
   # the release, from its checksums.txt.
   K3D_VERSION: v5.9.0
   K3D_SHA256: 06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0
+  # The versions of dev/cluster/up.sh support Kubernetes 1.34 to 1.37:
+  #   Envoy Gateway 1.10  1.34 to 1.37  https://gateway.envoyproxy.io/news/releases/matrix/
+  #   agentgateway 1.8    1.32 to 1.37  https://agentgateway.dev/docs/kubernetes/latest/reference/versions/
+  OLDEST_KUBERNETES: v1.34.13-k3s1
+  NEWEST_KUBERNETES: v1.37.4-k3s1
 
 jobs:
   changes:
@@ -40,7 +58,26 @@ jobs:
       pull-requests: read
     outputs:
       relevant: ${{ steps.files.outputs.relevant }}
+      kubernetes: ${{ steps.combinations.outputs.kubernetes }}
+      proxies: ${{ steps.combinations.outputs.proxies }}
+      exclude: ${{ steps.combinations.outputs.exclude }}
     steps:
+      - name: On which Kubernetes, and with how many proxies?
+        id: combinations
+        env:
+          COMBINATIONS: ${{ inputs.combinations }}
+        run: |
+          if [ "$COMBINATIONS" = all ]; then
+            echo "kubernetes=[\"$OLDEST_KUBERNETES\",\"$NEWEST_KUBERNETES\"]" >> "$GITHUB_OUTPUT"
+            echo "proxies=[1,3]" >> "$GITHUB_OUTPUT"
+            # These have 3 proxies in any case: once for each Kubernetes.
+            echo 'exclude=[{"part":"shared-limit","proxies":1},{"part":"envoy-shared-limit","proxies":1}]' >> "$GITHUB_OUTPUT"
+          else
+            # The version of dev/cluster/up.sh, and one proxy.
+            echo 'kubernetes=["default"]' >> "$GITHUB_OUTPUT"
+            echo "proxies=[1]" >> "$GITHUB_OUTPUT"
+            echo "exclude=[]" >> "$GITHUB_OUTPUT"
+          fi
       - name: Does the pull request touch backend, contract, chart or dev?
         id: files
         env:
@@ -64,19 +101,36 @@ jobs:
             echo "Nothing that needs the cluster test."
           fi
 
-  # The end to end test is seven jobs that run side by side, each on a cluster of
-  # its own, so that none comes near the limit of its time: three with agentgateway
-  # and four with Envoy Gateway. Those of an implementation run together every
-  # test that dev/cluster/e2e.sh runs by default for it.
+  # The end to end test is in parts that run side by side, each on a cluster of
+  # its own, so that none comes near the limit of its time. Those of an
+  # implementation run together every test that dev/cluster/e2e.sh runs by default
+  # for it. A new part goes in `part` and in `include`, which says what it is: the
+  # entries of `include` add their fields to every combination of their part.
   e2e:
-    name: End to end (${{ matrix.part }})
+    name: End to end (${{ matrix.part }}${{ inputs.combinations == 'all' && format(', {0}, {1} proxies', matrix.kubernetes, matrix.replicas || matrix.proxies) || '' }})
     needs: changes
     if: needs.changes.outputs.relevant == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
+      # Room for the pull requests while every combination runs.
+      max-parallel: 14
       matrix:
+        part:
+          - keys
+          - others
+          - connections
+          - envoy-keys
+          - envoy-others
+          - envoy-only
+          - envoy-connections
+          - envoy-encryption
+          - shared-limit
+          - envoy-shared-limit
+        kubernetes: ${{ fromJSON(needs.changes.outputs.kubernetes) }}
+        proxies: ${{ fromJSON(needs.changes.outputs.proxies) }}
+        exclude: ${{ fromJSON(needs.changes.outputs.exclude) }}
         include:
           - part: keys
             implementation: agentgateway
@@ -154,13 +208,15 @@ jobs:
           IMPLEMENTATION: ${{ matrix.implementation }}
           E2E_STORE: ${{ matrix.store || 0 }}
           E2E_POSTGRESQL: ${{ matrix.postgresql || 0 }}
-          PROXY_REPLICAS: ${{ matrix.replicas || 1 }}
+          PROXY_REPLICAS: ${{ matrix.replicas || matrix.proxies }}
+          # Empty for the version of dev/cluster/up.sh.
+          K3S_IMAGE: ${{ matrix.kubernetes != 'default' && format('rancher/k3s:{0}', matrix.kubernetes) || '' }}
         run: dev/cluster/e2e.sh
       - name: Logs of the test and of the cluster
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cluster-logs-${{ matrix.part }}
+          name: cluster-logs-${{ matrix.part }}-${{ matrix.kubernetes }}-${{ matrix.proxies }}
           path: ${{ runner.temp }}/e2e
           # The kubeconfig of a cluster that no longer exists is not a log.
           include-hidden-files: false

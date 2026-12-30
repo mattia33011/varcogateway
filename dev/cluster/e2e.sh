@@ -15,9 +15,10 @@
 # the chart lacks fails the test. E2E_ADMIN=1 runs it as the administrator.
 #
 # E2E_RUN=<regexp> runs only the tests that match.
+# K3S_IMAGE and PROXY_REPLICAS (see up.sh) are for the cluster that it creates: the
+# tests see how many proxies there are.
 # E2E_STORE=1 installs a Valkey, with a password and TLS, where the rate limits are
-# counted for all the replicas of the proxy (PROXY_REPLICAS in up.sh), and runs only
-# the tests of that.
+# counted for all the replicas of the proxy, and runs only the tests of that.
 # E2E_POSTGRESQL=1 installs a PostgreSQL, with a password and TLS, and runs only the
 # test of the panel in more than one replica, installed in the cluster with the chart.
 # E2E_KEEP=1 keeps the cluster it created. The logs of a failure (Varco, pods,
