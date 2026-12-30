@@ -170,14 +170,18 @@ people() {
   answers /orders 401 || fail "the Protected API without a Key: $(status /orders)"
 }
 
-# works <n>: Keys go on being made and revoked, and an API too.
+# works <n>: Keys go on being made and revoked, and an API too. Those revoked with the
+# version before must be gone as well. (0.6.0-rc.1 on Envoy Gateway refuses a revoked Key
+# of an API with CORS, and never finishes to revoke it.)
 works() {
   local variable=KEY_extra$1
   key "extra$1"
   until_true 60 "a new Key to work" answers /orders 200 "${!variable}"
   kubectl -n $NS delete key "key-extra$1" --wait=false >/dev/null
   until_true 60 "a revoked Key to be refused" answers /orders 401 "${!variable}"
-  until_true 60 "the revoked Key to go" gone key "key-extra$1"
+  if [[ $1 != back ]]; then
+    until_true 120 "the revoked Keys to go" gone key key-revoked key-extraback "key-extra$1"
+  fi
   api "extra$1" protected ''
   until_true 120 "a new API" ready "extra$1"
   answers "/extra$1" 401 || fail "the new API without a Key: $(status "/extra$1")"
@@ -285,7 +289,7 @@ export WRONG
 people
 key revoked
 until_true 60 "the Key to revoke" answers /orders 200 "$KEY_revoked"
-kubectl -n $NS delete key key-revoked >/dev/null
+kubectl -n $NS delete key key-revoked --wait=false >/dev/null
 until_true 60 "the revoked Key to be refused" answers /orders 401 "$KEY_revoked"
 state "$LOGS/state-old.txt"
 
@@ -304,7 +308,7 @@ forward() { # <name>
 
 say "helm upgrade to this tree"
 forward update
-works 1
+works update
 
 if [[ ${BACK:-0} == 1 ]]; then
   say "the way back: helm rollback to $FROM"
@@ -318,10 +322,10 @@ if [[ ${BACK:-0} == 1 ]]; then
   state "$LOGS/state-back.txt"
   echo "  not as before the update (>):"
   diff "$LOGS/state-old.txt" "$LOGS/state-back.txt" | cut -c1-160 | sed 's/^/    /' || true
-  works 2
+  works back
   say "and forward again"
   forward again
-  works 3
+  works again
 fi
 
 say "the same as a new installation"
