@@ -330,6 +330,14 @@ forward() { # <name> <most refused>
 
 say "helm upgrade to this tree"
 forward update "$MAX_REFUSED"
+until_true 60 "the Key that the old version had not finished to revoke" gone key key-revoked
+kubectl -n $NS logs deployment/$RELEASE-varco | python3 -c '
+import datetime, json, sys
+lines = [json.loads(l) for l in sys.stdin if l.startswith("{")]
+at = lambda l: datetime.datetime.fromisoformat(l["time"][:19])
+for l in lines:
+    if l["msg"] == "key revoked" and l["key"] == "key-revoked":
+        print(f"  {(at(l) - at(lines[0])).total_seconds():.0f}s after it started, the new Varco finished to revoke the Key of before")'
 works update
 
 if [[ ${BACK:-0} == 1 ]]; then
