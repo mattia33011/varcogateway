@@ -81,7 +81,7 @@ func TestRead(t *testing.T) {
 	p := &prometheus{answers: map[string]string{
 		"totals": strings.Join([]string{
 			one("Upstream", "200", "90"), one("Upstream", "503", "4"), one("UpstreamFailure", "503", "2"), one("Timeout", "504", "1"),
-			one("APIKeyAuth", "401", "4"), one("Authorization", "403", "3"), one("RateLimit", "429", "5"), one("Upstream", "404", "3"), one("Upstream", "500", "NaN"),
+			one("APIKeyAuth", "401", "4"), one("Authorization", "403", "3"), one("RateLimit", "429", "2"), one("ExtAuth", "429", "3"), one("Upstream", "404", "3"), one("Upstream", "500", "NaN"),
 		}, ","),
 		"p50": `{"metric":{},"value":[1800000000,"0.012"]}`, "p95": `{"metric":{},"value":[1800000000,"NaN"]}`,
 		"steps": fmt.Sprintf(`{"metric":{"reason":"Upstream","status":"200"},"values":[[%d,"8"],[%d,"2"]]},

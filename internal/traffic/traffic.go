@@ -172,7 +172,7 @@ func (r *Reader) Read(ctx context.Context, t Target, p Period) (Traffic, error) 
 		case slices.Contains(m.RefusedKey, reason):
 			out.RefusedNoKey += n
 			continue
-		case reason == m.RefusedRateLimit:
+		case m.OverLimit(reason, s.Metric[m.StatusLabel]):
 			out.RefusedRateLimit += n
 		case m.BackendFailed(reason, s.Metric[m.StatusLabel]):
 			out.BackendErrors += n

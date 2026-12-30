@@ -76,11 +76,17 @@ type TrafficMetrics struct {
 	// Answered is the reason of what the backend answered itself.
 	Answered string
 	// RefusedKey are those of a request without a valid Key, an expired one
-	// included, and RefusedRateLimit that of one over the limit.
+	// included, and RefusedRateLimit those of one over the limit, when it was
+	// answered 429: a Gateway can have the same reason for other refusals.
 	RefusedKey       []string
-	RefusedRateLimit string
+	RefusedRateLimit []string
 	// NotReached are those of requests that got no answer from the backend.
 	NotReached []string
+}
+
+// OverLimit tells whether a request was refused by a rate limit.
+func (m *TrafficMetrics) OverLimit(reason, status string) bool {
+	return status == "429" && slices.Contains(m.RefusedRateLimit, reason)
 }
 
 // BackendFailed tells whether a request ended with an error of the backend: it
