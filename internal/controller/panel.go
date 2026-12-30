@@ -5,6 +5,7 @@ package controller
 
 import (
 	"context"
+	"maps"
 	"sync"
 	"time"
 
@@ -24,21 +25,71 @@ import (
 const ConfirmedFor = 2*resync + 15*time.Second
 
 // Confirmations remembers when the status of each API was last found, or made,
-// to say what a fresh read of the cluster shows. It lives in memory, as the
-// controller and the panel run in the same single process: after a restart
-// nothing is confirmed until it has been looked at again.
+// to say what a fresh read of the cluster shows. It lives in memory: after a restart
+// nothing is confirmed until it has been looked at again. With several replicas only
+// the one that leads finds anything, and the others learn it: see Share and Learn.
 type Confirmations struct {
 	now func() time.Time
 
 	mu sync.Mutex
 	at map[types.NamespacedName]time.Time
+	// learned are those of the replica that leads.
+	learned map[types.NamespacedName]time.Time
+	// untold has what changed in at since it was last shared.
+	untold map[types.NamespacedName]struct{}
 }
 
 // NewConfirmations returns an empty record.
 func NewConfirmations() *Confirmations { return newConfirmations(time.Now) }
 
 func newConfirmations(now func() time.Time) *Confirmations {
-	return &Confirmations{now: now, at: map[types.NamespacedName]time.Time{}}
+	return &Confirmations{now: now, at: map[types.NamespacedName]time.Time{}, untold: map[types.NamespacedName]struct{}{}}
+}
+
+// Share passes on what was confirmed since the last time, with how long ago, and the
+// APIs that are gone. What could not be told is told again the next time. The rounds
+// of the controller do not wait for it.
+func (c *Confirmations) Share(tell func(found map[types.NamespacedName]time.Duration, gone []types.NamespacedName) error) error {
+	c.mu.Lock()
+	found, gone := map[types.NamespacedName]time.Duration{}, []types.NamespacedName(nil)
+	for key := range c.untold {
+		if at, ok := c.at[key]; ok {
+			found[key] = c.now().Sub(at)
+		} else {
+			gone = append(gone, key)
+		}
+	}
+	telling := c.untold
+	c.untold = map[types.NamespacedName]struct{}{}
+	c.mu.Unlock()
+	if len(telling) == 0 {
+		return nil
+	}
+	err := tell(found, gone)
+	if err != nil {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		maps.Copy(c.untold, telling)
+	}
+	return err
+}
+
+// Learn takes what the replica that leads has confirmed, with how long ago, in place
+// of what was learned before. It tells whether the panel now has something else to
+// show.
+func (c *Confirmations) Learn(found map[types.NamespacedName]time.Duration) (news bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now, before := c.now(), c.learned
+	c.learned = make(map[types.NamespacedName]time.Time, len(found))
+	for key, ago := range found {
+		c.learned[key] = now.Add(-ago)
+		news = news || now.Sub(before[key]) >= ConfirmedFor && ago < ConfirmedFor
+	}
+	for key, at := range before {
+		news = news || now.Sub(at) < ConfirmedFor && now.Sub(c.learned[key]) >= ConfirmedFor
+	}
+	return news
 }
 
 // Confirmed tells whether the status of an API has been confirmed recently
@@ -50,8 +101,24 @@ func (c *Confirmations) Confirmed(namespace, name string) bool {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	at, ok := c.at[types.NamespacedName{Namespace: namespace, Name: name}]
-	return ok && c.now().Sub(at) < ConfirmedFor
+	key, now := types.NamespacedName{Namespace: namespace, Name: name}, c.now()
+	return now.Sub(c.at[key]) < ConfirmedFor || now.Sub(c.learned[key]) < ConfirmedFor
+}
+
+// Found records that the status of an API was true at a moment.
+func (c *Confirmations) Found(api types.NamespacedName, at time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at[api] = at
+	c.untold[api] = struct{}{}
+}
+
+// Gone forgets an API.
+func (c *Confirmations) Gone(api types.NamespacedName) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.at, api)
+	c.untold[api] = struct{}{}
 }
 
 // observing records the rounds of the reconciler that end well. Only a complete
@@ -73,17 +140,15 @@ func (c *Confirmations) observing(inner reconcile.Reconciler, hub *live.Hub) rec
 		if err != nil {
 			return result, err
 		}
-		known := c.Confirmed(request.Namespace, request.Name)
-		c.mu.Lock()
-		defer c.mu.Unlock()
 		switch result.RequeueAfter {
 		case resync, again:
-			c.at[request.NamespacedName] = started
+			known := c.Confirmed(request.Namespace, request.Name)
+			c.Found(request.NamespacedName, started)
 			if !known {
 				hub.Changed(live.APIs)
 			}
 		case 0:
-			delete(c.at, request.NamespacedName)
+			c.Gone(request.NamespacedName)
 		}
 		return result, nil
 	})

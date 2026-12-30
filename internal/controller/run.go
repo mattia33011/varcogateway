@@ -43,8 +43,10 @@ const (
 
 // Run keeps the controller running until ctx is done. A cluster that cannot be
 // reached, lacks the definitions or refuses to be watched only delays it: it is
-// started again, and the rest of Varco is not concerned.
-func Run(ctx context.Context, cluster *rest.Config, o Options, retry time.Duration) {
+// started again, and the rest of Varco is not concerned. With an election, it
+// returns ErrLeaseLost when this replica led and lost the Lease: the process must
+// end.
+func Run(ctx context.Context, cluster *rest.Config, o Options, retry time.Duration) error {
 	if o.Logger == nil {
 		o.Logger = slog.New(slog.DiscardHandler)
 	}
@@ -54,7 +56,10 @@ func Run(ctx context.Context, cluster *rest.Config, o Options, retry time.Durati
 	for ctx.Err() == nil {
 		err := runOnce(ctx, cluster, o)
 		if ctx.Err() != nil {
-			return
+			return nil
+		}
+		if o.Election.isLost() {
+			return ErrLeaseLost
 		}
 		o.Logger.WarnContext(ctx, "controller stopped, starting it again", "after", retry.String(), "error", err)
 		select {
@@ -62,16 +67,17 @@ func Run(ctx context.Context, cluster *rest.Config, o Options, retry time.Durati
 		case <-time.After(retry):
 		}
 	}
+	return nil
 }
 
-// runOnce builds a manager and runs it. No leader is elected: a single replica
-// of Varco is supported.
+// runOnce builds a manager and runs it. Its watches are those of the panel too, and
+// run in every replica; the controllers only in the one that leads.
 func runOnce(ctx context.Context, cluster *rest.Config, o Options) error {
 	scheme, err := Scheme()
 	if err != nil {
 		return err
 	}
-	manager, err := ctrl.NewManager(rest.CopyConfig(cluster), ctrl.Options{
+	options := ctrl.Options{
 		Scheme: scheme,
 		Logger: logr.FromSlogHandler(o.Logger.Handler()),
 		// Only the namespace of Varco is watched, and the resources of others
@@ -84,9 +90,6 @@ func runOnce(ctx context.Context, cluster *rest.Config, o Options) error {
 		Metrics: metricsserver.Options{BindAddress: "0"},
 		// The manager is built again after a failure, with the same names.
 		Controller: config.Controller{SkipNameValidation: new(true), CacheSyncTimeout: syncTimeout},
-	})
-	if err != nil {
-		return fmt.Errorf("create the manager: %w", err)
 	}
 	direct := rest.CopyConfig(cluster)
 	direct.Timeout = requestTimeout
@@ -94,6 +97,13 @@ func runOnce(ctx context.Context, cluster *rest.Config, o Options) error {
 	// second makes it wait: it must not, when a policy of others has to take a
 	// route away.
 	direct.QPS, direct.Burst = 100, 200
+	if err := o.Election.begin(cluster, o.Namespace, &options, direct); err != nil {
+		return err
+	}
+	manager, err := ctrl.NewManager(rest.CopyConfig(cluster), options)
+	if err != nil {
+		return fmt.Errorf("create the manager: %w", err)
+	}
 	uncached, err := client.New(direct, client.Options{Scheme: scheme})
 	if err != nil {
 		return fmt.Errorf("create the client of the cluster: %w", err)
