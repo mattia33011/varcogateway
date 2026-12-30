@@ -16,7 +16,7 @@
 # Before a release it is run by hand with every combination (docs/release.md):
 #   gh workflow run cluster.yml --ref main -f combinations=all
 # Each part then runs with 1 and with 3 proxies, on the oldest and on the newest
-# Kubernetes that both Gateways support: 44 jobs, more than an hour.
+# Kubernetes that both Gateways support: 48 jobs, more than an hour.
 name: Cluster
 
 on:
@@ -132,6 +132,7 @@ jobs:
           - envoy-encryption
           - shared-limit
           - envoy-shared-limit
+          - panel-replicas
         kubernetes: ${{ fromJSON(needs.changes.outputs.kubernetes) }}
         proxies: ${{ fromJSON(needs.changes.outputs.proxies) }}
         exclude: ${{ fromJSON(needs.changes.outputs.exclude) }}
