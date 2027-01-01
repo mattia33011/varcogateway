@@ -23,14 +23,14 @@ Prerequisites, which the chart does not install:
 kubectl create namespace apim
 kubectl -n apim create secret generic varco-oidc --from-file=clientSecret=./oidc-client-secret
 
-helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.5.0 -n apim -f values.yaml
+helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.6.0 -n apim -f values.yaml
 ```
 
 Or from the Helm repository, with the same chart:
 
 ```sh
 helm repo add varcogateway https://mattia33011.github.io/varcogateway
-helm install varco varcogateway/varco --version 0.5.0 -n apim -f values.yaml
+helm install varco varcogateway/varco --version 0.6.0 -n apim -f values.yaml
 ```
 
 The chart is published by the release; until then use the directory
@@ -47,6 +47,20 @@ namespace: agentgateway makes a Deployment and a Service named like the Gateway.
 Nothing is exposed. The chart makes a `ClusterIP` Service; expose it as you do
 the rest (Gateway, Ingress, port-forward) on the address of `config.publicURL`,
 which is the only address the panel accepts.
+
+## What it installs
+
+What the pods ask of the cluster, with the values by default. There is no CPU limit, and a memory limit on the recorder alone.
+
+| You set | It adds | Requests it adds |
+|---|---|---|
+| nothing | the panel with the controller, 1 replica, and a 1 GiB volume | 25m CPU, 64Mi |
+| a class with `driver: envoy-gateway`, `verifier.enabled` or `verifier.store.address` | the [verifier](#verifier), 2 replicas: once, whatever asks for it | 50m CPU, 64Mi |
+| `recording.enabled` | the [recorder](#recording-of-calls), 1 replica, with a limit of 512Mi | 25m CPU, 32Mi |
+| `postgresql.address` | a second replica of the panel, and [no volume](#more-than-one-replica) | 25m CPU, 64Mi |
+| `metrics.enabled` | a Service: no pod | none |
+
+The chart never installs a Gateway, a store, PostgreSQL, Prometheus, Grafana or cert-manager: it uses yours.
 
 ## People
 

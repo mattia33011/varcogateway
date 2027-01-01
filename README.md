@@ -93,6 +93,24 @@ kubectl -n gateway wait gateway/public --for=condition=Programmed --timeout=120s
 > The narrower form, `from: Selector` with `matchLabels: {kubernetes.io/metadata.name: varco}`, is the one
 > to prefer: only the namespace of Varco can attach routes. `from: All`, used above, lets every namespace.
 
+### Which Gateway to choose
+
+**If you already run one of the two, keep it.** Everything Varco offers works with both: Protected and Public APIs, rate limits,
+calls from the browser, external Backends, traffic and recorded calls. **If you start from nothing, agentgateway has fewer
+parts**: it checks the Keys by itself. What differs:
+
+| | agentgateway | Envoy Gateway |
+|---|---|---|
+| Who checks the Keys | The Gateway | The verifier, a service of Varco, asked at every request |
+| With every service of Varco down | Keys go on working | Protected APIs refuse everything until the verifier is back |
+| Last day a Key was used | With `verifier.enabled` | Always |
+| How many proxies there are | Counted | Counted with `proxyNamespace` |
+| Traffic | Every figure | No number for the requests over a limit that each replica counts |
+| Recorded calls | With the Consumer and the path the Backend received | Without them; a large answer can stall for some seconds if the recorder hangs |
+| Kubernetes, for the versions above | 1.32 to 1.37 | 1.34 to 1.37 |
+
+The reasons and the measures are in [Limits in detail](docs/limits.md#envoy-gateway).
+
 ### Envoy Gateway
 
 Instead of agentgateway. Its own definitions come from a chart apart, so that those of the Gateway API stay the ones above:
@@ -190,13 +208,13 @@ field and the reason. Install:
 ```sh
 helm repo add varcogateway https://mattia33011.github.io/varcogateway
 helm repo update varcogateway
-helm install varco varcogateway/varco --version 0.5.0 -n varco -f values.yaml
+helm install varco varcogateway/varco --version 0.6.0 -n varco -f values.yaml
 kubectl -n varco rollout status deployment/varco
 kubectl -n varco logs deployment/varco
 ```
 
 `helm search repo varcogateway --versions` lists the versions. The same chart is also the OCI package
-`oci://ghcr.io/mattia33011/charts/varco`: `helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.5.0 ...`.
+`oci://ghcr.io/mattia33011/charts/varco`: `helm install varco oci://ghcr.io/mattia33011/charts/varco --version 0.6.0 ...`.
 
 The log shows `configuration loaded`, `database open`, `gateway available` for each Gateway of the
 configuration and `Starting workers`. Varco does not start with a configuration it cannot read: the log says
@@ -406,7 +424,7 @@ finalizers, so the APIs and Consumers must be deleted **while Varco is still run
    kubectl -n varco get apis,consumers,keys,httproutes,listenersets,agentgatewaypolicies,agentgatewaybackends,configmaps
    ```
 
-   With Envoy Gateway ask for `securitypolicies,backendtrafficpolicies,backends` in place of the two of agentgateway.
+   With Envoy Gateway ask for `securitypolicies,backendtrafficpolicies,backends.gateway.envoyproxy.io` in place of the two of agentgateway.
    Only `kube-root-ca.crt` and the `varco` configuration should be left. Calls to the API now get 404.
 2. Uninstall the chart:
 
@@ -415,13 +433,13 @@ finalizers, so the APIs and Consumers must be deleted **while Varco is still run
    ```
 
    This removes the Deployment, the Service, the configuration, the permissions and the two Roles. It **keeps**
-   the three CRDs and the claim `varco` (they hold the data), and the people's role bindings, which you made
+   the four CRDs and the claim `varco` (they hold the data), and the people's role bindings, which you made
    and now point to nothing. Installing again with the same release name and namespace picks the claim and the
    CRDs up, and with them the database.
 3. To remove the rest for real:
 
    ```sh
-   kubectl delete crd apis.varcogateway.dev consumers.varcogateway.dev keys.varcogateway.dev
+   kubectl delete crd accessrequests.varcogateway.dev apis.varcogateway.dev consumers.varcogateway.dev keys.varcogateway.dev
    kubectl -n varco delete pvc varco
    kubectl delete namespace varco
    ```
@@ -448,6 +466,7 @@ What Varco protects, what it does not, and what was tested. The measurements beh
 |---|---|
 | Someone else's policy can open a protected API for a few milliseconds, until Varco takes the route away. | Limit who can write policies on your Gateway. |
 | With several proxy replicas, more requests than the rate limit get through. | Each replica counts on its own: 5 per minute with 4 replicas is up to 20. For a limit in total, give Varco a [store](deploy/chart/README.md#a-store-for-the-rate-limits), such as Valkey. |
+| With Envoy Gateway, Protected APIs refuse every request while no pod of the verifier is ready. | Keep its two replicas. The chart puts them on different nodes when there is more than one. |
 | An API with an external Backend makes the proxy open connections. | Limit what the proxy can reach with a NetworkPolicy. |
 | Not tried: Gateways other than agentgateway and Envoy Gateway, OIDC providers other than Dex. | Try your own setup before you depend on it. |
 
@@ -509,7 +528,7 @@ Varco works without Prometheus. With one, it shows the traffic of each API, and 
 default.
 
 It can also [record the calls of an API](docs/using-varco.md#see-the-calls) for 15 minutes, with headers and bodies. It is off by default too,
-because the bodies cross the cluster in plain HTTP and Varco needs to write a policy next to the Gateway.
+because it shows the bodies as they are and lets Varco write policies for the Gateway. The copies travel over TLS.
 
 ### History
 
