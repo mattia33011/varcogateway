@@ -448,11 +448,17 @@ Requests with a valid Key, or to the Public API, in one run of each on k3d (one 
 | 0.6.0-rc.1 | agentgateway | 5,367, 0 | 5,976, 0 |
 | 0.6.0-rc.2 | agentgateway | 5,413, 0 | 5,682, 0 |
 | 0.6.0-rc.3 | agentgateway | 4,970, 0 | 5,331, 0 |
+| 0.6.0-rc.4 | agentgateway | 4,915, 0 | 5,026, 0 |
+| 0.6.0-rc.5 | agentgateway | 5,027, 0 | 4,965, 0 |
 | 0.6.0-rc.1 | Envoy Gateway | 44,553, 0 (up to 2 in other runs) | none: see below |
 | 0.6.0-rc.2 | Envoy Gateway | 23,935, 0 | 24,302, 0 |
 | 0.6.0-rc.3 | Envoy Gateway | 23,825, 0 | 24,107, 0 |
+| 0.6.0-rc.4 | Envoy Gateway | 23,356, 0 | 23,323, 0 |
+| 0.6.0-rc.5 | Envoy Gateway | 23,288, 0 | 23,147, 0 |
 
-**No request without a valid Key was answered 200**, in any of them. 228,272 requests without one, or with a wrong one, were sent in these runs, on the way there, back and there again.
+**No request without a valid Key was answered 200**, in any of them. 228,272 requests without one, or with a wrong one, were sent in the runs up to 0.6.0-rc.3, on the way there, back and there again.
+From 0.6.0-rc.4 and rc.5 it was also tried with the recorder, and from rc.5 with the recorder, PostgreSQL and two replicas: ten runs in all (2027-01-02), none
+refused with a valid Key, and none let in of 323,864 without one.
 
 - **From `0.6.0-rc.1` on Envoy Gateway** the APIs keep what they had until a new verifier answers over TLS, and show Waiting for
   about 15 seconds while they go on answering. Then each Protected API keeps the policy it had for 2 minutes beside the common one, until every
@@ -465,7 +471,8 @@ Requests with a valid Key, or to the Public API, in one run of each on k3d (one 
   panel goes on showing it as `revoking`, and its Consumer, if you delete it, as `deleting` (this from the code, not tried). That version compares the
   policy in the cluster with one without CORS, and never finds them equal. The Key opens nothing. Update: later versions finish the job by themselves,
   15 and 31 seconds after the new one started, in two runs. There is nothing to delete by hand; do not take the finalizer off.
-- **Not tried**: a way back after using what the old version does not have (a [store](#in-total-with-a-store), for example), an update that skips
+- **Turning on recordings in the same update** was tried too, from 0.5.0 to 0.6.0-rc.3, in one run of each: nobody was refused with a valid Key, or let in without one.
+- **Not tried**: an update while a recording runs, a move from SQLite to PostgreSQL in the same update, a way back after using what the old version does not have (a [store](#in-total-with-a-store), for example), an update that skips
   from before 0.5.0, several proxies (except from `0.6.0-rc.1` on Envoy Gateway), a version of the Gateway that changes together with Varco.
 
 ## What was checked
