@@ -159,8 +159,9 @@ With a [PostgreSQL](../deploy/chart/README.md#more-than-one-replica) all the rep
   when its machine is suspended and goes on later: it writes nothing more, ends, and its pod starts again. This counts on
   clocks that run at about the same speed, not on the same time.
 - Between a leader that disappears and the next one, nothing is applied: a revoked Key is still accepted for that long. With one
-  replica it is the same until the pod starts again. The new one then looks at the APIs one at a time, in no order: a revoked Key
-  waits for those before its own, about a second for each whose state is still to be written on the cluster of the tests, much less for the others.
+  replica it is the same until the pod starts again. The new one then looks at the APIs one at a time, first at those
+  that may still accept a Key that was revoked or has expired, a deleted Consumer or a removed Access. What is revoked meanwhile passes in
+  front too, after the API that is being looked at. Any other change waits for its turn.
 - The limits on Keys and requests, and the one test request at a time for each person, count for all the replicas. When PostgreSQL
   does not answer, a change is refused with 503 and nothing is written.
 - An update stops an old replica 5 seconds after it says that it is no longer ready, for the requests that still reach it. A proxy that takes
@@ -176,14 +177,26 @@ on 2026-12-30, the last with a recording on), with 8 readers and one writer thro
 |---|---|
 | An update with SQLite, for comparison | 2.8 to 2.9 s without an answer |
 | An update with PostgreSQL | none of 1,830 requests failed; at most 0.6 s between two answers |
-| The leader killed, a Key revoked at once on the other replica | off the Gateway after 19 to 22 s in five runs, with another leading after 17 and 18 s in the two where it was noted. With the recorder installed, 34 to 38 s in four runs: in the one that was looked into 16 s to lead, then 14 drafts looked at before its API |
+| The leader killed, a Key revoked at once on the other replica | off the Gateway after 19 to 22 s in five runs, with another leading after 17 and 18 s in the two where it was noted. With the recorder installed, 17 to 20 s in three runs (2027-01-02); it was 34 to 38 s in four, when the API of the Key waited for the others |
 | A recording, seen on both replicas | a call is shown after 0.8 to 1.1 s on the first one asked; also after an update, while nobody leads, and with the next leader. Stopped on the replica that did not start it: over on both, and off the Gateway after 0.2 and 0.6 s (one run) |
 | The leader deleted | another leads after 0.2 to 2.2 s |
 | The leader suspended, a Key revoked at once | off the Gateway after 16 to 20 s; the suspended one ended when it went on |
 | PostgreSQL stopped | 503 from the panel; a Key deleted in the cluster off the Gateway after 0.4 to 2.1 s; the panel back 1 to 2 s after PostgreSQL |
 | The move from SQLite, 20,000 entries of history | 6.4 to 8.8 s, the start of Varco included |
 
-Not tried: a PostgreSQL that fails over to another machine, a pooler, managed PostgreSQL services, more than one node, Envoy Gateway as the proxy in front of the panel, a change of leader with hundreds of APIs, recordings on Envoy Gateway with several replicas of the panel. The API server cut off from the one that leads was tried with a real API server, not on a cluster (`TestReplicasTakeTurns`).
+Not tried: a PostgreSQL that fails over to another machine, a pooler, managed PostgreSQL services, more than one node, Envoy Gateway as the proxy in front of the panel, a change of leader with a hundred APIs or more, recordings on Envoy Gateway with several replicas of the panel. The API server cut off from the one that leads was tried with a real API server, not on a cluster (`TestReplicasTakeTurns`).
+
+A start with 100 other Protected APIs, one replica, the recorder installed, on the same cluster (`TestARevokedKeyAmongManyAPIs`, 2027-01-02). From when
+Varco runs, or from the revocation, until the Key is off the Gateway:
+
+| What | Now | When the APIs were looked at in no order |
+|---|---|---|
+| The 100 are still to be deployed, a Key revoked before the start | 0.4 s | 4 min 39 s |
+| The same, a Key revoked during the first round | 3.0 s | 2 min 27 s |
+| The 100 were deployed before, a Key revoked before the start | at most 0.6 s in three starts | 27 to 31 s in three |
+| The same, a Key revoked during the first round | 2.4 to 4.2 s | 25 to 31 s |
+
+To deploy all the 100 took 7 and a half minutes, and about 7 before: one run each.
 
 ## Changing the address
 
