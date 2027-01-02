@@ -219,13 +219,13 @@ orders   <b>ready</b>   protected    api.example.test   /orders</pre>
 <div class="wrap section split">
 <div>
 <h2 class="title">It works with what you already run.</h2>
-<p>Varco drives your Gateway. It doesn’t replace it, and traffic never passes through Varco: if the panel is down, your APIs keep answering.</p>
+<p>Varco drives your Gateway. It doesn’t replace it, and API traffic never passes through the panel: if it is down, your APIs keep answering. On Envoy Gateway a small service of Varco checks each Key.</p>
 <p class="more"><a href="docs/requirements/">See what was tested</a></p>
 </div>
 <dl>
 <div><dt>Kubernetes</dt><dd>1.30 or later</dd></div>
 <div><dt>Gateway API</dt><dd>1.5 or later, for ListenerSet</dd></div>
-<div><dt>Gateway</dt><dd>agentgateway, tested with 1.8.1</dd></div>
+<div><dt>Gateway</dt><dd>agentgateway, tested with 1.8.1, or Envoy Gateway, tested with 1.10.1</dd></div>
 <div><dt>Sign-in</dt><dd>An OIDC provider with PKCE, tested with Dex</dd></div>
 <div><dt>Certificates</dt><dd>Yours, for example from cert-manager. Varco checks what the Gateway serves.</dd></div>
 </dl>
@@ -235,7 +235,7 @@ orders   <b>ready</b>   protected    api.example.test   /orders</pre>
 <section class="mint install" id="install">
 <div class="wrap">
 <h2>Open the gate.</h2>
-<ol class="columns steps-in"><li><strong>1. Bring a Gateway</strong>agentgateway, on <a href="docs/requirements/">Kubernetes 1.30 or later</a>.</li><li><strong>2. Write values.yaml</strong>Your OIDC client, your Gateway and its hosts. <a href="docs/install/">Copy the example</a></li><li><strong>3. Install the chart</strong>With the two commands below.</li></ol>
+<ol class="columns steps-in"><li><strong>1. Bring a Gateway</strong>agentgateway or Envoy Gateway, on <a href="docs/requirements/">Kubernetes 1.30 or later</a>.</li><li><strong>2. Write values.yaml</strong>Your OIDC client, your Gateway and its hosts. <a href="docs/install/">Copy the example</a></li><li><strong>3. Install the chart</strong>With the two commands below.</li></ol>
 <pre data-copy="sh">helm repo add varcogateway https://mattia33011.github.io/varcogateway
 helm install varco varcogateway/varco \
   --namespace varco --create-namespace -f values.yaml</pre>
