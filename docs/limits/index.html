@@ -27,7 +27,7 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.6.0</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.6.1</span></nav>
 </header>
 </div>
 <div class="layout">
@@ -103,7 +103,7 @@ check a Protected API are counted among those without a valid Key, about two a m
 replicas just started, 11 of 30 errors of a Backend were shown; once each replica had answered with one, all were. It is so with every Gateway.</p>
 <h2 id="recorded-calls">Recorded calls</h2>
 <p>While a recording runs, the Gateway sends a copy of the calls to the recorder, a service of Varco that is installed only with
-<code>recording.enabled</code>. No call waits for it to answer. See <a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/docs/adr/0005-registrazione-delle-chiamate-su-richiesta.md">ADR 0005</a>.</p>
+<code>recording.enabled</code>. No call waits for it to answer. See <a href="https://github.com/mattia33011/varcogateway/blob/v0.6.1/docs/adr/0005-registrazione-delle-chiamate-su-richiesta.md">ADR 0005</a>.</p>
 <ul>
 <li>The copies travel over TLS inside the cluster, bodies included. The recorder hides the secret headers and query parameters
 before it keeps a call. On agentgateway the values of the secret headers do not leave the Gateway at all. A secret with an
@@ -273,7 +273,7 @@ moves between an HTTP and an HTTPS host is a change of host like any other, with
 <p>A policy that Varco does not own can open a protected API, and Varco never edits or
 deletes it: it takes its own route away and puts the API in error (<code>foreignPolicy</code>, naming the policy) until
 the policy is gone. Tried on k3d with agentgateway 1.8.1 (74 cases, requests every 5 ms, see
-<a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/docs/research/agentgateway.md">the research</a>): only <code>apiKeyAuthentication</code> that does not refuse (for example
+<a href="https://github.com/mattia33011/varcogateway/blob/v0.6.1/docs/research/agentgateway.md">the research</a>): only <code>apiKeyAuthentication</code> that does not refuse (for example
 <code>Permissive</code>) opens a route, on the route itself, on the <code>ListenerSet</code> or on the <code>Gateway</code> with
 <code>strategy.inheritance: Override</code>; a <code>PreRouting</code> <code>transformation</code> on the Gateway or the <code>ListenerSet</code> that sets
 the <code>Authorization</code> header opens it too. Basic, JWT, <code>extAuth</code>, <code>directResponse</code>, <code>authorization</code>, CORS, headers,
@@ -416,15 +416,15 @@ not on a cluster.</p>
 <h2 id="envoy-gateway">Envoy Gateway</h2>
 <p>The sections above were tried with agentgateway; this one says what is different with the driver <code>envoy-gateway</code>. Tried on
 k3d with Envoy Gateway 1.10.1 (<code>IMPLEMENTATION=envoy-gateway dev/cluster/e2e.sh</code>; facts and causes in
-<a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/docs/research/envoy-gateway.md#10-provato-sul-cluster">the research</a>, in Italian).</p>
+<a href="https://github.com/mattia33011/varcogateway/blob/v0.6.1/docs/research/envoy-gateway.md#10-provato-sul-cluster">the research</a>, in Italian).</p>
 <ul>
 <li><strong>Protected APIs depend on the verifier</strong>, the service of Varco that Envoy asks at every request
-(<a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/docs/adr/0007-verificatore-per-envoy-gateway.md">why</a>, in Italian). A rolling restart was not seen by
+(<a href="https://github.com/mattia33011/varcogateway/blob/v0.6.1/docs/adr/0007-verificatore-per-envoy-gateway.md">why</a>, in Italian). A rolling restart was not seen by
 5,952 requests. With one of its two replicas killed, calls got 503 for about 2 seconds in one trial, and nothing was seen
 in another. With none ready every call gets a 500 or a 503, with a valid Key too, and the panel says so; a valid Key was
 let in 4 seconds after they came back, with nothing to do. The panel can be down meanwhile. Each request costs one more call inside the cluster: its latency was not measured.</li>
 <li><strong>Keys travel to the verifier over TLS, as long as its <code>BackendTLSPolicy</code> is there</strong>
-(<a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/docs/adr/0008-chiamate-a-varco-cifrate.md">why</a>, in Italian). Without one Envoy speaks HTTP and says nothing. Deleted while an API was
+(<a href="https://github.com/mattia33011/varcogateway/blob/v0.6.1/docs/adr/0008-chiamate-a-varco-cifrate.md">why</a>, in Italian). Without one Envoy speaks HTTP and says nothing. Deleted while an API was
 called all the time, it was made again after 0.3 seconds: 3 of 1,105 requests with a Key had been sent in clear and got a 400, and
 the panel said so. While Varco is off nobody makes it again: until it is back the Keys that callers send travel in clear, and
 every Protected API refuses them.</li>
@@ -584,7 +584,7 @@ provider (only Dex), Gateway implementations other than agentgateway and Envoy G
 several Gateways, HTTPS beyond what the list above says.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../security-and-limits/"><span>Previous</span><b>Security and limits</b></a><a class="next" href="../helm-chart/"><span>Next</span><b>Helm chart</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/docs/limits.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.6.1/docs/limits.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>
