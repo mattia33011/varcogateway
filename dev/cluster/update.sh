@@ -354,6 +354,11 @@ until gone key key-revoked; do
   fi
   sleep 0.5
 done
+# A version with the recorder makes its policy up to some 40 seconds after it starts.
+if [[ $IMPLEMENTATION == envoy-gateway ]] && ! gone deployment $RELEASE-varco-recorder; then
+  recorder_policy() { [[ -n $(kubectl -n $NS get envoyextensionpolicies -o name) ]]; }
+  until_true 120 "the policy of the recorder" recorder_policy
+fi
 state "$LOGS/state-old.txt"
 
 forward() { # <name> <most refused>
