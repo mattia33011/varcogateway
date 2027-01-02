@@ -110,6 +110,7 @@ func runOnce(ctx context.Context, cluster *rest.Config, o Options) error {
 	}
 
 	owners := handler.EnqueueRequestsFromMapFunc(owningAPIs)
+	first := newRevokedFirst(manager.GetCache(), (&reconciler{options: o}).now)
 	builder := ctrl.NewControllerManagedBy(manager).
 		Named("api").
 		For(&v1alpha1.Api{}).
@@ -118,6 +119,10 @@ func runOnce(ctx context.Context, cluster *rest.Config, o Options) error {
 		// A Key or a Consumer changes who may call the APIs of an Access.
 		Watches(&v1alpha1.Key{}, handler.EnqueueRequestsFromMapFunc(protectedAPIs(manager.GetCache()))).
 		Watches(&v1alpha1.Consumer{}, handler.EnqueueRequestsFromMapFunc(protectedAPIs(manager.GetCache()))).
+		// What takes something away from who calls passes in front of the rest.
+		Watches(&v1alpha1.Key{}, first.keys()).
+		Watches(&v1alpha1.Consumer{}, first.consumers()).
+		Watches(&v1alpha1.Api{}, first.accesses()).
 		WatchesRawSource(everyAPI(uncached, o, o.Gateways.Changed))
 	if o.Encryption != nil {
 		builder = builder.WatchesRawSource(everyAPI(uncached, o, o.Encryption.Changed))
@@ -147,7 +152,7 @@ func runOnce(ctx context.Context, cluster *rest.Config, o Options) error {
 	err = builder.
 		// One at a time, or two APIs could take the same address.
 		WithOptions(ctrloptions.Options{MaxConcurrentReconciles: 1}).
-		Complete(o.Confirmations.observing(NewReconciler(uncached, o), o.Live))
+		Complete(first.once(o.Confirmations.observing(NewReconciler(uncached, o), o.Live)))
 	if err != nil {
 		return fmt.Errorf("set up the controller: %w", err)
 	}

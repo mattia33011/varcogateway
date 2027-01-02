@@ -309,7 +309,7 @@ postgresql:
 - The connection uses TLS, and the certificate must be for the host of `address`. The password is read again at every connection:
   a new one needs no restart.
 - All the replicas serve the panel. One runs the controller, and holds the `Lease` `<name>`. If it stops, another takes over in
-  about 2 seconds; if it disappears, in about 15 to 21, and then it looks at the APIs one at a time. One that loses the `Lease` writes nothing more and starts again.
+  about 2 seconds; if it disappears, in about 15 to 21, and then it looks at the APIs one at a time, first at those of a Key that was revoked. One that loses the `Lease` writes nothing more and starts again.
 - **While PostgreSQL does not answer, the panel does not either.** The APIs and the controller go on.
 - Each replica opens at most 10 connections, and an update has one replica more. A pooler in transaction mode should work, but was not tried.
 - Recorded calls are in the memory of the recorder, and every replica shows them. A replica that stops does not end a recording.
