@@ -27,12 +27,12 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.5.0</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.6.0</span></nav>
 </header>
 </div>
 <div class="layout">
 <details class="sidebar" data-narrow="860" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../ai-assistant/">From an AI assistant</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li><li><a href="../limits/" aria-current="page">Limits in detail</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
-<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#permissions">Permissions</a></li><li><a href="#people">People</a></li><li><a href="#keys">Keys</a></li><li><a href="#test-requests">Test requests</a></li><li><a href="#backends">Backends</a></li><li><a href="#metrics-and-traffic">Metrics and traffic</a></li><li><a href="#recorded-calls">Recorded calls</a></li><li><a href="#updates-of-the-panel">Updates of the panel</a></li><li><a href="#version-of-varco">Version of Varco</a></li><li><a href="#environments">Environments</a></li><li><a href="#history">History</a></li><li><a href="#changing-the-address">Changing the address</a></li><li><a href="#policies-of-others">Policies of others</a></li><li><a href="#rate-limit">Rate limit</a></li><li><a href="#calls-from-the-browser-cors">Calls from the browser (CORS)</a></li><li><a href="#external-backends">External Backends</a></li><li><a href="#https">HTTPS</a></li><li><a href="#what-was-checked">What was checked</a></li></ul></nav></details>
+<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#permissions">Permissions</a></li><li><a href="#people">People</a></li><li><a href="#keys">Keys</a></li><li><a href="#test-requests">Test requests</a></li><li><a href="#backends">Backends</a></li><li><a href="#metrics-and-traffic">Metrics and traffic</a></li><li><a href="#recorded-calls">Recorded calls</a></li><li><a href="#updates-of-the-panel">Updates of the panel</a></li><li><a href="#version-of-varco">Version of Varco</a></li><li><a href="#environments">Environments</a></li><li><a href="#history">History</a></li><li><a href="#several-replicas">Several replicas</a></li><li><a href="#changing-the-address">Changing the address</a></li><li><a href="#policies-of-others">Policies of others</a></li><li><a href="#rate-limit">Rate limit</a></li><li><a href="#calls-from-the-browser-cors">Calls from the browser (CORS)</a></li><li><a href="#external-backends">External Backends</a></li><li><a href="#https">HTTPS</a></li><li><a href="#envoy-gateway">Envoy Gateway</a></li><li><a href="#updating-varco">Updating Varco</a></li><li><a href="#what-was-checked">What was checked</a></li></ul></nav></details>
 <main id="content">
 <h1>Limits in detail</h1>
 <div class="prose"><p>What Varco does in the cases that matter for security, what was measured, and what was not tried. The short version
@@ -48,16 +48,38 @@ cookie (<code>HttpOnly</code>, <code>SameSite=Lax</code>, 8 hours, no refresh to
 <h2 id="keys">Keys</h2>
 <p>Keys are shown once, at creation. Varco keeps only a hash, in the cluster, and the Gateway checks it; the
 panel and the log never show a Key.</p>
-<p>A Key may expire. The Gateway knows no expiry: Varco takes the hash of an expired Key away from it, as for a
-revoked one. So <strong>an expiry is not enforced while Varco is not running</strong>, and is once it runs again. It
-takes effect in the time of a revocation, some seconds after the moment. <code>config.keys.maxLifetimeDays</code> is a rule of the panel:
+<p>A Key may expire. Varco writes the date beside the hash, and what checks the Key refuses it from that moment, <strong>also
+while Varco is not running</strong>: on agentgateway a policy of its own on the route, <code>&lt;route&gt;-expiry</code>, on Envoy Gateway the
+verifier. A date that cannot be read refuses the Key. Varco then takes the hash away, as for a revoked one. Until it has,
+agentgateway answers 403 <code>authorization failed</code> and not 401. Measured on k3d with Varco stopped (<code>TestKeysExpireWithoutVarco</code>):
+the Key was refused within 0.2 seconds of its expiry, and no other Key was disturbed. What is left:</p>
+<ul>
+<li><strong>An expiry added or brought forward with <code>kubectl</code> while Varco is not running</strong> reaches no Gateway until it runs again:
+it is Varco that writes the date where the Gateway reads it. A revocation waits for Varco too.</li>
+<li>The clock is that of the node of the proxy, or of the verifier. A WebSocket or a response that is open stays so past the expiry.</li>
+<li>On agentgateway, a policy of others on the Gateway that sets <code>authorization</code> with <code>inheritance: Override</code> turns the rule
+off (tried): an expired Key is then let in until Varco takes it away. A Key is still needed.</li>
+</ul>
+<p><code>config.keys.maxLifetimeDays</code> is a rule of the panel:
 a Key made with <code>kubectl</code> can have any expiry, or none. The Kubernetes API refuses to postpone or remove the
 expiry of a Key, whoever asks.</p>
 <p>With environments, Varco gives each route only the hashes of the Keys of its environment, so the Gateway of
 production refuses a Key of staging. A Key made with <code>kubectl</code> without <code>spec.environment</code> opens every
 environment: only the panel asks for one. The Kubernetes API refuses to change it later. An API moved to a
 Gateway of another environment is opened by the Keys of the new one.</p>
-<p>Varco does not know which Key a request used, so it cannot say whether an old Key is still in use.</p>
+<p>The panel tells the <strong>last day</strong> a Key was used, to help decide whether an old one can go. The verifier writes it in the
+status of the Key: the day alone, in UTC, with no history and no address. On Envoy Gateway it is always there. On
+agentgateway it needs <code>verifier.enabled</code>, and nothing else depends on it: with the verifier gone every request went on
+(<code>TestTheLastUseOfAKey</code>). What to know:</p>
+<ul>
+<li>A use is a request that the Gateway let in, a test request included, even if the rate limit or the Backend then refused it.</li>
+<li>&quot;No use seen since&quot; a day counts from when every Gateway of the Key tells its use. When one does not, the panel says so,
+and the Key may be in use.</li>
+<li>A use is lost if the verifier does not answer, or is killed before it has written it. On agentgateway a proxy tells the
+same Key again only after 10 minutes, so one used only in the first minutes of a day may show the day before.</li>
+<li>On agentgateway a pod of the cluster that knows the name of a Key, and not its value, can make it look used.</li>
+<li>Whoever can read the Keys with <code>kubectl</code> sees the day.</li>
+</ul>
 <h2 id="test-requests">Test requests</h2>
 <p>A test request goes through Varco with the Key that a person pasted. Varco keeps the Key, the headers, the query
 and the bodies in memory for that request only: not in the log, the history or the database. The browser holds
@@ -73,26 +95,53 @@ not call the Backend. External hosts and Services of type <code>ExternalName</co
 <p><code>/metrics</code> is off by default. It has no authentication and tells the names of APIs and hosts. It has a port and a
 Service of its own, so that a NetworkPolicy can limit it.</p>
 <p>The traffic of an API is read from Prometheus with a few fixed queries: the panel never sends a query. A person who can
-see an API can see its traffic. The names of the metrics are those of agentgateway 1.8.1; another version
+see an API can see its traffic. The names of the metrics are those of agentgateway 1.8.1 and Envoy Gateway 1.10.1; another version
 may change them, and the panel then says that there are no metrics. The requests that Varco sends to
 check a Protected API are counted among those without a valid Key, about two a minute.</p>
+<p>Prometheus does not count what a series already has when it first sees it. A series starts with the first answer of a kind
+(a status, a reason) from each replica of the proxy: that one, and those before the next scrape, are missing from the figures. With 3
+replicas just started, 11 of 30 errors of a Backend were shown; once each replica had answered with one, all were. It is so with every Gateway.</p>
 <h2 id="recorded-calls">Recorded calls</h2>
-<p>A recording is an access log of the Gateway, sent to Varco over OTLP by a policy that exists only meanwhile. See
-<a href="https://github.com/mattia33011/varcogateway/blob/v0.5.0/docs/adr/0005-registrazione-delle-chiamate-su-richiesta.md">ADR 0005</a>.</p>
+<p>While a recording runs, the Gateway sends a copy of the calls to the recorder, a service of Varco that is installed only with
+<code>recording.enabled</code>. No call waits for it to answer. See <a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/docs/adr/0005-registrazione-delle-chiamate-su-richiesta.md">ADR 0005</a>.</p>
 <ul>
-<li>The copies travel in plain HTTP inside the cluster, from the Gateway to Varco, bodies included. The values of the
-secret headers do not leave the Gateway; the secret query parameters are hidden by Varco when they arrive. A secret with
-an ordinary name, or inside a body, is not recognised. A Key of Varco (<code>vk_…</code>) is hidden wherever it is.</li>
+<li>The copies travel over TLS inside the cluster, bodies included. The recorder hides the secret headers and query parameters
+before it keeps a call. On agentgateway the values of the secret headers do not leave the Gateway at all. A secret with an
+ordinary name, or inside a body, is not recognised. A Key of Varco (<code>vk_…</code>) is hidden wherever it is.</li>
+<li>The calls are in the memory of the recorder, for every replica of the panel. They go when it restarts.</li>
+<li>A body larger than 16 KB is cut, and one that is not text shows only its size.</li>
+<li>One policy at a time can do this. Where that of Varco would switch off one of somebody else, or the other way round, Varco
+leaves it alone and refuses to record.</li>
+<li>Five APIs at a time can be recorded.</li>
+<li>A call may be missing: what is lost is not sent again. It is a tool to understand a problem, not an audit log.</li>
+<li>A recording ends before its time, and the panel says why, when the recorder does not answer for two or three seconds, when what
+makes the Gateway send is deleted or changed, when the copies can no longer be encrypted, or when Varco is gone.</li>
+</ul>
+<p>On agentgateway:</p>
+<ul>
 <li>While any API of a Gateway is recorded, the proxy keeps a copy of the bodies of <strong>all</strong> the calls of that Gateway while they pass, up
 to its own limit of 2 MB each. It sends only those of the recorded APIs, up to 16 KB for each body. Expect more memory
-in use on a Gateway with many large bodies.</li>
-<li>A body larger than 16 KB that is not text shows only its size, and a size above the limit of the proxy shows as that limit.</li>
-<li>A Gateway takes one access log policy. If somebody else already configured one, Varco leaves it alone and refuses to record.</li>
-<li>Five APIs at a time can be recorded.</li>
-<li>The Gateway sends in batches and does not send again what was lost: a call may be missing. It is a tool to understand a problem, not an audit
-log.</li>
-<li>If Varco is killed, the policy stays until it starts again, but its filter has the end of the recording written in it:
-after that nothing is sent.</li>
+in use on a Gateway with many large bodies. A size above the limit of the proxy shows as that limit.</li>
+<li>If Varco is killed the policy stays until it starts again, but the end of the recording is written in its filter: after that
+nothing is sent.</li>
+</ul>
+<p>On Envoy Gateway:</p>
+<ul>
+<li><strong>A large answer can stall for some seconds</strong> if the recorder hangs, with its connections open, while it records. Varco takes the
+recording off within about three seconds, and later calls are not touched; an answer already on its way goes on only when the
+cluster has killed the recorder. On k3d answers of 2 MB stalled for 7 seconds at most, with 1 and with 3 proxies. One that hangs in the first moments after it
+started, before its startup probe has passed, is killed only after about a minute and a half: answers stalled for 10 seconds, and one until the timeout of its API, 30 seconds. If the timeout of the API is shorter, the answer is cut. The panel says so
+before a start. A recorder that is down does not do this.</li>
+<li>Of a call refused with 401 only the method, the path and the answer are shown.</li>
+<li>The Consumer, and the path that the Backend received, are not known. The duration is measured by the recorder.</li>
+<li>What passes in a WebSocket is not shown: the copy ends when it opens.</li>
+<li>Envoy sends the secrets too, over TLS, and the recorder drops them. The Key of a call that is let in is taken away before the copy:
+the Backend no longer receives it either, also when nothing is recorded.</li>
+<li>If the <code>BackendTLSPolicy</code> of the recorder is deleted, Envoy sends in clear until Varco takes the recording off.</li>
+<li>Who can reach the recorder inside the cluster can send it false calls: Envoy has no way to prove who it is. They cannot read any.</li>
+<li>Turning <code>recording.enabled</code> on or off changes the listeners once, and Envoy then closes the connections that are open. A start or a
+stop of a recording does not.</li>
+<li>If Varco is killed, the recorder takes the recording off about 30 seconds later.</li>
 </ul>
 <h2 id="updates-of-the-panel">Updates of the panel</h2>
 <p>The panel listens to the server on a connection that stays open (<code>GET /api/v1/changes</code>, server-sent events). A proxy in front of Varco
@@ -109,6 +158,101 @@ one cluster to another. An API follows one other API at most.</p>
 <h2 id="history">History</h2>
 <p>The history is not a security log. It records what was done through the panel and the sign-ins, not
 <code>kubectl</code> or GitOps changes.</p>
+<h2 id="several-replicas">Several replicas</h2>
+<p>With a <a href="../helm-chart/#more-than-one-replica">PostgreSQL</a> all the replicas serve the panel, and the one that has a
+<code>Lease</code> runs the controller.</p>
+<ul>
+<li><strong>Two controllers never write in the cluster at once.</strong> The one that leads may write for 10 seconds after its last renewal of the <code>Lease</code>, and what it
+sent last is given up after 12.5; another can take the <code>Lease</code> after 15. It holds also when the API server does not answer it, or
+when its machine is suspended and goes on later: it writes nothing more, ends, and its pod starts again. This counts on
+clocks that run at about the same speed, not on the same time.</li>
+<li>Between a leader that disappears and the next one, nothing is applied: a revoked Key is still accepted for that long. With one
+replica it is the same until the pod starts again. The new one then looks at the APIs one at a time, first at those
+that may still accept a Key that was revoked or has expired, a deleted Consumer or a removed Access. What is revoked meanwhile passes in
+front too, after the API that is being looked at. Any other change waits for its turn.</li>
+<li>The limits on Keys and requests, and the one test request at a time for each person, count for all the replicas. When PostgreSQL
+does not answer, a change is refused with 503 and nothing is written.</li>
+<li>An update stops an old replica 5 seconds after it says that it is no longer ready, for the requests that still reach it. A proxy that takes
+longer to notice can give an error.</li>
+<li>A recording goes on when a replica of the panel stops or dies, the one that leads too: the recorder has the calls. Every replica looks
+after the recordings, not only the one that leads.</li>
+<li>Each replica checks the Gateways every 15 seconds and looks for a new version once a day: two replicas ask twice.</li>
+</ul>
+<p>Measured on k3d, one node, agentgateway 1.8.1, PostgreSQL 18 with TLS and a password (<code>TestThePanelInSeveralReplicas</code>, three runs unless said otherwise
+on 2026-12-30, the last with a recording on), with 8 readers and one writer through the Gateway:</p>
+<div class="table" tabindex="0"><table><thead>
+<tr>
+<th>What</th>
+<th>Without the panel, or until it was applied</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>An update with SQLite, for comparison</td>
+<td>2.8 to 2.9 s without an answer</td>
+</tr>
+<tr>
+<td>An update with PostgreSQL</td>
+<td>none of 1,830 requests failed; at most 0.6 s between two answers</td>
+</tr>
+<tr>
+<td>The leader killed, a Key revoked at once on the other replica</td>
+<td>off the Gateway after 19 to 22 s in five runs, with another leading after 17 and 18 s in the two where it was noted. With the recorder installed, 17 to 20 s in three runs (2027-01-02); it was 34 to 38 s in four, when the API of the Key waited for the others</td>
+</tr>
+<tr>
+<td>A recording, seen on both replicas</td>
+<td>a call is shown after 0.8 to 1.1 s on the first one asked; also after an update, while nobody leads, and with the next leader. Stopped on the replica that did not start it: over on both, and off the Gateway after 0.2 and 0.6 s (one run)</td>
+</tr>
+<tr>
+<td>The leader deleted</td>
+<td>another leads after 0.2 to 2.2 s</td>
+</tr>
+<tr>
+<td>The leader suspended, a Key revoked at once</td>
+<td>off the Gateway after 16 to 20 s; the suspended one ended when it went on</td>
+</tr>
+<tr>
+<td>PostgreSQL stopped</td>
+<td>503 from the panel; a Key deleted in the cluster off the Gateway after 0.4 to 2.1 s; the panel back 1 to 2 s after PostgreSQL</td>
+</tr>
+<tr>
+<td>The move from SQLite, 20,000 entries of history</td>
+<td>6.4 to 8.8 s, the start of Varco included</td>
+</tr>
+</tbody>
+</table></div><p>Not tried: a PostgreSQL that fails over to another machine, a pooler, managed PostgreSQL services, more than one node, Envoy Gateway as the proxy in front of the panel, a change of leader with a hundred APIs or more, recordings on Envoy Gateway with several replicas of the panel. The API server cut off from the one that leads was tried with a real API server, not on a cluster (<code>TestReplicasTakeTurns</code>).</p>
+<p>A start with 100 other Protected APIs, one replica, the recorder installed, on the same cluster (<code>TestARevokedKeyAmongManyAPIs</code>, 2027-01-02). From when
+Varco runs, or from the revocation, until the Key is off the Gateway:</p>
+<div class="table" tabindex="0"><table><thead>
+<tr>
+<th>What</th>
+<th>Now</th>
+<th>When the APIs were looked at in no order</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The 100 are still to be deployed, a Key revoked before the start</td>
+<td>0.4 s</td>
+<td>4 min 39 s</td>
+</tr>
+<tr>
+<td>The same, a Key revoked during the first round</td>
+<td>3.0 s</td>
+<td>2 min 27 s</td>
+</tr>
+<tr>
+<td>The 100 were deployed before, a Key revoked before the start</td>
+<td>at most 0.6 s in three starts</td>
+<td>27 to 31 s in three</td>
+</tr>
+<tr>
+<td>The same, a Key revoked during the first round</td>
+<td>2.4 to 4.2 s</td>
+<td>25 to 31 s</td>
+</tr>
+</tbody>
+</table></div><p>To deploy all the 100 took 7 and a half minutes, and about 7 before: one run each.</p>
 <h2 id="changing-the-address">Changing the address</h2>
 <p>A new deploy that changes the Gateway, host or path prefix writes a new route and
 policy beside the old ones, and removes the old ones only once the new ones are verified (statuses good and, for
@@ -121,14 +265,15 @@ to the new address: what it checks is the status of the Gateway and the 401 with
 with agentgateway 1.8.1, over 16 changes in two runs (prefix, host, both) with a valid Key sent every 5 ms to both addresses:
 the old address answered 200 until it was removed, and the new one 404 then 200; in 1 change out of 16 the new
 address answered 401 for about 30 ms before its first 200 (the route is in effect a moment before its policy,
-and the host refuses what has no policy), and never after. Several proxy replicas and a change of
-Gateway on a real cluster were not tried. The protocol belongs to the host in the configuration, so an API that
+and the host refuses what has no policy), and never after. The old address can do the same as it goes: once, in about 30 runs of
+8 changes in CI, one request with a valid Key was answered 401 instead of 404, 5 ms before the first 404. With 3 proxies
+the same tests pass. A change of Gateway is not in them. The protocol belongs to the host in the configuration, so an API that
 moves between an HTTP and an HTTPS host is a change of host like any other, with two versions.</p>
 <h2 id="policies-of-others">Policies of others</h2>
 <p>A policy that Varco does not own can open a protected API, and Varco never edits or
 deletes it: it takes its own route away and puts the API in error (<code>foreignPolicy</code>, naming the policy) until
 the policy is gone. Tried on k3d with agentgateway 1.8.1 (74 cases, requests every 5 ms, see
-<a href="https://github.com/mattia33011/varcogateway/blob/v0.5.0/docs/research/agentgateway.md">the research</a>): only <code>apiKeyAuthentication</code> that does not refuse (for example
+<a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/docs/research/agentgateway.md">the research</a>): only <code>apiKeyAuthentication</code> that does not refuse (for example
 <code>Permissive</code>) opens a route, on the route itself, on the <code>ListenerSet</code> or on the <code>Gateway</code> with
 <code>strategy.inheritance: Override</code>; a <code>PreRouting</code> <code>transformation</code> on the Gateway or the <code>ListenerSet</code> that sets
 the <code>Authorization</code> header opens it too. Basic, JWT, <code>extAuth</code>, <code>directResponse</code>, <code>authorization</code>, CORS, headers,
@@ -136,7 +281,7 @@ timeouts, a rate limit and a policy on one named rule of the route never let a r
 so they are not conflicts. A policy more recent than the one of Varco, on the same field, loses and is ignored.
 A selector of Gateways by labels is treated as a conflict even when the labels do not match, because Varco does
 not see the labels of the Gateway. Not tried: a working <code>extProc</code> or <code>extAuth</code> server (a <code>PreRouting</code> one is
-assumed to conflict), several proxy replicas. Window: a policy of others created while an API is
+assumed to conflict). Window: a policy of others created while an API is
 deployed can let a request without a Key through until the route is taken away. A watch of its own for these
 policies takes the route away without waiting for the reconciliation of the API. Measured over 30 runs in two series (10 and 20 runs; 12,481 requests without a Key every 5 ms; <code>Override</code> on the
 Gateway with <code>Permissive</code>, one API, an idle k3d): 4 requests got a 200, in 2 runs of 30, each time 2
@@ -168,16 +313,51 @@ the counter refills. The Gateway checks the Key first: a request without a valid
 limit is spent, and does not use it up, so the check without a key that Varco makes is never answered 429 (and if
 a Gateway did, with its own body, Varco waits and tries again; a 429 with another body is taken as a route
 that is open to a backend). A policy of others that only sets a rate limit is not a conflict. Measured on k3d
-with agentgateway 1.8.1, one proxy replica (<code>dev/cluster/e2e.sh</code>, <code>TestRateLimitOnAgentgateway</code>): with 5 per
+with agentgateway 1.8.1, one proxy replica (<code>dev/cluster/e2e.sh</code>, <code>TestRateLimitOnAGateway</code>): with 5 per
 second, 12 requests in 23 ms with a Key were answered 200 five times and then 429 seven times, and one
 request every 330 ms (3 per second) was answered 200 12 times out of 12; 30 requests without a Key while the
 counter was empty were all 401, and 40 of them did not take anything from the next 5; with 3 per minute a Public
 API answered 200 twice and then 429 in a burst of 8 (the counter was not new); removed, 60 requests in 68 ms
 were all 200 and the policy was gone; during an address change with 4 per second, requests every 5 ms to both
 addresses (about 21 to 27 seconds, three runs) each address answered 200 four times per second and 429 otherwise, and
-nothing without a Key was answered 200 or 429. Not tried: a global limit, a limit
+nothing without a Key was answered 200 or 429. Not tried: a limit
 per Consumer, a burst, and the moments after a deploy before the Gateway has applied the limit policy (a new
 route can answer for a short time without a limit).</p>
+<h3 id="counting-the-replicas-of-the-proxy">Counting the replicas of the proxy</h3>
+<p>Varco counts them where the Gateway is, which is where agentgateway runs them. Envoy Gateway runs them in its own namespace: write it
+in the class, and the chart grants <code>list</code> on <code>endpointslices</code> there, and nothing else.</p>
+<pre><code class="language-yaml"><span class="hljs-attr">gatewayClasses:</span>
+  <span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">envoy</span>
+    <span class="hljs-attr">driver:</span> <span class="hljs-string">envoy-gateway</span>
+    <span class="hljs-attr">proxyNamespace:</span> <span class="hljs-string">envoy-gateway-system</span>
+</code></pre>
+<p>It is not there by default, because it is a permission in a namespace that is not of Varco: whoever has it can see the addresses of the pods
+behind the Services there. The namespace must exist when the chart is installed. Without it, without the permission, or when several Gateways share their proxies
+(<code>mergeGateways</code> of Envoy Gateway), Varco cannot tell how many there are and says so: it never shows a number it is not sure of.</p>
+<h3 id="in-total-with-a-store">In total, with a store</h3>
+<p>With <code>verifier.store</code> in the <a href="../helm-chart/#a-store-for-the-rate-limits">chart</a> the verifier counts the requests of
+an API in a store with the protocol of Redis, for all the replicas together, and the limit is a total. Every API with a limit
+uses it. <code>GET /api/v1/gateways</code> has the capability <code>rateLimitShared</code>, and <code>sharedLimitCounting</code>: false when the store does
+not answer now, absent when Varco cannot tell. The limit of each replica stays where it is, below the total.</p>
+<ul>
+<li><strong>When the store or the verifier does not answer, requests pass</strong> and each replica counts on its own, as without a store.
+The panel says that the total is not guaranteed. A verifier waits 100 ms at most for the store, then does not ask it for a second;
+the proxy waits 250 ms at most for the verifier.</li>
+<li><strong>The window is fixed</strong> and starts with its first request: <code>5 per minute</code> is 5 requests in the 60 seconds after the first. Around
+the end of a window up to twice the limit can pass in a short time.</li>
+<li>Only requests with a valid Key count. During an address change the two addresses count apart, and a limit that is changed starts
+from zero.</li>
+<li>A 429 has the body <code>varco: rate limit exceeded</code> and <code>Retry-After</code>. If the proxy's own limit is reached first, the answer is the one of the proxy.</li>
+<li>Whoever reaches the verifier from inside the cluster can use up the count of an API, not open it.</li>
+</ul>
+<p>Measured on k3d with Valkey 9.2.2 (password and TLS), 3 proxy replicas and 2 of the verifier, on agentgateway 1.8.1 and on Envoy Gateway
+1.10.1 (<code>TestALimitIsSharedByTheReplicas</code>), with the same outcome: with 5 per minute, 60 requests in about 100 ms, each on a new
+connection, were answered 200 five times and 429 fifty-five, for a Protected and for a Public API, after 40 requests
+without a valid Key that did not count. A limit adds 0.16 ms to the median of a request and 0.8 ms to the 99th percentile (1,000 requests
+one after the other, all on one machine: a store that is farther adds its own distance). While the store was stopped, about 700 requests to an API with
+a limit it did not reach were all answered 200, and 90 requests with 5 per minute let 15 through, 5 for each replica; when the store came back the limit was
+a total again. Not tried: Redis, Dragonfly, a store in several nodes (Cluster and Sentinel are not supported), many
+requests at the same time.</p>
 <h2 id="calls-from-the-browser-cors">Calls from the browser (CORS)</h2>
 <p><code>cors</code> in the draft becomes a policy of its own on the route, <code>&lt;route&gt;-cors</code>, beside the one of the Keys. agentgateway
 answers the preflight before it checks the Key and the rate limit; the request that follows is checked as any other, and its
@@ -208,16 +388,16 @@ API is ready and refuses a request without a Key with 401 whatever the host does
 before it connects), and a request with a Key gets a 503 from the Gateway when the host does not resolve
 or does not accept the connection; the panel says &quot;Varco does not check external hosts&quot; and no probe is
 made. Measured on k3d with agentgateway 1.8.1
-(<code>TestExternalBackendsOnAgentgateway</code>, a Service of another namespace by its DNS name as the host): 401 without
+(<code>TestExternalBackendsOnAGateway</code>, a Service of another namespace by its DNS name as the host): 401 without
 a Key, 200 from the host with one; Service to host and back with requests every 5 ms, 1,458 and 1,959 requests
 without a Key all 401, 1,457 and 1,952 with a Key all 200, no 5xx; a revoked Key 401; TLS on to a host that
 speaks plain HTTP 503 <code>upstream connection failed</code> (so TLS is attempted); a name that does not resolve 503
 <code>dns resolution failed</code>, with the API ready; withdraw and delete leave no backend. TLS to a real HTTPS host
-was tried once by hand (200); not in the automated test, which needs no internet. Not tried: Envoy Gateway,
-several proxy replicas, a host that is slow or resets connections.</p>
+was tried once by hand (200); not in the automated test, which needs no internet. Not tried:
+a host that is slow or resets connections.</p>
 <h2 id="https">HTTPS</h2>
 <p>Served as in <a href="../https-hosts/">HTTPS hosts</a>. Tried on k3d with agentgateway 1.8.1
-(<code>TestHTTPSOnAgentgateway</code>, certificates made by the test): a Protected and a Public API on an HTTPS host were
+(<code>TestHTTPSOnAGateway</code>, certificates made by the test): a Protected and a Public API on an HTTPS host were
 <code>Ready</code> 15 to 19 seconds after the deploy; over TLS a request without a Key got 401 and one with a Key 200, and
 the same host on port 80 got 404. With the interval at 10 seconds (the least allowed), after the Secret was
 swapped for an expired certificate, one for another name, one of an unknown authority, an unreadable one, and
@@ -228,19 +408,183 @@ Gateway makes no handshake then). A request without a Key was sent every 50 ms t
 requests, all 401 (11 and 14 got no answer while there was no certificate), none let in. With the Secret fixed the APIs
 were <code>Ready</code> again after 3 to 12 seconds, with no deploy (the generation and the deploy request of the Api
 unchanged). The numbers depend on the interval and on where the checks fall in it: with the default of 60
-seconds expect up to about a minute. Not tried: several proxy
-replicas, a wildcard certificate, ports other than 443, HTTP/2, a certificate rotated while many requests
-are made, cert-manager itself, a real public authority, Envoy Gateway. A change in the configuration that
+seconds expect up to about a minute. Not tried: a wildcard certificate, ports other than 443, HTTP/2, a certificate rotated while many requests
+are made, cert-manager itself, a real public authority. A change in the configuration that
 moves a host from HTTP to HTTPS, or to another Secret, is written to the <code>ListenerSet</code> in place (the route, the
 policy and the reservation stay); the in-place move of a host with deployed APIs was proved in the unit tests,
-not on a cluster. One replica only.</p>
+not on a cluster.</p>
+<h2 id="envoy-gateway">Envoy Gateway</h2>
+<p>The sections above were tried with agentgateway; this one says what is different with the driver <code>envoy-gateway</code>. Tried on
+k3d with Envoy Gateway 1.10.1 (<code>IMPLEMENTATION=envoy-gateway dev/cluster/e2e.sh</code>; facts and causes in
+<a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/docs/research/envoy-gateway.md#10-provato-sul-cluster">the research</a>, in Italian).</p>
+<ul>
+<li><strong>Protected APIs depend on the verifier</strong>, the service of Varco that Envoy asks at every request
+(<a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/docs/adr/0007-verificatore-per-envoy-gateway.md">why</a>, in Italian). A rolling restart was not seen by
+5,952 requests. With one of its two replicas killed, calls got 503 for about 2 seconds in one trial, and nothing was seen
+in another. With none ready every call gets a 500 or a 503, with a valid Key too, and the panel says so; a valid Key was
+let in 4 seconds after they came back, with nothing to do. The panel can be down meanwhile. Each request costs one more call inside the cluster: its latency was not measured.</li>
+<li><strong>Keys travel to the verifier over TLS, as long as its <code>BackendTLSPolicy</code> is there</strong>
+(<a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/docs/adr/0008-chiamate-a-varco-cifrate.md">why</a>, in Italian). Without one Envoy speaks HTTP and says nothing. Deleted while an API was
+called all the time, it was made again after 0.3 seconds: 3 of 1,105 requests with a Key had been sent in clear and got a 400, and
+the panel said so. While Varco is off nobody makes it again: until it is back the Keys that callers send travel in clear, and
+every Protected API refuses them.</li>
+<li><strong>A certificate of the verifier that is expired, of another authority or for another name closes the Protected APIs</strong>:
+every request got a 503 within 3 seconds, with a valid Key too, and none was let in. The one Varco makes is renewed 60 days before its end, so that takes Varco off for
+that long. A connection that is open stays so past the expiry. Another authority and another certificate, with new
+verifiers, were not seen by 20,588 requests with a Key.</li>
+<li><strong>Some changes close the open connections of a host</strong>, WebSockets included, after about a minute (Envoy replaces its
+listener, and drains the old one), and can refuse one request with a 500 or 503 on such a connection:
+the first API of a Gateway, the last one that goes, and a verifier with no replica ready and its return. From the source of
+Envoy Gateway, not tried: the oldest host of a port that goes, and over HTTPS a certificate that expires or that covers
+another host too; a certificate that is renewed does not. An API that comes, changes or goes beside others does not: they share
+one <code>SecurityPolicy</code>, and a route that never answers (<code>&lt;ListenerSet&gt;.hold</code>) keeps in the listener all that an API may
+need. With a WebSocket open, over HTTP and over HTTPS, with 1 and with 3 proxies, up to 5 APIs with rate limit and CORS
+came, changed protection and went: the proxy changed no listener, and the WebSocket was still open 70 seconds later.</li>
+<li><strong>Updating from <code>0.6.0-rc.1</code></strong> needs no step by hand, and has no way back: see <a href="#updating-varco">Updating Varco</a>.</li>
+<li><strong>The route holds the value that opens it.</strong> Who can read the <code>HTTPRoute</code>s of the namespace of Varco can learn it. Envoy
+asks for a Key all the same, except on a connection left from before one of the changes above.</li>
+<li><strong>A certificate that is expired is not served at all</strong>: a client that does not verify cannot connect either.</li>
+<li><strong>Replicas of the proxy</strong> are counted only with <code>proxyNamespace</code> (<a href="#counting-the-replicas-of-the-proxy">why</a>).</li>
+<li><strong>Recorded calls</strong> show less than on agentgateway: <a href="#recorded-calls">what differs</a>.</li>
+<li><strong>The traffic</strong> has the figures of agentgateway, with some gaps. Read through Prometheus on k3d and compared with requests that
+were counted, each figure came within 15% of what was sent, also after a change of path, when the route has its second name:
+<ul>
+<li>The 429 of a limit that each replica counts have no number, and are not among the requests either: Envoy has one
+counter for all the APIs. When the limit is shared, those that the verifier refuses are counted; the few that a replica
+refuses by itself, as when the store is down, are not.</li>
+<li>While a Backend has no ready endpoints its requests are in no figure: of 40 refused, none was counted. The tab says so
+from when Varco reports the Backend, after about a minute, and only while it lasts.</li>
+<li>Requests answered 503 because the verifier does not answer are in no figure. From the source of Envoy, not tried.</li>
+<li>An error of the Backend and a Backend that was not reached are not told apart in the dashboard.</li>
+<li>The latency is that of the Backend, without the question to the verifier. It is an estimate within the buckets of Envoy: with a
+Backend that takes 100 ms, and a quarter of the answers or more at once, the median read 58 to 71 ms.</li>
+<li>An <code>EnvoyProxy</code> that turns the metrics off, filters or renames them, or merges the Backends (<code>mergeBackends</code>), takes figures
+away. Read in the documentation of Envoy Gateway, not tried. Not tried either: the traffic of an external Backend.</li>
+</ul>
+</li>
+<li><strong>Policies of others.</strong> Three are conflicts: a <code>SecurityPolicy</code> on the route or the <code>ListenerSet</code> that takes the place of
+the one of Varco, a <code>ClientTrafficPolicy</code> that writes the <code>Authorization</code> header before it is read, and every
+<code>EnvoyPatchPolicy</code> on the Gateway or its class. <code>EnvoyProxy.spec.filterOrder</code> and extension policies are not checked. A
+new one is in effect until the route is taken away: with a policy that writes a valid Key into every request, 1 request
+without a Key got 200 in one trial out of two. Who can write such a policy already has a Key.</li>
+<li>External backends need <code>extensionApis.enableBackend</code> in the configuration of Envoy Gateway.
+From a Service to an external host and back, 2,461 requests without a Key were all 401 and 2,432 with one all 200.</li>
+</ul>
+<h2 id="updating-varco">Updating Varco</h2>
+<p><code>helm upgrade</code> is all there is to do, from 0.5.0 and from each release candidate of 0.6.0. <code>dev/cluster/update.sh</code> proves it: it
+installs the published version, creates APIs and Keys, updates to the code of the tree with the same values, goes back with
+<code>helm rollback</code> and updates again. All the while it sends about 40 requests a second of each of seven kinds: with a Key, with a Key that expires,
+with a Key on a connection that stays open, without a Key, with a wrong one, without one on a connection that stays open, and to a Public API.
+At the end what is in the cluster must be what a new installation makes.</p>
+<p>Requests with a valid Key, or to the Public API, in one run of each on k3d (one proxy, Kubernetes 1.35):</p>
+<div class="table" tabindex="0"><table><thead>
+<tr>
+<th>From</th>
+<th>Gateway</th>
+<th>Update: answered, refused</th>
+<th>Way back: answered, refused</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.5.0</td>
+<td>agentgateway</td>
+<td>5,076, 0</td>
+<td>5,494, 0</td>
+</tr>
+<tr>
+<td>0.6.0-rc.1</td>
+<td>agentgateway</td>
+<td>5,367, 0</td>
+<td>5,976, 0</td>
+</tr>
+<tr>
+<td>0.6.0-rc.2</td>
+<td>agentgateway</td>
+<td>5,413, 0</td>
+<td>5,682, 0</td>
+</tr>
+<tr>
+<td>0.6.0-rc.3</td>
+<td>agentgateway</td>
+<td>4,970, 0</td>
+<td>5,331, 0</td>
+</tr>
+<tr>
+<td>0.6.0-rc.4</td>
+<td>agentgateway</td>
+<td>4,915, 0</td>
+<td>5,026, 0</td>
+</tr>
+<tr>
+<td>0.6.0-rc.5</td>
+<td>agentgateway</td>
+<td>5,027, 0</td>
+<td>4,965, 0</td>
+</tr>
+<tr>
+<td>0.6.0-rc.1</td>
+<td>Envoy Gateway</td>
+<td>44,553, 0 (up to 2 in other runs)</td>
+<td>none: see below</td>
+</tr>
+<tr>
+<td>0.6.0-rc.2</td>
+<td>Envoy Gateway</td>
+<td>23,935, 0</td>
+<td>24,302, 0</td>
+</tr>
+<tr>
+<td>0.6.0-rc.3</td>
+<td>Envoy Gateway</td>
+<td>23,825, 0</td>
+<td>24,107, 0</td>
+</tr>
+<tr>
+<td>0.6.0-rc.4</td>
+<td>Envoy Gateway</td>
+<td>23,356, 0</td>
+<td>23,323, 0</td>
+</tr>
+<tr>
+<td>0.6.0-rc.5</td>
+<td>Envoy Gateway</td>
+<td>23,288, 0</td>
+<td>23,147, 0</td>
+</tr>
+</tbody>
+</table></div><p><strong>No request without a valid Key was answered 200</strong>, in any of them. 228,272 requests without one, or with a wrong one, were sent in the runs up to 0.6.0-rc.3, on the way there, back and there again.
+From 0.6.0-rc.4 and rc.5 it was also tried with the recorder, and from rc.5 with the recorder, PostgreSQL and two replicas: ten runs in all (2027-01-02), none
+refused with a valid Key, and none let in of 323,864 without one.</p>
+<ul>
+<li><strong>From <code>0.6.0-rc.1</code> on Envoy Gateway</strong> the APIs keep what they had until a new verifier answers over TLS, and show Waiting for
+about 15 seconds while they go on answering. Then each Protected API keeps the policy it had for 2 minutes beside the common one, until every
+verifier is the new one. When the old policy goes, Envoy Gateway replaces the listener, and a request on its way can get a 503: 0, 0, 0, 1 and 2 with a valid Key, in five runs, one of them with 3 proxies.</li>
+<li><strong>There is no way back to <code>0.6.0-rc.1</code> on Envoy Gateway.</strong> That version does not know the common policy, leaves it there, and
+Envoy Gateway refuses its own: the Protected APIs answer 500 to everybody, with a valid Key too, and show the error <code>policyRejected</code>. None is
+open, and the Public ones go on answering. Update again: nothing else is needed, and
+the Keys worked again 2 to 4 seconds after <code>helm upgrade</code> started (three runs, one of them with 3 proxies).</li>
+<li><strong>A Key that stays <code>revoking</code> on <code>0.6.0-rc.1</code>.</strong> On Envoy Gateway, with an API that has CORS, a revoked Key is refused at once, but the
+panel goes on showing it as <code>revoking</code>, and its Consumer, if you delete it, as <code>deleting</code> (this from the code, not tried). That version compares the
+policy in the cluster with one without CORS, and never finds them equal. The Key opens nothing. Update: later versions finish the job by themselves,
+15 and 31 seconds after the new one started, in two runs. There is nothing to delete by hand; do not take the finalizer off.</li>
+<li><strong>Turning on recordings in the same update</strong> was tried too, from 0.5.0 to 0.6.0-rc.3, in one run of each: nobody was refused with a valid Key, or let in without one.</li>
+<li><strong>Not tried</strong>: an update while a recording runs, a move from SQLite to PostgreSQL in the same update, a way back after using what the old version does not have (a <a href="#in-total-with-a-store">store</a>, for example), an update that skips
+from before 0.5.0, several proxies (except from <code>0.6.0-rc.1</code> on Envoy Gateway), a version of the Gateway that changes together with Varco.</li>
+</ul>
 <h2 id="what-was-checked">What was checked</h2>
+<p>Before a release the cluster tests run with each Gateway, with 1 and with 3 proxies, on the oldest and on the newest Kubernetes that
+both Gateways support: 1.34 and 1.37 for <a href="https://gateway.envoyproxy.io/news/releases/matrix/">Envoy Gateway 1.10</a> (1.34 to 1.37)
+and <a href="https://agentgateway.dev/docs/kubernetes/latest/release-notes/versions/">agentgateway 1.8</a> (1.32 to 1.37). On pull requests they run on 1.35
+with one proxy. 1.36 was not tried. The probe of Varco reaches one of the proxies, not each of them.</p>
+<p>k3s 1.37 installs a Gateway API of its own a moment after it starts (1.7.0 in v1.37.4), and refuses the one you install or takes its
+place. The tests turn it off with <code>--disable=gateway-api-crd</code>, and use 1.6.1, which is what Envoy Gateway 1.10 declares.</p>
 <p>What was checked, and what was not: see <a href="../k3d/">Install on k3d</a>. Not tried: a production OIDC
-provider (only Dex), Gateway implementations other than agentgateway, other Kubernetes versions,
+provider (only Dex), Gateway implementations other than agentgateway and Envoy Gateway,
 several Gateways, HTTPS beyond what the list above says.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../security-and-limits/"><span>Previous</span><b>Security and limits</b></a><a class="next" href="../helm-chart/"><span>Next</span><b>Helm chart</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.5.0/docs/limits.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/docs/limits.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>

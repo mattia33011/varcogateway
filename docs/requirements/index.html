@@ -27,12 +27,12 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.5.0</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.6.0</span></nav>
 </header>
 </div>
 <div class="layout">
 <details class="sidebar" data-narrow="860" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/" aria-current="page">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../ai-assistant/">From an AI assistant</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li><li><a href="../limits/">Limits in detail</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
-
+<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#which-gateway-to-choose">Which Gateway to choose</a></li><li><a href="#envoy-gateway">Envoy Gateway</a></li></ul></nav></details>
 <main id="content">
 <h1>Requirements</h1>
 <div class="prose"><p>What was tried is what is listed; other versions may work but nobody has checked.</p>
@@ -46,8 +46,8 @@
 <tbody>
 <tr>
 <td>Kubernetes</td>
-<td>1.35 (k3s v1.35.5 on k3d)</td>
-<td>The chart accepts 1.30 or later.</td>
+<td>1.34, 1.35 and 1.37 (k3s on k3d)</td>
+<td>1.34 to 1.37 is what both Gateways support. The chart accepts 1.30 or later.</td>
 </tr>
 <tr>
 <td>Helm</td>
@@ -61,8 +61,8 @@
 </tr>
 <tr>
 <td>Gateway implementation</td>
-<td>agentgateway v1.8.1</td>
-<td>The only one Varco drives for protected APIs.</td>
+<td>agentgateway v1.8.1, or Envoy Gateway v1.10.1</td>
+<td>The two Varco drives for protected APIs. <a href="#envoy-gateway">What changes with Envoy Gateway</a>.</td>
 </tr>
 <tr>
 <td>OIDC provider</td>
@@ -72,7 +72,7 @@
 <tr>
 <td>Storage</td>
 <td>a default <code>StorageClass</code></td>
-<td>One 1 GiB <code>ReadWriteOnce</code> volume for the database.</td>
+<td>One 1 GiB <code>ReadWriteOnce</code> volume for the database, or a <a href="../helm-chart/#more-than-one-replica">PostgreSQL</a> of yours, 14 to 18.</td>
 </tr>
 </tbody>
 </table></div><p><strong>Gateway.</strong> Install Gateway API and agentgateway first (Varco does not install them), then make a <code>Gateway</code>
@@ -119,6 +119,89 @@ kubectl <span class="hljs-attr">-n</span> gateway <span class="hljs-built_in">wa
 <p>The narrower form, <code>from: Selector</code> with <code>matchLabels: {kubernetes.io/metadata.name: varco}</code>, is the one
 to prefer: only the namespace of Varco can attach routes. <code>from: All</code>, used above, lets every namespace.</p>
 </blockquote>
+<h2 id="which-gateway-to-choose">Which Gateway to choose</h2>
+<p><strong>If you already run one of the two, keep it.</strong> Everything Varco offers works with both: Protected and Public APIs, rate limits,
+calls from the browser, external Backends, traffic and recorded calls. <strong>If you start from nothing, agentgateway has fewer
+parts</strong>: it checks the Keys by itself. What differs:</p>
+<div class="table" tabindex="0"><table><thead>
+<tr>
+<th></th>
+<th>agentgateway</th>
+<th>Envoy Gateway</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Who checks the Keys</td>
+<td>The Gateway</td>
+<td>The verifier, a service of Varco, asked at every request</td>
+</tr>
+<tr>
+<td>With every service of Varco down</td>
+<td>Keys go on working</td>
+<td>Protected APIs refuse everything until the verifier is back</td>
+</tr>
+<tr>
+<td>Last day a Key was used</td>
+<td>With <code>verifier.enabled</code></td>
+<td>Always</td>
+</tr>
+<tr>
+<td>How many proxies there are</td>
+<td>Counted</td>
+<td>Counted with <code>proxyNamespace</code></td>
+</tr>
+<tr>
+<td>Traffic</td>
+<td>Every figure</td>
+<td>No number for the requests over a limit that each replica counts</td>
+</tr>
+<tr>
+<td>Recorded calls</td>
+<td>With the Consumer and the path the Backend received</td>
+<td>Without them; a large answer can stall for some seconds if the recorder hangs</td>
+</tr>
+<tr>
+<td>Kubernetes, for the versions above</td>
+<td>1.32 to 1.37</td>
+<td>1.34 to 1.37</td>
+</tr>
+</tbody>
+</table></div><p>The reasons and the measures are in <a href="../limits/#envoy-gateway">Limits in detail</a>.</p>
+<h2 id="envoy-gateway">Envoy Gateway</h2>
+<p>Instead of agentgateway. Its own definitions come from a chart apart, so that those of the Gateway API stay the ones above:</p>
+<pre><code class="language-sh">helm template eg-crds oci://docker.io/envoyproxy/gateway-crds-helm <span class="hljs-attr">--version</span> v1.10.1 \
+  <span class="hljs-attr">--set</span> crds.gatewayAPI.enabled=<span class="hljs-literal">false</span> <span class="hljs-attr">--set</span> crds.envoyGateway.enabled=<span class="hljs-literal">true</span> | kubectl apply <span class="hljs-attr">--server-side</span> <span class="hljs-attr">-f</span> -
+helm upgrade <span class="hljs-attr">--install</span> eg oci://docker.io/envoyproxy/gateway-helm <span class="hljs-attr">--version</span> v1.10.1 \
+  <span class="hljs-attr">--namespace</span> envoy-gateway-system <span class="hljs-attr">--create-namespace</span> <span class="hljs-attr">--skip-crds</span> \
+  <span class="hljs-attr">--set</span> config.envoyGateway.extensionApis.enableBackend=<span class="hljs-literal">true</span> <span class="hljs-attr">--wait</span> <span class="hljs-attr">--timeout</span> 10m
+
+kubectl apply <span class="hljs-attr">-f</span> - &lt;&lt;<span class="hljs-string">&#x27;YAML&#x27;</span>
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: envoy
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+YAML
+</code></pre>
+<p>Then make the Gateway above with <code>gatewayClassName: envoy</code>. <code>enableBackend</code> is only for APIs whose backend is outside
+the cluster. In the values of Varco the class is <code>name: envoy</code> with <code>driver: envoy-gateway</code> and
+<code>proxyNamespace: envoy-gateway-system</code>, where Varco counts the proxies, and <code>probeAddress</code> is the
+Service that Envoy Gateway made for the Gateway, followed by <code>.envoy-gateway-system.svc</code>:</p>
+<pre><code class="language-sh">kubectl <span class="hljs-attr">-n</span> envoy-gateway-system get service <span class="hljs-attr">-o</span> name \
+  <span class="hljs-attr">-l</span> gateway.envoyproxy.io/owning-gateway-namespace=gateway,gateway.envoyproxy.io/owning-gateway-name=public
+</code></pre>
+<p>What is different from agentgateway:</p>
+<ul>
+<li><strong>The keys are checked by the verifier</strong>, a small service of Varco that the chart installs in two replicas. Envoy asks
+it at every request to a protected API. While none of its pods is ready, protected APIs refuse everything; the panel
+can be down. The keys travel to it over TLS, with a certificate that Varco makes and renews for this alone: the one of
+your hosts, for example from Let's Encrypt, stays yours, and Varco does not read or change it.</li>
+<li>All the protected APIs of a Gateway share one <code>SecurityPolicy</code>, and each host has a route that never answers, named
+<code>….hold</code>: they keep open connections, such as WebSockets, when other APIs come and go. Do not delete them.</li>
+<li><a href="../limits/#envoy-gateway">The limits</a> are its own.</li>
+</ul>
 <p><strong>OIDC provider.</strong> Any provider that supports the authorization code flow with PKCE and publishes its
 discovery document (<code>&lt;issuer&gt;/.well-known/openid-configuration</code>). Register a <strong>confidential client</strong> with:</p>
 <ul>
@@ -133,7 +216,7 @@ same name. Save the client secret in a file named <code>oidc-client-secret</code
 CA needs <code>config.oidc.caBundle</code>.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../introduction/"><span>Previous</span><b>Introduction</b></a><a class="next" href="../install/"><span>Next</span><b>Install</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.5.0/README.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/README.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>

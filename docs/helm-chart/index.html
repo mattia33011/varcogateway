@@ -27,12 +27,12 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.5.0</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.6.0</span></nav>
 </header>
 </div>
 <div class="layout">
 <details class="sidebar" data-narrow="860" open><summary>All pages</summary><nav aria-label="Documentation"><p>Get started</p><ul><li><a href="../introduction/">Introduction</a></li><li><a href="../requirements/">Requirements</a></li><li><a href="../install/">Install</a></li><li><a href="../open-the-panel/">Open the panel</a></li><li><a href="../first-api/">A first API</a></li></ul><p>Use Varco</p><ul><li><a href="../manage-apis/">Manage APIs</a></li><li><a href="../consumers-and-keys/">Consumers and Keys</a></li><li><a href="../access-requests/">Access requests</a></li><li><a href="../gitops/">kubectl and GitOps</a></li><li><a href="../ai-assistant/">From an AI assistant</a></li><li><a href="../troubleshooting/">Troubleshooting</a></li></ul><p>Operate</p><ul><li><a href="../https-hosts/">HTTPS hosts</a></li><li><a href="../dedicated-hosts/">Dedicated hosts</a></li><li><a href="../upgrade/">Upgrade, data and backup</a></li><li><a href="../uninstall/">Uninstall</a></li><li><a href="../security-and-limits/">Security and limits</a></li><li><a href="../limits/">Limits in detail</a></li></ul><p>Reference</p><ul><li><a href="../helm-chart/" aria-current="page">Helm chart</a></li><li><a href="../k3d/">Try it on k3d</a></li></ul></nav></details>
-<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#install">Install</a></li><li><a href="#people">People</a></li><li><a href="#values">Values</a></li><li><a href="#pod-security">Pod security</a></li><li><a href="#permissions">Permissions</a></li><li><a href="#recording-of-calls">Recording of calls</a></li><li><a href="#metrics-and-dashboard">Metrics and dashboard</a></li><li><a href="#upgrade">Upgrade</a></li><li><a href="#uninstall">Uninstall</a></li><li><a href="#checks">Checks</a></li></ul></nav></details>
+<details class="contents" data-narrow="1180" open><summary>On this page</summary><nav aria-label="On this page"><p>On this page</p><ul><li><a href="#install">Install</a></li><li><a href="#what-it-installs">What it installs</a></li><li><a href="#people">People</a></li><li><a href="#values">Values</a></li><li><a href="#pod-security">Pod security</a></li><li><a href="#permissions">Permissions</a></li><li><a href="#verifier">Verifier</a></li><li><a href="#more-than-one-replica">More than one replica</a></li><li><a href="#recording-of-calls">Recording of calls</a></li><li><a href="#metrics-and-dashboard">Metrics and dashboard</a></li><li><a href="#upgrade">Upgrade</a></li><li><a href="#uninstall">Uninstall</a></li><li><a href="#checks">Checks</a></li></ul></nav></details>
 <main id="content">
 <h1>Helm chart</h1>
 <div class="prose"><p>One chart installs Varco: the panel, the controller, the Custom Resource
@@ -40,11 +40,11 @@ Definitions, the database volume and the permissions. The namespace of Varco is
 the namespace of the release.</p>
 <p>Prerequisites, which the chart does not install:</p>
 <ul>
-<li>Kubernetes 1.30 or later (tried on 1.35).</li>
+<li>Kubernetes 1.30 or later (tried on 1.34, 1.35 and 1.37).</li>
 <li>Gateway API 1.5 or later, standard channel (it has <code>ListenerSet</code>).</li>
-<li>agentgateway, for the driver <code>agentgateway</code> (protected APIs). The driver <code>core</code>
-does without it, but the controller still watches its policies when the cluster
-serves them.</li>
+<li>agentgateway, for the driver <code>agentgateway</code>, or Envoy Gateway, for the driver
+<code>envoy-gateway</code> (protected APIs). The driver <code>core</code> does without them, but the
+controller still watches their policies when the cluster serves them.</li>
 <li>A <code>GatewayClass</code> and a <code>Gateway</code> for each entry of <code>config.gatewayClasses</code>; the
 Gateway must let the namespace of the release attach <code>ListenerSet</code>s
 (<code>spec.allowedListeners</code>).</li>
@@ -55,11 +55,11 @@ release.</li>
 <pre><code class="language-sh">kubectl create namespace apim
 kubectl <span class="hljs-attr">-n</span> apim create secret generic varco-oidc <span class="hljs-attr">--from-file</span>=clientSecret=./oidc-client-secret
 
-helm install varco oci://ghcr.io/mattia33011/charts/varco <span class="hljs-attr">--version</span> 0.5.0 <span class="hljs-attr">-n</span> apim <span class="hljs-attr">-f</span> values.yaml
+helm install varco oci://ghcr.io/mattia33011/charts/varco <span class="hljs-attr">--version</span> 0.6.0 <span class="hljs-attr">-n</span> apim <span class="hljs-attr">-f</span> values.yaml
 </code></pre>
 <p>Or from the Helm repository, with the same chart:</p>
 <pre><code class="language-sh">helm repo add varcogateway https://mattia33011.github.io/varcogateway
-helm install varco varcogateway/varco <span class="hljs-attr">--version</span> 0.5.0 <span class="hljs-attr">-n</span> apim <span class="hljs-attr">-f</span> values.yaml
+helm install varco varcogateway/varco <span class="hljs-attr">--version</span> 0.6.0 <span class="hljs-attr">-n</span> apim <span class="hljs-attr">-f</span> values.yaml
 </code></pre>
 <p>The chart is published by the release; until then use the directory
 (<code>deploy/chart</code>). <code>values.yaml</code> needs at least what <code>deploy/chart/ci/minimal.yaml</code>
@@ -73,6 +73,43 @@ namespace: agentgateway makes a Deployment and a Service named like the Gateway.
 <p>Nothing is exposed. The chart makes a <code>ClusterIP</code> Service; expose it as you do
 the rest (Gateway, Ingress, port-forward) on the address of <code>config.publicURL</code>,
 which is the only address the panel accepts.</p>
+<h2 id="what-it-installs">What it installs</h2>
+<p>What the pods ask of the cluster, with the values by default. There is no CPU limit, and a memory limit on the recorder alone.</p>
+<div class="table" tabindex="0"><table><thead>
+<tr>
+<th>You set</th>
+<th>It adds</th>
+<th>Requests it adds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>nothing</td>
+<td>the panel with the controller, 1 replica, and a 1 GiB volume</td>
+<td>25m CPU, 64Mi</td>
+</tr>
+<tr>
+<td>a class with <code>driver: envoy-gateway</code>, <code>verifier.enabled</code> or <code>verifier.store.address</code></td>
+<td>the <a href="#verifier">verifier</a>, 2 replicas: once, whatever asks for it</td>
+<td>50m CPU, 64Mi</td>
+</tr>
+<tr>
+<td><code>recording.enabled</code></td>
+<td>the <a href="#recording-of-calls">recorder</a>, 1 replica, with a limit of 512Mi</td>
+<td>25m CPU, 32Mi</td>
+</tr>
+<tr>
+<td><code>postgresql.address</code></td>
+<td>a second replica of the panel, and <a href="#more-than-one-replica">no volume</a></td>
+<td>25m CPU, 64Mi</td>
+</tr>
+<tr>
+<td><code>metrics.enabled</code></td>
+<td>a Service: no pod</td>
+<td>none</td>
+</tr>
+</tbody>
+</table></div><p>The chart never installs a Gateway, a store, PostgreSQL, Prometheus, Grafana or cert-manager: it uses yours.</p>
 <h2 id="people">People</h2>
 <p>The chart makes two Roles and binds them to nobody (<code>varco-read</code>: get and list
 <code>apis</code>, <code>consumers</code>, <code>keys</code>, <code>accessrequests</code>; <code>varco-edit</code>: what the panel writes,
@@ -132,6 +169,11 @@ APIs that a Developer sees is kept for <code>config.permissions.listCacheSeconds
 <td><code>config.gatewayClasses</code></td>
 <td><code>[]</code></td>
 <td>GatewayClasses, drivers, Gateways and hosts. Each Gateway namespace gets a Role to read that Gateway.</td>
+</tr>
+<tr>
+<td><code>config.gatewayClasses[].proxyNamespace</code></td>
+<td>none</td>
+<td>Where the proxies run, when it is not the namespace of the Gateway: <code>envoy-gateway-system</code> with Envoy Gateway. Varco <a href="../limits/#counting-the-replicas-of-the-proxy">counts them</a> there; it gets a Role with <code>endpointslices</code>: list.</td>
 </tr>
 <tr>
 <td><code>config.gatewayClasses[].gateways[].hosts[]</code></td>
@@ -236,17 +278,82 @@ APIs that a Developer sees is kept for <code>config.permissions.listCacheSeconds
 <tr>
 <td><code>recording.enabled</code></td>
 <td><code>false</code></td>
-<td>Lets who may change an API record its calls. See <a href="#recording-of-calls">Recording of calls</a>.</td>
+<td>Installs the recorder, and lets who may change an API record its calls. See <a href="#recording-of-calls">Recording of calls</a>.</td>
 </tr>
 <tr>
 <td><code>recording.port</code></td>
 <td><code>4318</code></td>
-<td>The port, and that of the Service <code>&lt;name&gt;-recording</code>. Not the port of the panel or of the metrics.</td>
+<td>The port of the Service <code>&lt;name&gt;-recorder</code> that the Gateways send to, over TLS.</td>
+</tr>
+<tr>
+<td><code>recording.panelPort</code></td>
+<td><code>9444</code></td>
+<td>The port of the same Service that the panel asks on, over TLS and with a certificate of its own.</td>
+</tr>
+<tr>
+<td><code>recording.healthPort</code></td>
+<td><code>9090</code></td>
+<td>The port of its health checks.</td>
 </tr>
 <tr>
 <td><code>recording.clusterDomain</code></td>
 <td><code>cluster.local</code></td>
 <td>Only for a cluster with another domain.</td>
+</tr>
+<tr>
+<td><code>recording.resources</code></td>
+<td>requests 25m CPU, 32Mi; limit 512Mi</td>
+<td>The calls are in memory.</td>
+</tr>
+<tr>
+<td><code>verifier.enabled</code></td>
+<td><code>false</code></td>
+<td>Installs the <a href="#verifier">verifier</a> with agentgateway too, to know the last day each Key was used. With the driver <code>envoy-gateway</code> it is always there.</td>
+</tr>
+<tr>
+<td><code>verifier.replicas</code></td>
+<td><code>2</code></td>
+<td>Its replicas.</td>
+</tr>
+<tr>
+<td><code>verifier.tlsPort</code></td>
+<td><code>9443</code></td>
+<td>The port the Gateways ask on, over TLS, and that of the Service <code>&lt;name&gt;-verifier</code>.</td>
+</tr>
+<tr>
+<td><code>verifier.port</code></td>
+<td><code>9090</code></td>
+<td>The port of its health checks. It also answers the policies made by <code>0.6.0-rc.1</code>, until they are replaced.</td>
+</tr>
+<tr>
+<td><code>verifier.certificateSecret</code></td>
+<td>none</td>
+<td>A Secret of yours with <a href="#the-certificate-of-the-verifier">its certificate</a>. Empty, Varco makes one and renews it.</td>
+</tr>
+<tr>
+<td><code>verifier.store.address</code></td>
+<td>none</td>
+<td><code>host:port</code> of a <a href="#a-store-for-the-rate-limits">store</a> to count the rate limits in, for all the proxy replicas together. An address installs the verifier whatever the driver.</td>
+</tr>
+<tr>
+<td><code>verifier.store.username</code>, <code>verifier.store.passwordSecret</code></td>
+<td>none</td>
+<td>The user, and the <code>name</code> and <code>key</code> (<code>password</code>) of a Secret of yours.</td>
+</tr>
+<tr>
+<td><code>verifier.store.tls</code></td>
+<td><code>true</code></td>
+<td>Turn it off only for a store reached over a network you trust.</td>
+</tr>
+<tr>
+<td><code>verifier.store.caSecret</code></td>
+<td>none</td>
+<td>The <code>name</code> and <code>key</code> (<code>ca.crt</code>) of a Secret with the authority of its certificate. Empty: those of the system.</td>
+</tr>
+<tr>
+<td><code>verifier.resources</code></td>
+<td>requests 25m CPU, 32Mi</td>
+<td>No limits by default.</td>
 </tr>
 <tr>
 <td><code>grafana.dashboard.enabled</code></td>
@@ -294,6 +401,41 @@ APIs that a Developer sees is kept for <code>config.permissions.listCacheSeconds
 <td>Use this claim and make none.</td>
 </tr>
 <tr>
+<td><code>postgresql.address</code></td>
+<td>none</td>
+<td><code>host:port</code> of a PostgreSQL of yours, in place of the volume: Varco then runs in <a href="#more-than-one-replica">more than one replica</a>.</td>
+</tr>
+<tr>
+<td><code>postgresql.database</code>, <code>postgresql.username</code></td>
+<td><code>varco</code>, <code>varco</code></td>
+<td>A database for Varco alone, and the user that owns it.</td>
+</tr>
+<tr>
+<td><code>postgresql.passwordSecret</code></td>
+<td>none</td>
+<td>The <code>name</code> and <code>key</code> (<code>password</code>) of a Secret of yours.</td>
+</tr>
+<tr>
+<td><code>postgresql.tls</code></td>
+<td><code>true</code></td>
+<td>Turn it off only for a PostgreSQL reached over a network you trust.</td>
+</tr>
+<tr>
+<td><code>postgresql.caSecret</code></td>
+<td>none</td>
+<td>The <code>name</code> and <code>key</code> (<code>ca.crt</code>) of a Secret with the authority of its certificate. Empty: those of the system.</td>
+</tr>
+<tr>
+<td><code>postgresql.replicas</code></td>
+<td><code>2</code></td>
+<td>All serve the panel; one at a time runs the controller.</td>
+</tr>
+<tr>
+<td><code>postgresql.copyHistory</code></td>
+<td><code>false</code></td>
+<td>Copies the history from the volume before the upgrade. For one upgrade alone.</td>
+</tr>
+<tr>
 <td><code>resources</code></td>
 <td>requests 25m CPU, 64Mi</td>
 <td>No limits by default.</td>
@@ -309,9 +451,9 @@ APIs that a Developer sees is kept for <code>config.permissions.listCacheSeconds
 <td>Passed to the pod.</td>
 </tr>
 </tbody>
-</table></div><p>Not configurable on purpose: one replica, strategy <code>Recreate</code> (SQLite on a
-<code>ReadWriteOnce</code> volume, and two controllers would take the same addresses), the
-Service type, the security context.</p>
+</table></div><p>Not configurable on purpose: without PostgreSQL one replica and the strategy
+<code>Recreate</code> (SQLite on a <code>ReadWriteOnce</code> volume), the Service type, the security
+context.</p>
 <p>The OIDC client secret is read once at startup, and it is not part of the
 checksum: after rotating it run <code>kubectl -n &lt;ns&gt; rollout restart deployment/&lt;name&gt;</code>.</p>
 <h2 id="pod-security">Pod security</h2>
@@ -364,8 +506,32 @@ these rules, and <code>dev/chart/can-i.sh</code> checks them against a cluster.<
 <td>Policies of the driver, and the backend of a route to an external host; they carry a finalizer.</td>
 </tr>
 <tr>
+<td><code>securitypolicies</code>, <code>backendtrafficpolicies</code>, <code>backends</code> (gateway.envoyproxy.io): get, list, watch, create, update, patch, delete; <code>clienttrafficpolicies</code>, <code>envoypatchpolicies</code>: list, watch</td>
+<td>The same for the driver <code>envoy-gateway</code>. The last two are only read, to tell whether they let requests through.</td>
+</tr>
+<tr>
 <td><code>configmaps</code>: get, list, watch, create, update, patch, delete</td>
 <td>The ConfigMap with the hashes of Keys of a route, with a finalizer. <code>resourceNames</code> cannot restrict <code>create</code>, so it covers every ConfigMap of the namespace.</td>
+</tr>
+<tr>
+<td><code>backendtlspolicies</code> (gateway.networking.k8s.io): get, list, watch, create, update. Only with a verifier, or with <code>recording.enabled</code> and a class of <code>envoy-gateway</code></td>
+<td>The policies that make the Gateways speak TLS to the verifier and to the recorder.</td>
+</tr>
+<tr>
+<td><code>secrets</code>: get, update, only <code>&lt;name&gt;-authority</code>, <code>&lt;name&gt;-verifier-tls</code> and <code>&lt;name&gt;-recorder-tls</code>. Only with a verifier or a recorder, and only what each needs</td>
+<td>What Varco makes their certificates with, and proves with that it is the panel. Of <code>verifier.certificateSecret</code>: get.</td>
+</tr>
+<tr>
+<td><code>services</code>: get, only the verifier and the recorder; <code>endpointslices</code>: list. Only when they are there</td>
+<td>Whether a pod of each answers over TLS, before anything calls it.</td>
+</tr>
+<tr>
+<td><code>envoyextensionpolicies</code> (gateway.envoyproxy.io): list, create; get, update, only <code>varco-recording-&lt;namespace&gt;.&lt;gateway&gt;</code>. Only with <code>recording.enabled</code> and a class of <code>envoy-gateway</code></td>
+<td>The policy that makes the Gateway send copies, and those of others that are in the way.</td>
+</tr>
+<tr>
+<td><code>leases</code> (<code>coordination.k8s.io</code>): create; get, update, only <code>&lt;name&gt;</code>. Only with PostgreSQL</td>
+<td>Which replica runs the controller. <code>create</code> cannot be limited to a name.</td>
 </tr>
 <tr>
 <td><code>services</code>: get, list</td>
@@ -379,10 +545,12 @@ these rules, and <code>dev/chart/can-i.sh</code> checks them against a cluster.<
 </table></div><p>Role <code>&lt;name&gt;</code> in each <strong>Gateway namespace</strong> (read only): <code>gateways</code>: get, named
 (<code>resourceNames</code> are the configured Gateways); <code>agentgatewaypolicies</code>: list,
 watch (policies of others that can prevail, #9; the controller does not start
-without it); <code>endpointslices</code>: list (how many replicas of the proxy are ready). In each <strong>backend namespace</strong>: <code>services</code>: get, list; <code>endpointslices</code>:
+without it), and the same for <code>securitypolicies</code>, <code>clienttrafficpolicies</code> and
+<code>envoypatchpolicies</code>; <code>endpointslices</code>: list (how many replicas of the proxy are ready). In each <strong>backend namespace</strong>: <code>services</code>: get, list; <code>endpointslices</code>:
 list; <code>referencegrants</code>: list (Varco never writes one, it tells you what to apply).
-With <code>recording.enabled</code> alone, each Gateway namespace also gets <code>agentgatewaypolicies</code>: create, and get, update,
-delete limited to the names <code>varco-recording-&lt;namespace&gt;-&lt;gateway&gt;</code>.</p>
+With <code>recording.enabled</code> alone, the namespace of each Gateway of agentgateway also gets <code>agentgatewaypolicies</code>: create, and
+get, update, delete limited to the names <code>varco-recording-&lt;namespace&gt;-&lt;gateway&gt;</code>; that of each Gateway of Envoy Gateway
+gets <code>envoyextensionpolicies</code>: list.</p>
 <p>ClusterRole <code>&lt;name&gt;-&lt;namespace&gt;</code> (what no namespace can hold):</p>
 <div class="table" tabindex="0"><table><thead>
 <tr>
@@ -414,21 +582,126 @@ delete limited to the names <code>varco-recording-&lt;namespace&gt;-&lt;gateway&
 </tbody>
 </table></div><p>Exceptions to the narrowest set, and why: the two cluster-wide lists (routes and
 namespaces) because the namespaces a Gateway admits are not known from <code>config</code>;
-<code>configmaps</code>, <code>agentgatewaypolicies</code> and <code>agentgatewaybackends</code> are granted whatever the driver, because
+<code>configmaps</code>, and the resources of agentgateway and of Envoy Gateway, are granted whatever the driver, because
 the controller watches the kinds of every driver compiled in when the cluster serves
 them. <code>apis/finalizers</code> is not needed: generated resources are owned without
 <code>blockOwnerDeletion</code>.</p>
+<h2 id="verifier">Verifier</h2>
+<p>Envoy Gateway cannot check a key of which only the hash is kept, so with a class whose <code>driver</code> is <code>envoy-gateway</code> the
+chart also installs the Deployment <code>&lt;name&gt;-verifier</code>. Envoy asks it, at every request to a protected API, whether the
+key is valid.</p>
+<ul>
+<li><strong>While none of its pods is ready, protected APIs refuse every request.</strong> Hence two replicas, a rolling update that
+never goes below them, and a PodDisruptionBudget. Public APIs do not use it.</li>
+<li>It is apart from the panel: an upgrade or a stop of the panel does not touch the APIs.</li>
+<li>Its ServiceAccount can only read the ConfigMaps of the release namespace, where the hashes are, and the Secret with its
+certificate, and write the status of the keys (<code>keys/status</code>: patch), which opens nothing. It logs no request.</li>
+<li>Envoy sends it the keys over TLS, always. If you have NetworkPolicies, let the pods of the proxies reach
+<code>verifier.tlsPort</code>, and nothing else.</li>
+</ul>
+<p><strong>With agentgateway it is optional.</strong> agentgateway checks the keys by itself. With <code>verifier.enabled: true</code> it also tells the
+verifier the name of the key of a request, never its value, and the panel shows the last day each key was used
+(<a href="../limits/#keys">what it says</a>). The APIs do not depend on it: with no pod ready, or one that does not answer
+within 250 ms, a request goes on.</p>
+<h3 id="a-store-for-the-rate-limits">A store for the rate limits</h3>
+<p>Each proxy replica counts a rate limit on its own. With a store that speaks the protocol of Redis, the verifier counts the
+requests of an API for all the replicas together, and <strong>the limit is a total</strong>. Every API with a limit uses it, with every
+driver; an API without a limit does not. The store is yours: the chart installs none.</p>
+<pre><code class="language-yaml"><span class="hljs-attr">verifier:</span>
+  <span class="hljs-attr">store:</span>
+    <span class="hljs-attr">address:</span> <span class="hljs-string">valkey.databases.svc:6379</span>
+    <span class="hljs-attr">passwordSecret:</span> {<span class="hljs-attr">name:</span> <span class="hljs-string">varco-store</span>}        <span class="hljs-comment"># key: password</span>
+    <span class="hljs-attr">caSecret:</span> {<span class="hljs-attr">name:</span> <span class="hljs-string">varco-store</span>, <span class="hljs-attr">key:</span> <span class="hljs-string">ca.crt</span>} <span class="hljs-comment"># when no public authority signs its certificate</span>
+</code></pre>
+<ul>
+<li>Suggested: <a href="https://valkey.io/docs/">Valkey</a>, the one Varco is tested with. Only commands that
+<a href="https://redis.io/docs/latest/">Redis</a> and <a href="https://www.dragonflydb.io/docs">Dragonfly</a> have too are used; those two were not tried.</li>
+<li><strong>When the store does not answer, requests pass</strong>, each replica counts on its own again, and the panel says that the total
+is not guaranteed. Nothing has to be kept on disk: a store that restarts counts from zero.</li>
+<li>If you have NetworkPolicies, let the verifier reach the store, and the panel reach <code>verifier.port</code> of the verifier.</li>
+<li>A pod that can reach the verifier can use up the count of an API, not open it.</li>
+</ul>
+<p><a href="../limits/#rate-limit">What a total means</a>.</p>
+<h3 id="the-certificate-of-the-verifier">The certificate of the verifier</h3>
+<p><strong>It is not the certificate of your hosts.</strong> That one, for example from Let's Encrypt, stays yours: Varco does not make it,
+read it or change it. This one is only for the calls from the proxies to the verifier, inside the cluster.</p>
+<p>With nothing to set, Varco makes an authority (Secret <code>&lt;name&gt;-authority</code>, 10 years) and the certificate (Secret
+<code>&lt;name&gt;-verifier-tls</code>, 90 days, renewed after 30), and tells the Gateways to trust that authority with the <code>ConfigMap</code>
+<code>&lt;name&gt;-verifier-ca</code> and the <code>BackendTLSPolicy</code> <code>&lt;name&gt;-verifier</code>.</p>
+<ul>
+<li>On Envoy Gateway, <strong>a certificate that is expired or not valid closes the protected APIs</strong>, and never opens them. With the one of Varco that
+takes 60 days with Varco off.</li>
+<li><strong>Do not delete the <code>BackendTLSPolicy</code>.</strong> Without it Envoy speaks HTTP. Varco makes it again at once, and the panel
+says for 7 days that keys may have travelled in clear.</li>
+<li><strong>Do not delete the two Secrets</strong>: the chart makes them empty, and Varco may fill them but not create them. <code>helm upgrade</code>
+brings them back. To have another authority and certificate, empty the first: <code>kubectl -n &lt;ns&gt; patch secret &lt;name&gt;-authority --type=json -p '[{&quot;op&quot;:&quot;remove&quot;,&quot;path&quot;:&quot;/data&quot;}]'</code>.</li>
+</ul>
+<p>To use your own, for example from cert-manager with an internal CA, set <code>verifier.certificateSecret</code> to a Secret of the
+release namespace with <code>tls.crt</code>, <code>tls.key</code> and the authority in <code>ca.crt</code>. It must be for the name
+<code>&lt;name&gt;-verifier.&lt;namespace&gt;.svc</code>, which no public authority signs. You renew it; Varco reads it every 30 seconds, tells the
+Gateways its authority, and warns in the panel when it is about to expire or not valid.</p>
+<pre><code class="language-yaml"><span class="hljs-attr">apiVersion:</span> <span class="hljs-string">cert-manager.io/v1</span>
+<span class="hljs-attr">kind:</span> <span class="hljs-string">Certificate</span>
+<span class="hljs-attr">metadata:</span> {<span class="hljs-attr">name:</span> <span class="hljs-string">varco-verifier</span>, <span class="hljs-attr">namespace:</span> <span class="hljs-string">varco</span>}
+<span class="hljs-attr">spec:</span>
+  <span class="hljs-attr">secretName:</span> <span class="hljs-string">my-verifier-tls</span> <span class="hljs-comment"># verifier.certificateSecret</span>
+  <span class="hljs-attr">dnsNames:</span> [<span class="hljs-string">varco-verifier.varco.svc</span>]
+  <span class="hljs-attr">issuerRef:</span> {<span class="hljs-attr">name:</span> <span class="hljs-string">internal-ca</span>, <span class="hljs-attr">kind:</span> <span class="hljs-string">ClusterIssuer</span>}
+</code></pre>
+<p><a href="../limits/#envoy-gateway">The limits in detail</a>.</p>
+<h2 id="more-than-one-replica">More than one replica</h2>
+<p>With a PostgreSQL, sessions and history are there and not on a volume, and Varco runs in two replicas. An update, or a node
+that is lost, does not take the panel away. The APIs never depended on it. PostgreSQL is yours: the chart installs none.</p>
+<pre><code class="language-yaml"><span class="hljs-attr">postgresql:</span>
+  <span class="hljs-attr">address:</span> <span class="hljs-string">postgresql.databases.svc:5432</span>
+  <span class="hljs-attr">passwordSecret:</span> {<span class="hljs-attr">name:</span> <span class="hljs-string">varco-postgresql</span>}        <span class="hljs-comment"># key: password</span>
+  <span class="hljs-attr">caSecret:</span> {<span class="hljs-attr">name:</span> <span class="hljs-string">varco-postgresql</span>, <span class="hljs-attr">key:</span> <span class="hljs-string">ca.crt</span>} <span class="hljs-comment"># when no public authority signs its certificate</span>
+</code></pre>
+<ul>
+<li>Versions 14 to 18. Give Varco <strong>a database of its own, owned by its user</strong>: it makes its tables there at the first start.</li>
+<li>The connection uses TLS, and the certificate must be for the host of <code>address</code>. The password is read again at every connection:
+a new one needs no restart.</li>
+<li>All the replicas serve the panel. One runs the controller, and holds the <code>Lease</code> <code>&lt;name&gt;</code>. If it stops, another takes over in
+about 2 seconds; if it disappears, in about 15 to 21, and then it looks at the APIs one at a time, first at those of a Key that was revoked. One that loses the <code>Lease</code> writes nothing more and starts again.</li>
+<li><strong>While PostgreSQL does not answer, the panel does not either.</strong> The APIs and the controller go on.</li>
+<li>Each replica opens at most 10 connections, and an update has one replica more. A pooler in transaction mode should work, but was not tried.</li>
+<li>Recorded calls are in the memory of the recorder, and every replica shows them. A replica that stops does not end a recording.</li>
+<li><code>varco_*</code> metrics come from the replica that runs the controller, so a sum counts once. <code>varco_leader</code> is 1 there and 0 elsewhere;
+only <code>varco_build_info</code> comes from all.</li>
+</ul>
+<h3 id="move-from-the-volume-to-postgresql">Move from the volume to PostgreSQL</h3>
+<p>Varco must be stopped: the one on the volume knows nothing of the <code>Lease</code>. The APIs keep answering. <code>helm upgrade</code> refuses to go on
+while it runs; <strong>a tool that only renders the chart (Argo CD, <code>helm template</code>) cannot check it</strong>, so stop it yourself first.</p>
+<pre><code class="language-sh">kubectl <span class="hljs-attr">-n</span> varco scale deployment/varco <span class="hljs-attr">--replicas</span>=0
+kubectl <span class="hljs-attr">-n</span> varco <span class="hljs-built_in">wait</span> pod <span class="hljs-attr">-l</span> app.kubernetes.io/name=varco,app.kubernetes.io/instance=varco <span class="hljs-attr">--for</span>=delete
+helm upgrade varco oci://ghcr.io/mattia33011/charts/varco <span class="hljs-attr">--version</span> &lt;version&gt; <span class="hljs-attr">-n</span> varco <span class="hljs-attr">-f</span> values.yaml \
+  <span class="hljs-attr">--set</span> postgresql.copyHistory=<span class="hljs-literal">true</span>
+</code></pre>
+<ul>
+<li><code>values.yaml</code> has the <code>postgresql</code> section. <strong>With Helm 4 add <code>--force-conflicts</code></strong>: the number of replicas was changed by <code>kubectl</code>. Helm 3 does not have it, nor need it.</li>
+<li>With <code>copyHistory</code> a Job copies the history before the new version starts, all or nothing, and only onto an empty one. Leave it
+out to start from an empty history. <strong>Turn it off after</strong>: another upgrade with it stops, because the history is no longer empty.</li>
+<li>Sessions are not copied: everybody signs in again.</li>
+<li>The volume is left as it was. To go back, take the <code>postgresql</code> section out and upgrade: Varco finds the sessions and history of before
+the move, without what was done since.</li>
+</ul>
 <h2 id="recording-of-calls">Recording of calls</h2>
 <p>With <code>recording.enabled</code>, who may change an API can record its calls from the panel, for 15 minutes at a time, and
 see their headers and bodies. Before you turn it on:</p>
 <ul>
-<li><strong>Varco writes in the namespaces of the Gateways</strong>, which it otherwise only reads. While a recording runs there is one
-<code>AgentgatewayPolicy</code> for its Gateway, removed at the end. Kubernetes cannot limit <code>create</code> to a name, so the
+<li>The chart installs the Deployment <code>&lt;name&gt;-recorder</code>, one replica. The Gateways send it the copies, and every replica of
+the panel reads the calls from it. <strong>The APIs do not depend on it.</strong></li>
+<li>Its ServiceAccount can read the Secret with its certificate and, with Envoy Gateway, update the policies of the recordings.</li>
+<li><strong>On agentgateway Varco writes in the namespaces of the Gateways</strong>, which it otherwise only reads. While a recording runs
+there is one <code>AgentgatewayPolicy</code> for its Gateway, removed at the end. Kubernetes cannot limit <code>create</code> to a name, so the
 ServiceAccount could create other policies there.</li>
-<li>The Gateway sends the copies to the Service <code>&lt;name&gt;-recording</code> in plain HTTP. Varco answers only to a path with a
-random secret that changes at every start. If you have NetworkPolicies, let the pods of the Gateways reach the port;
-nothing else needs to.</li>
-<li>The calls are kept in memory only, 200 for each API. With large bodies this can take some tens of MB: check <code>resources</code>.</li>
+<li><strong>On Envoy Gateway one <code>EnvoyExtensionPolicy</code> for each Gateway stays</strong> in the release namespace, also while nothing is recorded:
+without it a recording would close the open connections. Turning <code>recording.enabled</code> on or off does it once.</li>
+<li>The copies travel over TLS, with a certificate that Varco makes as it does for <a href="#the-certificate-of-the-verifier">the verifier</a>
+(Secret <code>&lt;name&gt;-recorder-tls</code>). You cannot give one of yours.</li>
+<li>If you have NetworkPolicies, let the pods of the Gateways reach <code>recording.port</code>, and the panel <code>recording.panelPort</code>.</li>
+<li>The calls are kept in memory only, 200 for each API. With every header and body as large as is kept, ten recordings took
+250 MB: keep that in mind if you lower the limit of <code>recording.resources</code>.</li>
 </ul>
 <p><a href="../limits/#recorded-calls">The limits in detail</a>.</p>
 <h2 id="metrics-and-dashboard">Metrics and dashboard</h2>
@@ -443,6 +716,10 @@ nothing else needs to.</li>
 <tr>
 <td><code>varco_build_info</code></td>
 <td><code>version</code></td>
+</tr>
+<tr>
+<td><code>varco_leader</code></td>
+<td>none: 1 for the replica that runs the controller</td>
 </tr>
 <tr>
 <td><code>varco_api_state</code></td>
@@ -492,10 +769,37 @@ from:</p>
         <span class="hljs-attr">for:</span> <span class="hljs-string">1h</span>
 </code></pre>
 <p><code>dashboards/varco.json</code> is a dashboard for Grafana: import it by hand, or set
-<code>grafana.dashboard.enabled</code>. Its traffic is that measured by agentgateway, so
-Prometheus must scrape the pods of the Gateways too.</p>
+<code>grafana.dashboard.enabled</code>. It is one for agentgateway and Envoy Gateway together.
+Its traffic is what the Gateways measure, so Prometheus must scrape their pods too.</p>
+<h3 id="connect-prometheus">Connect Prometheus</h3>
+<p>The traffic of the APIs, in the panel and in the dashboard, is read from a
+Prometheus that scrapes the <strong>pods of the proxies</strong>. Varco installs none.</p>
+<ul>
+<li><strong>To try</strong>, <a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/deploy/chart/examples/prometheus.yaml"><code>examples/prometheus.yaml</code></a> is a small one, ready to
+apply. It is what the end to end test uses, with both Gateways.</li>
+<li><strong>With a Prometheus of yours</strong>, copy its job <code>gateways</code>. The proxies carry the
+annotations <code>prometheus.io/scrape</code>, <code>port</code> and <code>path</code>: a job that already
+follows them needs nothing else. With the Prometheus operator the job goes
+under <code>additionalScrapeConfigs</code>; this was not tried.</li>
+</ul>
+<p>Then set its address:</p>
+<pre><code class="language-yaml"><span class="hljs-attr">config:</span>
+  <span class="hljs-attr">prometheus:</span>
+    <span class="hljs-attr">url:</span> <span class="hljs-string">http://prometheus.monitoring.svc:9090</span>
+</code></pre>
+<p>When the tab <strong>Traffic</strong> says that Prometheus has no metrics of the Gateway:</p>
+<ol>
+<li>Are the pods of the proxy among the targets of Prometheus, and up?
+<code>/api/v1/targets</code> lists them.</li>
+<li>Does a NetworkPolicy keep Prometheus from their metrics port?</li>
+<li>With Envoy Gateway, does an <code>EnvoyProxy</code> turn the metrics off or rename them?
+<code>telemetry.metrics.prometheus.disable</code>, <code>matches</code> and <code>clusterStatName</code>, and
+<code>mergeBackends</code>, take away what Varco reads.</li>
+</ol>
 <h2 id="upgrade">Upgrade</h2>
-<p><code>helm upgrade</code> updates the CRDs (they are templates). Helm never deletes them.</p>
+<p><code>helm upgrade</code> updates the CRDs (they are templates). Helm never deletes them.
+From 0.5.0 on it needs no step by hand, and the APIs go on answering.
+<a href="../limits/#updating-varco">What was measured, and the way back</a>: there is none to <code>0.6.0-rc.1</code> with Envoy Gateway.</p>
 <h2 id="uninstall">Uninstall</h2>
 <p><code>helm uninstall</code> removes the Deployment, the Service, the ConfigMap and the
 permissions. It <strong>keeps</strong> the four CRDs and the claim (<code>helm.sh/resource-policy: keep</code>), and everything Varco made: Apis, Consumers, Keys, AccessRequests, routes, policies,
@@ -525,12 +829,12 @@ Developer has <code>get</code> by name and nothing else, an approver has <code>u
 and <code>create</code> on <code>keys</code>, each binding names its Role). <code>dev/chart/can-i.sh</code> also
 checks a Developer against a cluster when <code>DEVELOPER</code> and <code>DEVELOPER_API</code> are set.</p>
 <p><code>make lint-chart</code> (<code>dev/chart/check.sh</code>) lints and renders the chart with each
-values file of <code>ci/</code>, checks what is rendered (Recreate, one replica, ClusterIP,
+values file of <code>ci/</code>, checks what is rendered (Recreate and one replica without PostgreSQL, ClusterIP,
 no wildcard, no write outside the release namespace, security context, claims,
 pull secrets, checksum) and that wrong values are refused.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../limits/"><span>Previous</span><b>Limits in detail</b></a><a class="next" href="../k3d/"><span>Next</span><b>Try it on k3d</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.5.0/deploy/chart/README.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/deploy/chart/README.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>

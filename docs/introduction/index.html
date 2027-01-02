@@ -27,7 +27,7 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.5.0</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.6.0</span></nav>
 </header>
 </div>
 <div class="layout">
@@ -35,7 +35,10 @@
 
 <main id="content">
 <h1>Introduction</h1>
-<div class="prose"><p>Varco is a panel and a controller that manage APIs, Backends, Consumers and Keys on the Kubernetes
+<div class="prose"><p><img src="../../assets/varco-gate.svg" alt="A call with a Key goes through the gate of Varco and the Backend answers 200. A call without a Key is turned back with a 401."></p>
+<p><strong>Put a Key on your Kubernetes APIs.</strong> <a href="https://mattia33011.github.io/varcogateway/">Website</a> ·
+<a href="https://mattia33011.github.io/varcogateway/docs/introduction/">Documentation</a></p>
+<p>Varco is a panel and a controller that manage APIs, Backends, Consumers and Keys on the Kubernetes
 <a href="https://gateway-api.sigs.k8s.io/">Gateway API</a>, and protect APIs with Keys. You describe an API in the
 panel (an address, a Backend, public or protected), deploy it, and Varco creates the routes and the policies
 that the Gateway implementation needs. People sign in with your OIDC provider, and what they may do is decided
@@ -45,21 +48,21 @@ tokens for end users, and it does not keep your configuration in a database: the
 Kubernetes resources, so they work with <code>kubectl</code> and GitOps too. The database only holds panel sessions and
 the history.</p>
 <p><strong>Status: early.</strong> The first stable version is <code>0.1.0</code>. What is not there yet is listed under
-<a href="../security-and-limits/">Limits</a>. License: <a href="https://github.com/mattia33011/varcogateway/blob/v0.5.0/LICENSE">Apache-2.0</a>.</p>
+<a href="../security-and-limits/">Limits</a>. License: <a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/LICENSE">Apache-2.0</a>.</p>
 <ul>
 <li><a href="../requirements/">Requirements</a></li>
 <li><a href="../install/">Install</a></li>
 <li><a href="../open-the-panel/">Open the panel</a></li>
 <li><a href="../first-api/">A first API</a></li>
-<li><a href="https://github.com/mattia33011/varcogateway/blob/v0.5.0/README.md#manage-it-from-an-ai-assistant">Manage it from an AI assistant</a></li>
+<li><a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/README.md#manage-it-from-an-ai-assistant">Manage it from an AI assistant</a></li>
 <li><a href="../upgrade/">Upgrade, data and backup</a></li>
 <li><a href="../uninstall/">Uninstall</a></li>
 <li><a href="../security-and-limits/">Security and limits</a></li>
-<li><a href="https://github.com/mattia33011/varcogateway/blob/v0.5.0/README.md#more-documentation">More documentation</a></li>
+<li><a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/README.md#more-documentation">More documentation</a></li>
 </ul>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="next" href="../requirements/"><span>Next</span><b>Requirements</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.5.0/README.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/README.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>

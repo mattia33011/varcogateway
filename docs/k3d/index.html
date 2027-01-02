@@ -27,7 +27,7 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.5.0</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.6.0</span></nav>
 </header>
 </div>
 <div class="layout">
@@ -40,7 +40,7 @@ laptop, with a throwaway <a href="https://k3d.io">k3d</a> cluster and Dex as the
 <code>k3d</code>, <code>kubectl</code> and <code>helm</code>.</p>
 <p>Tried on macOS arm64 with k3d 5.9.0, kubectl 1.36, Helm 4.3.1, Colima 0.10.3, <code>0.1.0-rc.1</code>.</p>
 <h2 id="cluster">Cluster</h2>
-<pre><code class="language-sh">k3d cluster create varco-install <span class="hljs-attr">--image</span> rancher/k3s:v1.35.5-k3s1 \
+<pre><code class="language-sh">k3d cluster create varco-install <span class="hljs-attr">--image</span> rancher/k3s:v1.35.9-k3s1 \
   <span class="hljs-attr">--k3s-arg</span> <span class="hljs-string">&#x27;--disable=traefik@server:*&#x27;</span> \
   <span class="hljs-attr">--kubeconfig-update-default</span>=<span class="hljs-literal">false</span> <span class="hljs-attr">--kubeconfig-switch-context</span>=<span class="hljs-literal">false</span> <span class="hljs-attr">--wait</span>
 k3d kubeconfig get varco-install &gt; kubeconfig-install
@@ -92,7 +92,7 @@ order of the README (and in the wrong one, to see that the protection stays).</p
 provider, HTTPS in this run (it is in the end to end test, see the README), other Gateway implementations, other Kubernetes versions, more than one replica.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../helm-chart/"><span>Previous</span><b>Helm chart</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.5.0/docs/install-k3d.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/docs/install-k3d.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>

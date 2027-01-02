@@ -27,7 +27,7 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.5.0</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.6.0</span></nav>
 </header>
 </div>
 <div class="layout">
@@ -64,7 +64,7 @@ so that you can copy what you wrote.</p>
 </tr>
 <tr>
 <td>Rate limit</td>
-<td>Optional: requests per second or per minute, for the whole API. On agentgateway each proxy replica counts on its own: 5 per minute with 4 replicas is up to 20 in total. The panel shows the sum; for a total, divide it by the replicas.</td>
+<td>Optional: requests per second or per minute, for the whole API. The panel says how it counts. <strong>In total</strong>: with a <a href="../helm-chart/#a-store-for-the-rate-limits">store</a>, 5 per minute is 5. <strong>Per replica</strong>: without one, each proxy replica counts on its own, and 5 per minute with 4 replicas is up to 20. The panel shows the sum where <a href="../limits/#counting-the-replicas-of-the-proxy">it can count the replicas</a>.</td>
 </tr>
 <tr>
 <td>Web pages that can call it (CORS)</td>
@@ -235,28 +235,44 @@ request instead.</p>
 <p><strong>Traffic</strong>, on the page of a deployed API, shows its requests, the errors of the Backend, what the Gateway refused and
 the latency, over the last hour, day or week. The Gateway measures them and Prometheus stores them, so it needs:</p>
 <ol>
-<li>a Prometheus that scrapes the pods of the Gateway;</li>
+<li>a Prometheus that scrapes the pods of the Gateway: <a href="../helm-chart/#connect-prometheus">a ready example</a>;</li>
 <li>its address in <code>config.prometheus.url</code>, in the <a href="../helm-chart/#values">values of the chart</a>.</li>
 </ol>
 <p>Varco works without it, and does not look for one by itself. When there are no figures the page says why, and never
 shows a zero for something it does not know. The numbers are estimates of Prometheus, not an exact count to bill from.</p>
+<p>A Gateway may lack a figure: the page then gives the reason in place of the number. On Envoy Gateway the requests over a
+rate limit have a number only when the limit is shared by the replicas, and those refused while the Backend has no ready
+endpoints are not counted: the page says so while that lasts. <a href="../limits/#metrics-and-traffic">The limits</a>.</p>
 <h2 id="see-the-calls">See the calls</h2>
 <p>Above the figures, <strong>Calls</strong> shows single calls: status, method, path, duration and Consumer, and for each one the
 headers and the body of the request and of the response. Nothing is recorded until somebody presses <strong>Record calls</strong>.
 From then on every call to that API shows a second or two after it is made. The recording stops by itself after 15 minutes, or
 with <strong>Stop</strong>.</p>
 <ul>
-<li>The last 200 calls are kept, in the memory of Varco only: they go with the next recording, or when Varco restarts.</li>
-<li>Only who may change the API sees them, the same people who can send a test request. The history says who recorded.</li>
-<li>Keys, cookies, <code>Authorization</code> and other headers and parameters whose name says that they are secret are hidden.
-<strong>Bodies are shown as they are</strong>: they may hold personal data.</li>
-<li>The first 16 KB of each body are kept. What is not text shows as its size.</li>
+<li>
+<p>The last 200 calls are kept, in the memory of the recorder of Varco only: they go with the next recording, or when it restarts.</p>
+</li>
+<li>
+<p>Only who may change the API sees them, the same people who can send a test request. The history says who recorded.</p>
+</li>
+<li>
+<p>Keys, cookies, <code>Authorization</code> and other headers and parameters whose name says that they are secret are hidden.
+<strong>Bodies are shown as they are</strong>: they may hold personal data.</p>
+</li>
+<li>
+<p>The first 16 KB of each body are kept. What is not text shows as its size.</p>
+</li>
+<li>
+<p>A recording that ends before its time says why.</p>
+</li>
 </ul>
-<p>It works on Gateways of agentgateway, and needs <code>recording.enabled</code> in the
-<a href="../helm-chart/#recording-of-calls">values of the chart</a>. It does not need Prometheus.</p>
+<p>On Envoy Gateway the Consumer and the path that the Backend received are not known. Of a call refused with 401 only the
+method, the path and the answer are shown.</p>
+<p>It needs <code>recording.enabled</code> in the <a href="../helm-chart/#recording-of-calls">values of the chart</a>, and does not need
+Prometheus. <a href="../limits/#recorded-calls">The limits in detail</a>.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../first-api/"><span>Previous</span><b>A first API</b></a><a class="next" href="../consumers-and-keys/"><span>Next</span><b>Consumers and Keys</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.5.0/docs/using-varco.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/docs/using-varco.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>

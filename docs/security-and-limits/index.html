@@ -27,7 +27,7 @@
 <header class="top mint">
 <a class="brand" href="../../"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 8h14l10 48h-9Z" fill="#fff"/><path d="M59 8H45L35 56h9Z" fill="#4ade9b"/><circle cx="32" cy="20" r="5" fill="#4ade9b"/></svg>varco</a>
 <form class="search" role="search" data-root="../../" hidden><input type="search" aria-label="Search the documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false"><div class="found" hidden></div></form>
-<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.5.0</span></nav>
+<nav aria-label="Main"><a href="../../#install">Install</a><a href="https://github.com/mattia33011/varcogateway">GitHub</a><span>Version 0.6.0</span></nav>
 </header>
 </div>
 <div class="layout">
@@ -51,14 +51,18 @@
 </tr>
 <tr>
 <td>With several proxy replicas, more requests than the rate limit get through.</td>
-<td>Each replica counts on its own: 5 per minute with 4 replicas is up to 20. The panel shows the sum; for a total, divide it by the replicas.</td>
+<td>Each replica counts on its own: 5 per minute with 4 replicas is up to 20. For a limit in total, give Varco a <a href="../helm-chart/#a-store-for-the-rate-limits">store</a>, such as Valkey.</td>
+</tr>
+<tr>
+<td>With Envoy Gateway, Protected APIs refuse every request while no pod of the verifier is ready.</td>
+<td>Keep its two replicas. The chart puts them on different nodes when there is more than one.</td>
 </tr>
 <tr>
 <td>An API with an external Backend makes the proxy open connections.</td>
 <td>Limit what the proxy can reach with a NetworkPolicy.</td>
 </tr>
 <tr>
-<td>Not tried: Gateways other than agentgateway, OIDC providers other than Dex, several proxy replicas.</td>
+<td>Not tried: Gateways other than agentgateway and Envoy Gateway, OIDC providers other than Dex.</td>
 <td>Try your own setup before you depend on it.</td>
 </tr>
 </tbody>
@@ -71,8 +75,7 @@ Varco writes only in its own namespace. Every rule and its reason are in the
 <h2 id="keys">Keys</h2>
 <p>A Key is shown once. Varco keeps only a hash, in the cluster, and the Gateway checks it. The panel and the log never
 show a Key again.</p>
-<p>A Key may have an expiry. Varco enforces it by taking the hash away from the Gateway, so <strong>while Varco is not running a
-Key does not expire</strong>. A Key pasted in a test request goes through Varco once and is not kept.
+<p>A Key may have an expiry, which is enforced <strong>also while Varco is not running</strong>. A Key pasted in a test request goes through Varco once and is not kept.
 <a href="../limits/#keys">More on Keys</a>.</p>
 <h2 id="policies-of-others">Policies of others</h2>
 <p>Varco never edits or deletes a policy it does not own. If one could open a protected API, Varco takes its own route
@@ -86,6 +89,9 @@ the 401 without a Key. <a href="../limits/#changing-the-address">What we measure
 <h2 id="rate-limit">Rate limit</h2>
 <p>The limit is for the whole API, per second or per minute. After it, the Gateway answers 429. A request without a
 valid Key gets 401 and does not use the limit up. <a href="../limits/#rate-limit">What we measured</a>.</p>
+<p>Each replica of the proxy counts on its own. For one limit in total, give the chart the address of a store with the protocol
+of Redis, such as Valkey (<a href="../helm-chart/#a-store-for-the-rate-limits">how</a>). When the store does not answer,
+requests pass and each replica counts on its own again. <a href="../limits/#in-total-with-a-store">In detail</a>.</p>
 <h2 id="external-backends">External Backends</h2>
 <p>Varco sends no credentials to the host, and the Key of the caller does not reach it. TLS is on by default and checks
 the certificate.</p>
@@ -98,13 +104,13 @@ says: it does not call the Backend.</p>
 <a href="../helm-chart/#metrics-and-dashboard">metrics of its own</a>, with a dashboard for Grafana. Both are off by
 default.</p>
 <p>It can also <a href="../manage-apis/#see-the-calls">record the calls of an API</a> for 15 minutes, with headers and bodies. It is off by default too,
-because the bodies cross the cluster in plain HTTP and Varco needs to write a policy next to the Gateway.</p>
+because it shows the bodies as they are and lets Varco write policies for the Gateway. The copies travel over TLS.</p>
 <h2 id="history">History</h2>
 <p>The history records what was done in the panel, and who signed in. It is not a security log: <code>kubectl</code> and GitOps
 changes are not in it.</p>
 </div>
 <nav class="steps" aria-label="Previous and next page"><a class="previous" href="../uninstall/"><span>Previous</span><b>Uninstall</b></a><a class="next" href="../limits/"><span>Next</span><b>Limits in detail</b></a></nav>
-<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.5.0/README.md">View this page on GitHub</a></p>
+<p class="source"><a href="https://github.com/mattia33011/varcogateway/blob/v0.6.0/README.md">View this page on GitHub</a></p>
 </main>
 </div>
 </body>
