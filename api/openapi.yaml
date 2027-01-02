@@ -1133,6 +1133,13 @@ paths:
       tags: [releases]
       operationId: listReleases
       summary: Cached release notes of Varco, newest first
+      parameters:
+        - name: refresh
+          in: query
+          description: |
+            When `true`, asks the server to re-check the registry and GitHub
+            Releases immediately (rate-limited to once per minute).
+          schema: { type: boolean, default: false }
       responses:
         "200":
           description: Cached GitHub Releases and whether a newer stable version is known.

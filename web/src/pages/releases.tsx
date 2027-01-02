@@ -1,12 +1,12 @@
 // Copyright Mattia Iaria
 // SPDX-License-Identifier: Apache-2.0
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
 
 import { ApiError, type Schemas } from "@/api/client";
 import { explain } from "@/api/explain";
-import { releasesQuery } from "@/api/queries";
+import { checkForUpdates, meQuery, releasesQuery } from "@/api/queries";
 import { Notice } from "@/components/box";
 import { EmptyState, Page } from "@/components/page";
 import { Tag } from "@/components/tag";
@@ -112,8 +112,17 @@ function ReleaseCard({
 }
 
 export function ReleasesPage() {
+  const queryClient = useQueryClient();
   const query = useQuery(releasesQuery);
+  const check = useMutation({
+    mutationFn: () => checkForUpdates(),
+    onSuccess: (fresh) => {
+      queryClient.setQueryData(releasesQuery.queryKey, fresh);
+      void queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
+    },
+  });
   const data = query.data;
+  const checking = check.isPending || query.isFetching;
 
   function content() {
     if (!data) {
@@ -126,6 +135,15 @@ export function ReleasesPage() {
 
     return (
       <div className="flex flex-col gap-5">
+        {check.error && (
+          <Notice
+            tone="warning"
+            title="Could not check for updates"
+            role="alert"
+          >
+            <p className="text-sm text-text-2">{explain(check.error)}</p>
+          </Notice>
+        )}
         {data.latestVersion && (
           <Notice
             tone="info"
@@ -202,14 +220,19 @@ export function ReleasesPage() {
       title="Release notes"
       description="Published versions of Varco, cached periodically by the server from GitHub Releases."
       actions={
-        <Button
-          variant="outline"
-          disabled={query.isFetching}
-          onClick={() => void query.refetch()}
-        >
-          <RefreshCwIcon aria-hidden />
-          Refresh
-        </Button>
+        data?.enabled !== false && (
+          <Button
+            variant="outline"
+            disabled={checking}
+            onClick={() => check.mutate()}
+          >
+            <RefreshCwIcon
+              aria-hidden
+              className={check.isPending ? "animate-spin" : undefined}
+            />
+            {check.isPending ? "Checking…" : "Check for updates"}
+          </Button>
+        )
       }
     >
       {content()}

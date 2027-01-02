@@ -113,3 +113,13 @@ func TestListReleasesRefusesUnauthenticatedAndNonOperator(t *testing.T) {
 		t.Errorf("developer: status = %d, want 403, body = %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestListReleasesAcceptsRefreshQuery(t *testing.T) {
+	h := newHandlerForReleases(t, somebody, permissionstest.Granting(permissionstest.Edit...), "0.5.0", updates.KnownNotes(updates.NotesSnapshot{}))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, request(http.MethodGet, BasePath+"/releases?refresh=true", ""))
+	fitsContract(t, http.MethodGet, "/releases?refresh=true", "", rec)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}

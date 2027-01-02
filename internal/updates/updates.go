@@ -36,6 +36,7 @@ const (
 	every          = 24 * time.Hour
 	notesEvery     = 6 * time.Hour
 	afterError     = time.Hour
+	manualCooldown = time.Minute
 	timeout        = 15 * time.Second
 	maxAnswer      = 1 << 20
 	maxNotesAnswer = 2 << 20
@@ -88,6 +89,8 @@ type Checker struct {
 	notes       atomic.Pointer[NotesSnapshot]
 	etagMu      sync.Mutex
 	etag        string
+	checkMu     sync.Mutex
+	lastCheck   time.Time
 }
 
 // New returns a checker for the running version, or nil when that is not a
@@ -151,6 +154,35 @@ func (c *Checker) Notes() NotesSnapshot {
 	return NotesSnapshot{}
 }
 
+// CheckNow immediately re-checks both the registry and GitHub Releases unless
+// a check already ran within manualCooldown. A nil Checker or one without
+// endpoints does nothing.
+func (c *Checker) CheckNow(ctx context.Context) {
+	if c == nil || (c.registry == "" && c.releasesURL == "") {
+		return
+	}
+	c.checkMu.Lock()
+	defer c.checkMu.Unlock()
+	now := c.now
+	if now == nil {
+		now = time.Now
+	}
+	if !c.lastCheck.IsZero() && now().Sub(c.lastCheck) < manualCooldown {
+		return
+	}
+	c.lastCheck = now()
+	if c.registry != "" {
+		if err := c.check(ctx); err != nil && ctx.Err() == nil {
+			c.logger.InfoContext(ctx, "could not look for a newer version of Varco", "error", err)
+		}
+	}
+	if c.releasesURL != "" {
+		if err := c.checkNotes(ctx); err != nil && ctx.Err() == nil {
+			c.logger.InfoContext(ctx, "could not read release notes of Varco", "error", err)
+		}
+	}
+}
+
 // Run reads the registry and GitHub Releases now and then, until ctx is done. A
 // cluster without Internet is normal: a failure is only written in the log.
 func (c *Checker) Run(ctx context.Context) {
@@ -163,7 +195,11 @@ func (c *Checker) Run(ctx context.Context) {
 		now := c.now()
 		if !now.Before(nextRegistry) {
 			wait := every
-			if err := c.check(ctx); err != nil && ctx.Err() == nil {
+			c.checkMu.Lock()
+			c.lastCheck = c.now()
+			err := c.check(ctx)
+			c.checkMu.Unlock()
+			if err != nil && ctx.Err() == nil {
 				c.logger.InfoContext(ctx, "could not look for a newer version of Varco", "error", err)
 				wait = afterError
 			}
@@ -171,7 +207,11 @@ func (c *Checker) Run(ctx context.Context) {
 		}
 		if !now.Before(nextNotes) {
 			wait := notesEvery
-			if err := c.checkNotes(ctx); err != nil && ctx.Err() == nil {
+			c.checkMu.Lock()
+			c.lastCheck = c.now()
+			err := c.checkNotes(ctx)
+			c.checkMu.Unlock()
+			if err != nil && ctx.Err() == nil {
 				c.logger.InfoContext(ctx, "could not read release notes of Varco", "error", err)
 				wait = afterError
 			}

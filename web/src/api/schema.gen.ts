@@ -2997,7 +2997,13 @@ export interface operations {
     };
     listReleases: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description When `true`, asks the server to re-check the registry and GitHub
+                 *     Releases immediately (rate-limited to once per minute).
+                 */
+                refresh?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;

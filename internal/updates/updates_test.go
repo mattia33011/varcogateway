@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func checker(t *testing.T, version string, status int, tags string) *Checker {
@@ -171,5 +172,54 @@ func TestNotesFailureKeepsCache(t *testing.T) {
 	}
 	if len(snap.Items) != 1 || snap.Items[0].Version != "0.6.0" {
 		t.Errorf("cached notes lost: %+v", snap.Items)
+	}
+}
+
+func TestCheckNowRespectsCooldown(t *testing.T) {
+	registryCalls := 0
+	notesCalls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/token":
+			_, _ = io.WriteString(w, `{"token":"anonymous"}`)
+		case "/v2/" + repository + "/tags/list":
+			registryCalls++
+			_, _ = io.WriteString(w, `{"tags":["0.6.0"]}`)
+		case "/releases":
+			notesCalls++
+			_, _ = io.WriteString(w, `[{"tag_name":"v0.6.0","name":"Varco 0.6.0","body":"Notes","draft":false,"prerelease":false}]`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	now := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	c := New(slog.New(slog.DiscardHandler), "0.5.0")
+	c.registry = srv.URL
+	c.releasesURL = srv.URL + "/releases"
+	c.now = func() time.Time { return now }
+
+	c.CheckNow(t.Context())
+	if registryCalls != 1 || notesCalls != 1 {
+		t.Fatalf("first CheckNow: registry=%d notes=%d, want 1/1", registryCalls, notesCalls)
+	}
+	if newer := c.Newer(); newer == nil || newer.Version != "0.6.0" {
+		t.Fatalf("newer = %+v, want 0.6.0", newer)
+	}
+	if len(c.Notes().Items) != 1 {
+		t.Fatalf("notes = %+v", c.Notes())
+	}
+
+	// Within cooldown: no extra calls.
+	now = now.Add(30 * time.Second)
+	c.CheckNow(t.Context())
+	if registryCalls != 1 || notesCalls != 1 {
+		t.Errorf("within cooldown: registry=%d notes=%d, want 1/1", registryCalls, notesCalls)
+	}
+
+	// After cooldown: checks again.
+	now = now.Add(time.Minute)
+	c.CheckNow(t.Context())
+	if registryCalls != 2 || notesCalls != 2 {
+		t.Errorf("after cooldown: registry=%d notes=%d, want 2/2", registryCalls, notesCalls)
 	}
 }

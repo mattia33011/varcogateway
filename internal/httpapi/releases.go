@@ -7,9 +7,14 @@ import (
 	"context"
 )
 
-// ListReleases returns the cached GitHub Release notes of Varco. Only Operators
-// are admitted by the permissions layer.
-func (o operations) ListReleases(_ context.Context, _ ListReleasesRequestObject) (ListReleasesResponseObject, error) {
+// ListReleases returns the cached GitHub Release notes of Varco. When
+// refresh=true is passed, the server re-checks the registry and GitHub Releases
+// (subject to the cooldown in internal/updates). Only Operators are admitted by
+// the permissions layer.
+func (o operations) ListReleases(ctx context.Context, req ListReleasesRequestObject) (ListReleasesResponseObject, error) {
+	if o.updates != nil && req.Params.Refresh != nil && *req.Params.Refresh {
+		o.updates.CheckNow(ctx)
+	}
 	out := ListReleases200JSONResponse{
 		CurrentVersion: o.version,
 		Enabled:        o.updates != nil,

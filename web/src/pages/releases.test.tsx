@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
 import { expect, it } from "vitest";
 
@@ -71,4 +72,22 @@ it("renders unsafe links as plain text", async () => {
   });
   expect(await screen.findByText(/Click bad now\./)).toBeVisible();
   expect(screen.queryByRole("link", { name: "bad" })).not.toBeInTheDocument();
+});
+
+it("asks the server to check for updates when clicking the button", async () => {
+  const user = userEvent.setup();
+  open("editor", (state) => {
+    state.releases.updatedAt = "2026-12-01T10:00:00Z";
+  });
+  const button = await screen.findByRole("button", {
+    name: "Check for updates",
+  });
+  await screen.findByText(/Cached from GitHub Dec 1, 2026/);
+  await user.click(button);
+  expect(
+    await screen.findByRole("button", { name: "Check for updates" }),
+  ).toBeEnabled();
+  expect(
+    screen.queryByText(/Cached from GitHub Dec 1, 2026/),
+  ).not.toBeInTheDocument();
 });

@@ -271,3 +271,15 @@ export const releasesQuery = queryOptions({
       body(await api.GET("/releases", { signal })),
     ),
 });
+
+/** Asks the server to re-check ghcr.io and GitHub Releases (1-minute cooldown). */
+export async function checkForUpdates(signal?: AbortSignal) {
+  return inTime(signal ?? new AbortController().signal, async (inner) =>
+    body(
+      await api.GET("/releases", {
+        params: { query: { refresh: true } },
+        signal: inner,
+      }),
+    ),
+  );
+}
