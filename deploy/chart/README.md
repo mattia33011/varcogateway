@@ -429,6 +429,8 @@ When the tab **Traffic** says that Prometheus has no metrics of the Gateway:
 ## Upgrade
 
 `helm upgrade` updates the CRDs (they are templates). Helm never deletes them.
+From 0.5.0 on it needs no step by hand, and the APIs go on answering.
+[What was measured, and the way back](../../docs/limits.md#updating-varco): there is none to `0.6.0-rc.1` with Envoy Gateway.
 
 ## Uninstall
 

@@ -59,6 +59,15 @@ cleanup() {
 }
 collect() {
   echo "collecting the state of the cluster into $LOGS" >&2
+  # First: it answers also when the cluster does not. A k3s that stops starts again in
+  # the same container, so its log has why.
+  docker logs "k3d-$CLUSTER-server-0" >"$LOGS/k3s.log" 2>&1
+  {
+    docker inspect -f 'restarts={{.RestartCount}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} started={{.State.StartedAt}}' "k3d-$CLUSTER-server-0"
+    docker stats --no-stream
+    df -h /
+    free -m
+  } >"$LOGS/k3s-state.txt" 2>&1
   kubectl get pods,svc,gateways,listenersets,httproutes,agentgatewaypolicies,agentgatewaybackends,apis,consumers,keys -A -o wide >"$LOGS/resources.txt" 2>&1
   kubectl get gateways,listenersets,httproutes,agentgatewaypolicies,agentgatewaybackends,apis -A -o yaml >"$LOGS/resources.yaml.txt" 2>&1
   kubectl get events -A --sort-by=.lastTimestamp >"$LOGS/events.txt" 2>&1

@@ -5,7 +5,7 @@
 | Cosa | Versione |
 |---|---|
 | k3d | 5.9.0 |
-| k3s | v1.35.5+k3s1 (Traefik disattivato); v1.34.13+k3s1 e v1.37.4+k3s1 con `K3S_IMAGE` |
+| k3s | v1.35.9+k3s1 (Traefik disattivato); v1.34.13+k3s1 e v1.37.4+k3s1 con `K3S_IMAGE` |
 | Gateway API | v1.6.1, canale standard |
 | agentgateway (chart e CRD) | v1.8.1 |
 | Envoy Gateway, al posto di agentgateway | v1.10.1 |
@@ -38,7 +38,8 @@ kubectl -n apim delete pod -l gateway.networking.k8s.io/gateway-name=varco
 export KUBECONFIG=$PWD/.local/kubeconfig
 ```
 
-- `K3S_IMAGE=rancher/k3s:v1.37.4-k3s1 PROXY_REPLICAS=3 ./dev/cluster/up.sh` crea il cluster con un'altra versione di Kubernetes e con più repliche del proxy; valgono anche per `e2e.sh`. Da k3s 1.37 il cluster ha già una Gateway API sua: `up.sh` la disattiva.
+- `K3S_IMAGE=rancher/k3s:v1.37.4-k3s1 PROXY_REPLICAS=3 ./dev/cluster/up.sh` crea il cluster con un'altra versione di Kubernetes e con più repliche del proxy; valgono anche per `e2e.sh` e per `update.sh`. Da k3s 1.37 il cluster ha già una Gateway API sua: `up.sh` la disattiva.
+- `BACK=1 IMPLEMENTATION=envoy-gateway ./dev/cluster/update.sh 0.6.0-rc.2` installa una versione pubblicata su un cluster suo, la aggiorna al codice di questo albero mentre arrivano richieste, torna indietro e aggiorna di nuovo. Fallisce se una richiesta senza chiave riceve 200 o se serve un passo a mano. I risultati restano in `.local/update`.
 - API di prova: `http://127.0.0.1:18080/echo`, header `Host: localhost` e `Authorization: Bearer <chiave>`.
 - `.local/` (fuori da git) contiene kubeconfig, chiave, segreto del client OIDC e database; nel cluster c'è solo l'hash della chiave.
 - Il kubeconfig predefinito non viene modificato.

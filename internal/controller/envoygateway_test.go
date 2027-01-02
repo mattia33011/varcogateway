@@ -314,13 +314,18 @@ func TestEnvoyGatewayDraftIsDeployable(t *testing.T) {
 }
 
 // A revoked Key goes away: what the cluster holds is recognised as what Varco
-// wrote, whatever the API server filled in.
+// wrote, whatever the API server filled in, and with every setting of the API that a
+// policy can hold. (With CORS, 0.6.0-rc.1 did not recognise its own policy, and the Key
+// stayed `revoking`.)
 func TestEnvoyGatewayRevocation(t *testing.T) {
 	f := newEnvoyFixture(t)
 	f.consumer("shop")
 	f.key("old", "shop", "a")
 	f.key("new", "shop", "b")
-	f.api("orders", protectedExposure("/orders"))
+	e := protectedExposure("/orders")
+	e.CORS = &v1alpha1.CORS{AllowedOrigins: []v1alpha1.CORSOrigin{"https://app.example.com"}}
+	e.RateLimit = &v1alpha1.RateLimit{Requests: 5, Unit: v1alpha1.RateLimitPerMinute}
+	f.api("orders", e)
 	f.grant("orders", "shop")
 	f.settle("orders")
 	if got := hashesOf(t, f.keysData("orders")); len(got) != 2 {

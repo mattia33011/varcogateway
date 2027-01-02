@@ -405,10 +405,7 @@ k3d with Envoy Gateway 1.10.1 (`IMPLEMENTATION=envoy-gateway dev/cluster/e2e.sh`
   one `SecurityPolicy`, and a route that never answers (`<ListenerSet>.hold`) keeps in the listener all that an API may
   need. With a WebSocket open, over HTTP and over HTTPS, with 1 and with 3 proxies, up to 5 APIs with rate limit and CORS
   came, changed protection and went: the proxy changed no listener, and the WebSocket was still open 70 seconds later.
-- **Updating from `0.6.0-rc.1`** needs no step by hand. The APIs keep what they had until a new verifier answers over TLS,
-  and show Waiting for about 15 seconds while they go on answering. Then each Protected API keeps the policy it had for 2 minutes beside
-  the common one, until every verifier is the new one. Updated with Helm on k3d while requests went on: all 5,797 with a Key were
-  answered, and none of 5,895 without one was let in.
+- **Updating from `0.6.0-rc.1`** needs no step by hand, and has no way back: see [Updating Varco](#updating-varco).
 - **The route holds the value that opens it.** Who can read the `HTTPRoute`s of the namespace of Varco can learn it. Envoy
   asks for a Key all the same, except on a connection left from before one of the changes above.
 - **A certificate that is expired is not served at all**: a client that does not verify cannot connect either.
@@ -434,6 +431,42 @@ k3d with Envoy Gateway 1.10.1 (`IMPLEMENTATION=envoy-gateway dev/cluster/e2e.sh`
   without a Key got 200 in one trial out of two. Who can write such a policy already has a Key.
 - External backends need `extensionApis.enableBackend` in the configuration of Envoy Gateway.
   From a Service to an external host and back, 2,461 requests without a Key were all 401 and 2,432 with one all 200.
+
+## Updating Varco
+
+`helm upgrade` is all there is to do, from 0.5.0 and from each release candidate of 0.6.0. `dev/cluster/update.sh` proves it: it
+installs the published version, creates APIs and Keys, updates to the code of the tree with the same values, goes back with
+`helm rollback` and updates again. All the while it sends about 40 requests a second of each of seven kinds: with a Key, with a Key that expires,
+with a Key on a connection that stays open, without a Key, with a wrong one, without one on a connection that stays open, and to a Public API.
+At the end what is in the cluster must be what a new installation makes.
+
+Requests with a valid Key, or to the Public API, in one run of each on k3d (one proxy, Kubernetes 1.35):
+
+| From | Gateway | Update: answered, refused | Way back: answered, refused |
+|---|---|---|---|
+| 0.5.0 | agentgateway | 5,076, 0 | 5,494, 0 |
+| 0.6.0-rc.1 | agentgateway | 5,367, 0 | 5,976, 0 |
+| 0.6.0-rc.2 | agentgateway | 5,413, 0 | 5,682, 0 |
+| 0.6.0-rc.3 | agentgateway | 4,970, 0 | 5,331, 0 |
+| 0.6.0-rc.1 | Envoy Gateway | 44,553, 0 (up to 2 in other runs) | none: see below |
+| 0.6.0-rc.2 | Envoy Gateway | 23,935, 0 | 24,302, 0 |
+| 0.6.0-rc.3 | Envoy Gateway | 23,825, 0 | 24,107, 0 |
+
+**No request without a valid Key was answered 200**, in any of them. 228,272 requests without one, or with a wrong one, were sent in these runs, on the way there, back and there again.
+
+- **From `0.6.0-rc.1` on Envoy Gateway** the APIs keep what they had until a new verifier answers over TLS, and show Waiting for
+  about 15 seconds while they go on answering. Then each Protected API keeps the policy it had for 2 minutes beside the common one, until every
+  verifier is the new one. When the old policy goes, Envoy Gateway replaces the listener, and a request on its way can get a 503: 0, 0, 0, 1 and 2 with a valid Key, in five runs, one of them with 3 proxies.
+- **There is no way back to `0.6.0-rc.1` on Envoy Gateway.** That version does not know the common policy, leaves it there, and
+  Envoy Gateway refuses its own: the Protected APIs answer 500 to everybody, with a valid Key too, and show the error `policyRejected`. None is
+  open, and the Public ones go on answering. Update again: nothing else is needed, and
+  the Keys worked again 2 to 4 seconds after `helm upgrade` started (three runs, one of them with 3 proxies).
+- **A Key that stays `revoking` on `0.6.0-rc.1`.** On Envoy Gateway, with an API that has CORS, a revoked Key is refused at once, but the
+  panel goes on showing it as `revoking`, and its Consumer, if you delete it, as `deleting` (this from the code, not tried). That version compares the
+  policy in the cluster with one without CORS, and never finds them equal. The Key opens nothing. Update: later versions finish the job by themselves,
+  15 and 31 seconds after the new one started, in two runs. There is nothing to delete by hand; do not take the finalizer off.
+- **Not tried**: a way back after using what the old version does not have (a [store](#in-total-with-a-store), for example), an update that skips
+  from before 0.5.0, several proxies (except from `0.6.0-rc.1` on Envoy Gateway), a version of the Gateway that changes together with Varco.
 
 ## What was checked
 
