@@ -471,7 +471,8 @@ refused with a valid Key, and none let in of 323,864 without one.
   panel goes on showing it as `revoking`, and its Consumer, if you delete it, as `deleting` (this from the code, not tried). That version compares the
   policy in the cluster with one without CORS, and never finds them equal. The Key opens nothing. Update: later versions finish the job by themselves,
   15 and 31 seconds after the new one started, in two runs. There is nothing to delete by hand; do not take the finalizer off.
-- **Not tried**: a way back after using what the old version does not have (a [store](#in-total-with-a-store), for example), an update that skips
+- **Turning on recordings in the same update** was tried too, from 0.5.0 to 0.6.0-rc.3, in one run of each: nobody was refused with a valid Key, or let in without one.
+- **Not tried**: an update while a recording runs, a move from SQLite to PostgreSQL in the same update, a way back after using what the old version does not have (a [store](#in-total-with-a-store), for example), an update that skips
   from before 0.5.0, several proxies (except from `0.6.0-rc.1` on Envoy Gateway), a version of the Gateway that changes together with Varco.
 
 ## What was checked
