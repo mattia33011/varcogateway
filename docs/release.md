@@ -22,9 +22,11 @@ installing give the same chart, and the image does not depend on the way.
 
 There is no `latest` tag, for the image or the chart: a version is the only way
 to name what is installed, and the chart pins the image by its `appVersion`.
-No tag of a package moves, except when the run of a tag is repeated. No GitHub Release is created. The
-workflow commits only to the branch `release`, which holds the packages and the index
-of the Helm repository and the built website (no code), and never to `main`.
+No tag of a package moves, except when the run of a tag is repeated. A GitHub
+Release is created with generated notes (and marked as a prerelease for
+prerelease tags) so the panel can display patch notes. The workflow commits only
+to the branch `release`, which holds the packages and the index of the Helm
+repository and the built website (no code), and never to `main`.
 
 ## Version
 
@@ -84,12 +86,17 @@ All jobs have `permissions` of their own; the default of the workflow is none.
    builds it with the documentation of the version just published and puts it on
    the branch `release`, beside the packages and the index. A change of the
    documentation in `main` therefore goes online with the next stable release.
-6. **Summary** (no permission). Writes the image and the chart by digest, and
+6. **Publish GitHub Release** (`contents: write`). Runs after the Helm repository.
+   Creates a GitHub Release for the tag with generated notes (marking prereleases
+   with `--prerelease`). If a release for the tag already exists, it is left
+   unchanged so hand-edited notes are never overwritten.
+7. **Summary** (no permission). Writes the image and the chart by digest, and
    the two `helm install` commands, to the summary of the run.
 
 Only the two jobs that push to the registry have `packages: write`, and only the
-jobs of the Helm repository and of the website have `contents: write`. Nothing sets the visibility of a
-package. Actions are pinned by commit SHA, like in the other workflows.
+jobs of the Helm repository, the website, and the GitHub Release have
+`contents: write`. Nothing sets the visibility of a package. Actions are pinned
+by commit SHA, like in the other workflows.
 
 ## Switch on GitHub Pages (once)
 

@@ -121,6 +121,7 @@ var validRequests = map[string]struct{ method, path, body string }{
 	"createKey":           {"POST", "/consumers/shop/keys", `{"note":"ci"}`},
 	"revokeKey":           {"DELETE", "/consumers/shop/keys/abc", ""},
 	"listHistory":         {"GET", "/history?limit=10&resourceType=api", ""},
+	"listReleases":        {"GET", "/releases", ""},
 	"updateConsumer":      {"PATCH", "/consumers/shop", `{"owner":"oidc:dana@example.com","maxKeys":8}`},
 	"streamChanges":       {"GET", "/changes", ""},
 	"listCatalog":         {"GET", "/catalog", ""},

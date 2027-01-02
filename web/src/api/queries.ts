@@ -262,3 +262,24 @@ export const myRequestsQuery = queryOptions({
       async (signal) => body(await api.GET("/requests", { signal })).items,
     ),
 });
+
+/** Cached GitHub Release notes of Varco, newest first (Operators only). */
+export const releasesQuery = queryOptions({
+  queryKey: ["releases"],
+  queryFn: (context) =>
+    inTime(context.signal, async (signal) =>
+      body(await api.GET("/releases", { signal })),
+    ),
+});
+
+/** Asks the server to re-check ghcr.io and GitHub Releases (1-minute cooldown). */
+export async function checkForUpdates(signal?: AbortSignal) {
+  return inTime(signal ?? new AbortController().signal, async (inner) =>
+    body(
+      await api.GET("/releases", {
+        params: { query: { refresh: true } },
+        signal: inner,
+      }),
+    ),
+  );
+}

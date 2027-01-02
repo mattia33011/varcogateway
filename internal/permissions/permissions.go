@@ -141,6 +141,7 @@ var operations = map[string]operation{
 	"listConsumers":       {},
 	"getConsumer":         {},
 	"listHistory":         {},
+	"listReleases":        {},
 
 	// For Developers: the visibility per API and the owner are decided by the
 	// operations themselves. Approving needs the permissions of an

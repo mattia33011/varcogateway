@@ -29,16 +29,13 @@ it("shows the version, and nothing else while it is the newest", async () => {
   ).not.toBeInTheDocument();
 });
 
-it("leads to a newer version", async () => {
+it("leads to the internal release notes page for a newer version", async () => {
   open("warnings");
   expect(
     await screen.findByRole("link", {
-      name: "Update to 0.5.0, opens in a new tab",
+      name: "Update to 0.5.0",
     }),
-  ).toHaveAttribute(
-    "href",
-    "https://github.com/mattia33011/varcogateway/releases/tag/v0.5.0",
-  );
+  ).toHaveAttribute("href", "/releases");
 });
 
 it("names a build that is not a release", async () => {

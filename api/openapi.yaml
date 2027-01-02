@@ -53,6 +53,8 @@ tags:
     description: The applications of a Developer, with their Keys.
   - name: history
     description: Read-only history.
+  - name: releases
+    description: Cached release notes of Varco, for Operators.
 
 paths:
   /me:
@@ -1126,6 +1128,28 @@ paths:
         "503": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /releases:
+    get:
+      tags: [releases]
+      operationId: listReleases
+      summary: Cached release notes of Varco, newest first
+      parameters:
+        - name: refresh
+          in: query
+          description: |
+            When `true`, asks the server to re-check the registry and GitHub
+            Releases immediately (rate-limited to once per minute).
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Cached GitHub Releases and whether a newer stable version is known.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Releases" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
 components:
   securitySchemes:
     session:
@@ -1231,6 +1255,56 @@ components:
       properties:
         version: { type: string }
         url: { type: string, description: The page of the release. }
+
+    Releases:
+      type: object
+      description: Cached GitHub Release notes of Varco, newest first.
+      required: [currentVersion, enabled, stale, items]
+      properties:
+        currentVersion:
+          type: string
+          description: Of Varco, without the v. `dev` for a build that is not a release.
+        latestVersion:
+          type: string
+          description: The newest stable version known from the registry, when newer than the running one.
+        enabled:
+          type: boolean
+          description: False when update checking is disabled or this is a development build.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When GitHub Releases were last read successfully. Absent until the first successful read.
+        stale:
+          type: boolean
+          description: True when update checking is enabled and the last read attempt failed.
+        items:
+          type: array
+          description: Published GitHub Releases, newest first (drafts excluded).
+          items: { $ref: "#/components/schemas/ReleaseNote" }
+
+    ReleaseNote:
+      type: object
+      required: [version, body, url, prerelease]
+      properties:
+        version:
+          type: string
+          description: The tag without a leading v.
+        title:
+          type: string
+          description: The title of the release, when present.
+        body:
+          type: string
+          description: The release notes as Markdown.
+        url:
+          type: string
+          description: The page of the release on GitHub.
+        publishedAt:
+          type: string
+          format: date-time
+          description: When the release was published.
+        prerelease:
+          type: boolean
+          description: True for prerelease versions.
 
     Level:
       type: string

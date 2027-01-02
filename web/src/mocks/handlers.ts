@@ -466,6 +466,16 @@ export function createHandlers(
       });
     }),
 
+    http.get("/releases", ({ query, response }) => {
+      if (state.me.level !== "operator" || !state.me.canEnter) {
+        return response.untyped(forbidden());
+      }
+      if (query.get("refresh") === "true") {
+        state.releases.updatedAt = new Date().toISOString();
+      }
+      return response(200).json(state.releases);
+    }),
+
     // Open, and silent: the state changes only when it is read.
     http.untyped.get(
       `${base}/changes`,
