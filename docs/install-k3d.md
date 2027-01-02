@@ -9,7 +9,7 @@ Tried on macOS arm64 with k3d 5.9.0, kubectl 1.36, Helm 4.3.1, Colima 0.10.3, `0
 ## Cluster
 
 ```sh
-k3d cluster create varco-install --image rancher/k3s:v1.35.5-k3s1 \
+k3d cluster create varco-install --image rancher/k3s:v1.35.9-k3s1 \
   --k3s-arg '--disable=traefik@server:*' \
   --kubeconfig-update-default=false --kubeconfig-switch-context=false --wait
 k3d kubeconfig get varco-install > kubeconfig-install

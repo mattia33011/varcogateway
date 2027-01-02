@@ -14,7 +14,9 @@
 set -euo pipefail
 
 CLUSTER=${CLUSTER:-varco}
-K3S_IMAGE=${K3S_IMAGE:-rancher/k3s:v1.35.5-k3s1}
+# Not 1.35.5: now and then it stops and starts again in its first seconds, because its
+# cloud controller reads a ConfigMap before it has the permission. Fixed in 1.35.6.
+K3S_IMAGE=${K3S_IMAGE:-rancher/k3s:v1.35.9-k3s1}
 GATEWAY_API_VERSION=v1.6.1
 AGENTGATEWAY_VERSION=v1.8.1
 ENVOY_GATEWAY_VERSION=v1.10.1
@@ -45,15 +47,8 @@ fi
 (umask 077 && k3d kubeconfig get "$CLUSTER" >"$KUBECONFIG")
 [[ $(kubectl config current-context) == "k3d-$CLUSTER" ]] || { echo "unexpected context" >&2; exit 1; }
 
-# k3s can stop and start again some seconds after k3d says that the cluster is there:
-# seen once in CI, in the middle of this. What comes next finds it running.
-for attempt in 1 2 3 4 5; do
-  if kubectl apply --server-side -f \
-    "https://github.com/kubernetes-sigs/gateway-api/releases/download/${GATEWAY_API_VERSION}/standard-install.yaml"; then break; fi
-  echo "the cluster does not answer (attempt $attempt)" >&2
-  ((attempt < 5)) || exit 1
-  sleep 5
-done
+kubectl apply --server-side -f \
+  "https://github.com/kubernetes-sigs/gateway-api/releases/download/${GATEWAY_API_VERSION}/standard-install.yaml"
 
 if [[ $IMPLEMENTATION == envoy-gateway ]]; then
   # Its own definitions alone: those of the Gateway API are the ones above.

@@ -5,7 +5,7 @@
 | Cosa | Versione |
 |---|---|
 | k3d | 5.9.0 |
-| k3s | v1.35.5+k3s1 (Traefik disattivato); v1.34.13+k3s1 e v1.37.4+k3s1 con `K3S_IMAGE` |
+| k3s | v1.35.9+k3s1 (Traefik disattivato); v1.34.13+k3s1 e v1.37.4+k3s1 con `K3S_IMAGE` |
 | Gateway API | v1.6.1, canale standard |
 | agentgateway (chart e CRD) | v1.8.1 |
 | Envoy Gateway, al posto di agentgateway | v1.10.1 |
