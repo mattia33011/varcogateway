@@ -262,3 +262,12 @@ export const myRequestsQuery = queryOptions({
       async (signal) => body(await api.GET("/requests", { signal })).items,
     ),
 });
+
+/** Cached GitHub Release notes of Varco, newest first (Operators only). */
+export const releasesQuery = queryOptions({
+  queryKey: ["releases"],
+  queryFn: (context) =>
+    inTime(context.signal, async (signal) =>
+      body(await api.GET("/releases", { signal })),
+    ),
+});

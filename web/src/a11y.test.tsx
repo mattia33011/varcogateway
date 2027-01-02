@@ -54,6 +54,7 @@ const screens = [
   ["the Consumer list", "/consumers", "Consumers"],
   ["a Consumer", "/consumers/web-shop", "web-shop"],
   ["the History", "/history", "History"],
+  ["the Release notes", "/releases", "Release notes"],
   ["an unknown address", "/nothing/here", "Page not found"],
 ] as const;
 

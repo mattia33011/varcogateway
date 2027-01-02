@@ -52,7 +52,7 @@ describe("the keyboard order of the screens", () => {
     open("/history");
     await screen.findAllByRole("list", { name: /^History of / });
     const user = userEvent.setup();
-    expect(await tabOrder(user, 15)).toEqual([
+    expect(await tabOrder(user, 16)).toEqual([
       "Skip to content",
       "Varco, home",
       "APIs",
@@ -61,6 +61,7 @@ describe("the keyboard order of the screens", () => {
       "History",
       "Theme: System",
       "Sign out",
+      "Varco v0.4.1, release notes",
       "Refresh",
       "Resource type",
       "Resource name",
@@ -118,8 +119,8 @@ describe("the keyboard order of the screens", () => {
     await screen.findByRole("list", { name: "Waiting for you, oldest first" });
     await screen.findByRole("link", { name: /have access$|has access$/ });
     const user = userEvent.setup();
-    // Skip link, the mark, four links, theme and sign out, then the page.
-    const order = await tabOrder(user, 18);
+    // Skip link, the mark, four links, theme, sign out and version, then the page.
+    const order = await tabOrder(user, 19);
     expect(order.slice(0, 6)).toEqual([
       "Skip to content",
       "Varco, home",
@@ -128,12 +129,12 @@ describe("the keyboard order of the screens", () => {
       "Consumers",
       "History",
     ]);
-    expect(order.slice(8, 10)).toEqual([
+    expect(order.slice(9, 11)).toEqual([
       "Find by person, API or reason",
       expect.stringMatching(/^billing-portal /),
     ]);
     // Five to decide, the way to the answered, then the question.
-    expect(order.slice(14)).toEqual([
+    expect(order.slice(15)).toEqual([
       expect.stringMatching(/^Show \d+ answered$/),
       expect.stringMatching(/^\d+ Consumers? ha(ve|s) access$/),
       "Approve billing-portal on payments",
@@ -145,7 +146,7 @@ describe("the keyboard order of the screens", () => {
     open("/consumers/web-shop");
     await screen.findByRole("list", { name: "Keys of web-shop" });
     const user = userEvent.setup();
-    const order = await tabOrder(user, 21);
+    const order = await tabOrder(user, 22);
     const page = order.slice(order.indexOf("Create Key"));
     expect(page).toEqual([
       "Create Key",
@@ -183,8 +184,9 @@ describe("the keyboard order of the screens", () => {
     open("/nothing/here");
     await screen.findByRole("heading", { level: 1, name: "Page not found" });
     const user = userEvent.setup();
-    expect((await tabOrder(user, 9)).slice(7)).toEqual([
+    expect((await tabOrder(user, 10)).slice(7)).toEqual([
       "Sign out",
+      "Varco v0.4.1, release notes",
       "Go to APIs",
     ]);
     expect(screen.getByRole("link", { name: "Go to APIs" })).toHaveAttribute(

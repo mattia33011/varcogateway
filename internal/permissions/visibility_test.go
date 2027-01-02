@@ -181,7 +181,7 @@ func TestGateForDevelopers(t *testing.T) {
 		}
 	}
 	// What an Operator does, or an approver, is not for a Developer.
-	for _, id := range []string{"listApis", "listConsumers", "listHistory", "approveRequest", "deployApi", "getApi"} {
+	for _, id := range []string{"listApis", "listConsumers", "listHistory", "listReleases", "approveRequest", "deployApi", "getApi"} {
 		if err := checker.Authorize(t.Context(), someone, id); !errors.Is(err, ErrDenied) {
 			t.Errorf("%s: %v, want a refusal", id, err)
 		}

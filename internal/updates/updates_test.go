@@ -88,4 +88,88 @@ func TestDevelopmentBuildsDoNotAsk(t *testing.T) {
 	if c != nil || c.Newer() != nil {
 		t.Error("a development build was compared")
 	}
+	if s := c.Notes(); len(s.Items) != 0 || !s.UpdatedAt.IsZero() || s.Failed {
+		t.Errorf("unexpected notes for dev build: %+v", s)
+	}
+}
+
+func TestCheckNotesAndETag(t *testing.T) {
+	calls := 0
+	var gotIfNoneMatch string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for name, values := range r.Header {
+			if strings.Contains(strings.Join(values, " "), "0.5.0") {
+				t.Errorf("%s tells the version", name)
+			}
+		}
+		if r.Header.Get("Accept") != "application/vnd.github+json" {
+			t.Errorf("Accept = %q", r.Header.Get("Accept"))
+		}
+		calls++
+		gotIfNoneMatch = r.Header.Get("If-None-Match")
+		if gotIfNoneMatch == `"v1"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", `"v1"`)
+		_, _ = io.WriteString(w, `[
+			{"tag_name":"v0.6.0","name":"Varco 0.6.0","body":"## What's Changed\n- Added Envoy Gateway","html_url":"https://github.com/mattia33011/varcogateway/releases/tag/v0.6.0","published_at":"2026-12-20T10:00:00Z","draft":false,"prerelease":false},
+			{"tag_name":"v0.6.0-rc.1","name":"Varco 0.6.0-rc.1","body":"RC notes","html_url":"https://github.com/mattia33011/varcogateway/releases/tag/v0.6.0-rc.1","published_at":"2026-12-10T10:00:00Z","draft":false,"prerelease":true},
+			{"tag_name":"v0.7.0","name":"Draft","body":"Secret","draft":true,"prerelease":false}
+		]`)
+	}))
+	t.Cleanup(server.Close)
+
+	c := New(slog.New(slog.DiscardHandler), "0.5.0")
+	c.releasesURL = server.URL
+	if err := c.checkNotes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	snap := c.Notes()
+	if snap.Failed || snap.UpdatedAt.IsZero() {
+		t.Fatalf("unexpected snapshot status: %+v", snap)
+	}
+	if len(snap.Items) != 2 {
+		t.Fatalf("len(items) = %d, want 2 (draft excluded)", len(snap.Items))
+	}
+	if snap.Items[0].Version != "0.6.0" || snap.Items[0].Prerelease {
+		t.Errorf("first item = %+v", snap.Items[0])
+	}
+	if snap.Items[1].Version != "0.6.0-rc.1" || !snap.Items[1].Prerelease {
+		t.Errorf("second item = %+v", snap.Items[1])
+	}
+
+	// Second call sends ETag and handles 304 without dropping cached notes.
+	if err := c.checkNotes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 || gotIfNoneMatch != `"v1"` {
+		t.Errorf("calls=%d, If-None-Match=%q", calls, gotIfNoneMatch)
+	}
+	snap = c.Notes()
+	if snap.Failed || len(snap.Items) != 2 {
+		t.Errorf("after 304: %+v", snap)
+	}
+}
+
+func TestNotesFailureKeepsCache(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	t.Cleanup(server.Close)
+
+	c := New(slog.New(slog.DiscardHandler), "0.5.0")
+	c.releasesURL = server.URL
+	c.notes.Store(&NotesSnapshot{Items: []Note{{Version: "0.6.0", Body: "Cached"}}})
+
+	if err := c.checkNotes(t.Context()); err == nil {
+		t.Fatal("expected error")
+	}
+	snap := c.Notes()
+	if !snap.Failed {
+		t.Error("expected Failed=true")
+	}
+	if len(snap.Items) != 1 || snap.Items[0].Version != "0.6.0" {
+		t.Errorf("cached notes lost: %+v", snap.Items)
+	}
 }

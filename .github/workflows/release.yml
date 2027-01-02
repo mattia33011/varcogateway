@@ -11,8 +11,9 @@
 # This is the only workflow that publishes. It never sets the visibility of a
 # package (a new package is private to its owner), commits only to the branch
 # `release` (the packages and the index of the Helm repository, nothing else),
-# never makes a GitHub Release and never moves a tag such as latest: every
-# version is a tag of its own, and the chart pins the image by the appVersion.
+# creates a GitHub Release with generated notes and never moves a tag such as
+# latest: every version is a tag of its own, and the chart pins the image by the
+# appVersion.
 name: Release
 
 on:
@@ -321,6 +322,33 @@ jobs:
         env:
           TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
+
+  # Creates a GitHub Release with generated notes so the panel can display
+  # patch notes from the GitHub Releases API. Leaves an existing release alone.
+  github-release:
+    name: Publish GitHub Release
+    needs: [verify, repository]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.verify.outputs.version }}
+      PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+    steps:
+      - name: Create release
+        run: |
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "GitHub Release $TAG already exists: leaving it unchanged."
+            exit 0
+          fi
+          args=(--repo "${{ github.repository }}" --title "Varco $VERSION" --verify-tag --generate-notes)
+          if [[ $PRERELEASE == true ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$TAG" "${args[@]}"
 
   # Writes what was published to the summary of the run.
   summary:

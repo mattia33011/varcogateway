@@ -12,6 +12,7 @@ import { ConsumerPage } from "@/pages/consumer";
 import { ConsumersPage } from "@/pages/consumers";
 import { HistoryPage } from "@/pages/history";
 import { NotFoundPage } from "@/pages/not-found";
+import { ReleasesPage } from "@/pages/releases";
 import { RequestsPage } from "@/pages/requests";
 import { signedOutPath } from "@/session/login";
 import { SignedOutScreen } from "@/session/screens";
@@ -61,6 +62,7 @@ export const routes: RouteObject[] = [
         children: [{ path: ":requestId", element: null }],
       },
       { path: "history", element: <ForLevel operator={<HistoryPage />} /> },
+      { path: "releases", element: <ForLevel operator={<ReleasesPage />} /> },
       { path: "*", element: <NotFoundPage /> },
     ],
   },

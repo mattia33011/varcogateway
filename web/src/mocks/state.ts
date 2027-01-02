@@ -59,6 +59,8 @@ export interface MockState {
   recordings: Record<string, MockRecording>;
   /** Newest first. */
   history: Schemas["HistoryEntry"][];
+  /** Cached release notes returned by GET /releases. */
+  releases: Schemas["Releases"];
 }
 
 export interface MockRecording {
@@ -680,6 +682,30 @@ export function createState(scenario: MockScenario = "editor"): MockState {
         confirmed: true,
       },
     ],
+    releases: {
+      currentVersion: "0.4.1",
+      enabled: true,
+      stale: false,
+      updatedAt: "2026-12-20T10:00:00Z",
+      items: [
+        {
+          version: "0.4.1",
+          title: "Varco 0.4.1",
+          body: "## Changes\n- Improved update checks\n- Fixed key revocation order",
+          url: "https://github.com/mattia33011/varcogateway/releases/tag/v0.4.1",
+          publishedAt: "2026-12-01T10:00:00Z",
+          prerelease: false,
+        },
+        {
+          version: "0.4.0",
+          title: "Varco 0.4.0",
+          body: "Initial operator experience improvements with `varco` CLI notes.",
+          url: "https://github.com/mattia33011/varcogateway/releases/tag/v0.4.0",
+          publishedAt: "2026-11-15T10:00:00Z",
+          prerelease: false,
+        },
+      ],
+    },
   };
   if (scenario === "environments") {
     addEnvironments(state);
@@ -689,6 +715,15 @@ export function createState(scenario: MockScenario = "editor"): MockState {
       version: "0.5.0",
       url: "https://github.com/mattia33011/varcogateway/releases/tag/v0.5.0",
     };
+    state.releases.latestVersion = "0.5.0";
+    state.releases.items.unshift({
+      version: "0.5.0",
+      title: "Varco 0.5.0",
+      body: "## What's new\n- Added warnings for certificates and expiring keys\n- See [docs](https://github.com/mattia33011/varcogateway)",
+      url: "https://github.com/mattia33011/varcogateway/releases/tag/v0.5.0",
+      publishedAt: "2026-12-18T10:00:00Z",
+      prerelease: false,
+    });
     addWarnings(state);
   }
   if (scenario === "key-states") {

@@ -466,6 +466,13 @@ export function createHandlers(
       });
     }),
 
+    http.get("/releases", ({ response }) => {
+      if (state.me.level !== "operator" || !state.me.canEnter) {
+        return response.untyped(forbidden());
+      }
+      return response(200).json(state.releases);
+    }),
+
     // Open, and silent: the state changes only when it is read.
     http.untyped.get(
       `${base}/changes`,

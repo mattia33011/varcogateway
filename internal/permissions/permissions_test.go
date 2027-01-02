@@ -74,6 +74,7 @@ var required = map[string][]string{
 	"createKey":           {"create keys"},
 	"revokeKey":           {"delete keys"},
 	"listHistory":         {},
+	"listReleases":        {},
 	"updateConsumer":      {"update consumers"},
 	"streamChanges":       {},
 	"listCatalog":         {},
